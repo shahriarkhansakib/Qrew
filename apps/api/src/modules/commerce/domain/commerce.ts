@@ -79,3 +79,9 @@ export interface FieldDefinitionRepositoryPort {
     tx?: TransactionContext,
   ): Promise<FieldDefinitionRecord>;
 }
+
+export interface OfficeSettingsRepositoryPort {
+  /** Null when the office has no settings row. */
+  findCurrency(office: OfficeRef, tx?: TransactionContext): Promise<string | null>;
+  insert(input: OfficeRef & { readonly currency: string }, tx?: TransactionContext): Promise<void>;
+}

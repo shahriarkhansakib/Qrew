@@ -9,6 +9,7 @@
     ".claude/skills/task/references/review-checklist.md",
     ".claude/skills/testing-and-verification/SKILL.md",
     "CLAUDE.md",
+    "apps/api/src/cli/CLAUDE.md",
     "apps/api/src/modules/authn/domain/CLAUDE.md",
     "apps/api/src/modules/authn/http/CLAUDE.md",
     "apps/api/src/modules/authn/infrastructure/CLAUDE.md",

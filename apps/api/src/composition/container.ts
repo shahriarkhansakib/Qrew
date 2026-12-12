@@ -71,6 +71,7 @@ import {
   DrizzleOfficeModuleRepository,
 } from '../modules/commerce/infrastructure/commerce-repository.js';
 import { DrizzleCustomerRepository } from '../modules/commerce/infrastructure/customer-repository.js';
+import { DrizzleOfficeSettingsRepository } from '../modules/commerce/infrastructure/office-settings-repository.js';
 import { DrizzleOrderRepository } from '../modules/commerce/infrastructure/order-repository.js';
 import { DrizzleProductRepository } from '../modules/commerce/infrastructure/product-repository.js';
 import { DrizzleStockRepository } from '../modules/commerce/infrastructure/stock-repository.js';
@@ -346,6 +347,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     orders: orderRepo,
     customers: customerRepo,
     stock: stockService,
+    officeSettings: new DrizzleOfficeSettingsRepository(db),
     unitOfWork,
     auditLog,
   };

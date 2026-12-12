@@ -50,8 +50,13 @@ export type {
   OfficeModuleRecord,
   OfficeModuleRepositoryPort,
   OfficeRef,
+  OfficeSettingsRepositoryPort,
 } from './domain/commerce.js';
-export { type CustomFieldValue, validateCustomFields } from './domain/custom-fields.js';
+export {
+  type CustomFieldValue,
+  typeTakesOptions,
+  validateCustomFields,
+} from './domain/custom-fields.js';
 export { createCustomerRouter } from './http/customer-routes.js';
 export { createOrderRouter } from './http/order-routes.js';
 export { createProductRouter } from './http/product-routes.js';

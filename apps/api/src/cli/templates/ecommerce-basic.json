@@ -1,0 +1,125 @@
+{
+  "modules": ["commerce"],
+  "roles": [
+    {
+      "key": "store-manager",
+      "name": "Store Manager",
+      "scope": "office",
+      "permissions": [
+        "office.commerce.product.read",
+        "office.commerce.product.create",
+        "office.commerce.product.update",
+        "office.commerce.product.archive",
+        "office.commerce.variant.read",
+        "office.commerce.variant.create",
+        "office.commerce.variant.update",
+        "office.commerce.variant.set_price",
+        "office.commerce.variant.archive",
+        "office.commerce.warehouse.read",
+        "office.commerce.warehouse.create",
+        "office.commerce.warehouse.update",
+        "office.commerce.warehouse.archive",
+        "office.commerce.stock.read",
+        "office.commerce.stock.receive",
+        "office.commerce.stock.adjust",
+        "office.commerce.stock.transfer",
+        "office.commerce.stock.read_movements",
+        "office.commerce.stock_alert.read",
+        "office.commerce.stock_alert.set_threshold",
+        "office.commerce.stock_alert.acknowledge",
+        "office.commerce.purchase_order.read",
+        "office.commerce.purchase_order.create_draft",
+        "office.commerce.purchase_order.update_draft",
+        "office.commerce.purchase_order.approve",
+        "office.commerce.purchase_order.send",
+        "office.commerce.order.read",
+        "office.commerce.order.create",
+        "office.commerce.order.update",
+        "office.commerce.order.cancel",
+        "office.commerce.order.export",
+        "office.commerce.fulfillment.read",
+        "office.commerce.fulfillment.pick",
+        "office.commerce.fulfillment.pack",
+        "office.commerce.fulfillment.dispatch",
+        "office.commerce.courier.read",
+        "office.commerce.courier.configure",
+        "office.commerce.courier.book",
+        "office.commerce.courier.cancel_booking",
+        "office.commerce.channel.read",
+        "office.commerce.channel.connect",
+        "office.commerce.channel.disconnect",
+        "office.commerce.channel.map_sku",
+        "office.commerce.channel.sync",
+        "office.crm.contact.read",
+        "office.crm.contact.create",
+        "office.crm.contact.update",
+        "office.crm.contact.archive",
+        "office.crm.contact.import",
+        "office.crm.contact.export",
+        "office.custom_field.read"
+      ]
+    },
+    {
+      "key": "order-staff",
+      "name": "Order Staff",
+      "scope": "office",
+      "permissions": [
+        "office.commerce.order.read",
+        "office.commerce.order.create",
+        "office.commerce.order.update",
+        "office.crm.contact.read",
+        "office.crm.contact.create",
+        "office.crm.contact.update",
+        "office.commerce.product.read",
+        "office.commerce.variant.read",
+        "office.commerce.stock.read"
+      ]
+    },
+    {
+      "key": "inventory-staff",
+      "name": "Inventory Staff",
+      "scope": "office",
+      "permissions": [
+        "office.commerce.product.read",
+        "office.commerce.product.update",
+        "office.commerce.variant.read",
+        "office.commerce.variant.update",
+        "office.commerce.stock.read",
+        "office.commerce.stock.adjust",
+        "office.commerce.stock.receive",
+        "office.commerce.stock.read_movements"
+      ]
+    }
+  ],
+  "fields": [
+    {
+      "entity": "product",
+      "key": "category",
+      "label": "Category",
+      "type": "select",
+      "required": false,
+      "options": ["Clothing", "Electronics", "Beauty", "Home", "Food", "Other"]
+    },
+    {
+      "entity": "product",
+      "key": "description",
+      "label": "Description",
+      "type": "textarea",
+      "required": false
+    },
+    {
+      "entity": "customer",
+      "key": "address",
+      "label": "Address",
+      "type": "textarea",
+      "required": false
+    },
+    {
+      "entity": "customer",
+      "key": "district",
+      "label": "District",
+      "type": "text",
+      "required": false
+    }
+  ]
+}

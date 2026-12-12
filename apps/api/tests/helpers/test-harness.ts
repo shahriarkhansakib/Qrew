@@ -51,6 +51,7 @@ export async function createTestHarness(
         "product_variants",
         "products",
         "field_definitions",
+        "office_settings",
         "office_modules",
         "tenant_invitations",
         "offices",

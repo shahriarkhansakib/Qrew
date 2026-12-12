@@ -9,6 +9,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asTenantId } from '../../src/modules/authz/index.js';
+import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
@@ -437,6 +438,15 @@ describe('Orders', () => {
 
       expect([a.number, b.number].sort()).toEqual([1001, 1002]);
       expect(await stockOf(s.cookie, s.shop, s.cap.productId)).toBe(3);
+    });
+
+    it('uses the office currency when the office has one', async () => {
+      const s = await seedCatalog('currency');
+      await harness.container.db
+        .insert(officeSettings)
+        .values({ tenantId: s.tenant.id, officeId: s.north.id, currency: 'USD' });
+
+      expect((await createOrder(s.cookie, s.shop, s.oneShirt)).currency).toBe('USD');
     });
 
     it('takes a variant id in either case', async () => {
