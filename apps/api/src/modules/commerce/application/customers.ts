@@ -9,25 +9,28 @@ import {
   type CustomerRepositoryPort,
   customerNotFound,
 } from '../domain/customers.js';
+import type { CustomerTotals, OrderRepositoryPort } from '../domain/orders.js';
 import { assertValid, customValues } from './custom-values.js';
 import type { OfficeDecision } from './office-modules.js';
 
 export interface CustomerUseCaseDeps {
   readonly customers: CustomerRepositoryPort;
   readonly fieldDefinitions: FieldDefinitionRepositoryPort;
+  readonly orders: Pick<OrderRepositoryPort, 'customerTotals'>;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
 }
 
-export interface CustomerDetail {
+export interface CustomerDetail extends CustomerTotals {
   readonly customer: CustomerRecord;
-  readonly orderCount: number;
-  readonly totalSpentMinor: number;
 }
 
-/** Orders do not exist yet; they will supply these totals. */
-function toDetail(customer: CustomerRecord): CustomerDetail {
-  return { customer, orderCount: 0, totalSpentMinor: 0 };
+async function toDetail(
+  deps: CustomerUseCaseDeps,
+  customer: CustomerRecord,
+  tx?: TransactionContext,
+): Promise<CustomerDetail> {
+  return { customer, ...(await deps.orders.customerTotals(customer, customer.id, tx)) };
 }
 
 /** The audit log names what changed, never the customer's personal data. */
@@ -86,7 +89,7 @@ export class GetCustomerUseCase {
     if (!customer) {
       throw customerNotFound();
     }
-    return toDetail(customer);
+    return toDetail(this.deps, customer);
   }
 }
 
@@ -110,7 +113,8 @@ export class CreateCustomerUseCase {
         tx,
       );
       await recordAudit(this.deps.auditLog, decision, 'created', created.id, {}, tx);
-      return toDetail(created);
+      // A new customer has no orders.
+      return { customer: created, orderCount: 0, totalSpentMinor: 0 };
     });
   }
 }
@@ -151,7 +155,7 @@ export class UpdateCustomerUseCase {
         { changed: Object.keys(changes) },
         tx,
       );
-      return toDetail(updated);
+      return toDetail(this.deps, updated, tx);
     });
   }
 }
@@ -169,7 +173,7 @@ export class ArchiveCustomerUseCase {
     return this.deps.unitOfWork.execute(async (tx) => {
       const existing = await lockCustomer(this.deps, decision, customerId, tx);
       if (existing.status === 'archived') {
-        return toDetail(existing);
+        return toDetail(this.deps, existing, tx);
       }
       const archived = await this.deps.customers.updateCustomer(
         decision.scope,
@@ -178,7 +182,7 @@ export class ArchiveCustomerUseCase {
         tx,
       );
       await recordAudit(this.deps.auditLog, decision, 'archived', customerId, {}, tx);
-      return toDetail(archived);
+      return toDetail(this.deps, archived, tx);
     });
   }
 }

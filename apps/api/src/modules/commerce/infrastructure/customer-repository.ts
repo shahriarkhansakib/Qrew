@@ -22,19 +22,22 @@ function customerScope({ tenantId, officeId }: OfficeRef) {
 }
 
 /** `%`, `_` and `\` in the text are literals, not wildcards. */
-function containing(text: string): string {
+export function containing(text: string): string {
   return `%${text.replace(/[\\%_]/g, '\\$&')}%`;
 }
 
-function matching(search: string) {
-  // A number typed with separators still finds the stored form.
-  const phone = /^\+?[0-9\s().-]*[0-9][0-9\s().-]*$/.test(search)
+/** A number typed with separators still finds the stored form. */
+export function phoneText(search: string): string {
+  return /^\+?[0-9\s().-]*[0-9][0-9\s().-]*$/.test(search)
     ? search.replace(/[\s().-]/g, '')
     : search;
+}
+
+function matching(search: string) {
   return or(
     ilike(customers.name, containing(search)),
     ilike(customers.email, containing(search)),
-    ilike(customers.phone, containing(phone)),
+    ilike(customers.phone, containing(phoneText(search))),
   );
 }
 

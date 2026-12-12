@@ -165,7 +165,6 @@ export const stockMovements = pgTable(
       enum: ['opening', 'receive', 'adjust', 'order', 'order_cancel'],
     }).notNull(),
     note: text('note'),
-    /** No FK yet: orders do not exist. */
     orderId: uuid('order_id'),
     /** Tenant membership id. No FK, so the history outlives a removed member. */
     performedBy: uuid('performed_by'),
@@ -177,6 +176,11 @@ export const stockMovements = pgTable(
       name: 'stock_movements_variant_fk',
       columns: [t.tenantId, t.officeId, t.variantId],
       foreignColumns: [productVariants.tenantId, productVariants.officeId, productVariants.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'stock_movements_order_fk',
+      columns: [t.tenantId, t.officeId, t.orderId],
+      foreignColumns: [orders.tenantId, orders.officeId, orders.id],
     }).onDelete('cascade'),
     index('stock_movements_variant_idx').on(t.officeId, t.variantId, t.id),
     check('stock_movements_delta_check', sql`${t.delta} <> 0`),
@@ -213,5 +217,136 @@ export const customers = pgTable(
       .on(t.officeId, t.phone)
       .where(sql`${t.status} = 'active' AND ${t.phone} IS NOT NULL`),
     index('customers_office_status_idx').on(t.tenantId, t.officeId, t.status, t.id),
+  ],
+);
+
+export const orders = pgTable(
+  'orders',
+  {
+    id: uuid('id').primaryKey().$defaultFn(generateId),
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').notNull(),
+    number: integer('number').notNull(),
+    customerId: uuid('customer_id').notNull(),
+    /** Copied from the customer at sale time, as is the phone. */
+    customerName: text('customer_name').notNull(),
+    customerPhone: text('customer_phone'),
+    shippingAddress: text('shipping_address'),
+    note: text('note'),
+    status: text('status', {
+      enum: ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled'],
+    })
+      .notNull()
+      .default('pending'),
+    subtotalMinor: bigint('subtotal_minor', { mode: 'number' }).notNull(),
+    discountMinor: bigint('discount_minor', { mode: 'number' }).notNull(),
+    deliveryFeeMinor: bigint('delivery_fee_minor', { mode: 'number' }).notNull(),
+    totalMinor: bigint('total_minor', { mode: 'number' }).notNull(),
+    currency: text('currency').notNull(),
+    /** Tenant membership id. No FK, so the order outlives a removed member. */
+    createdBy: uuid('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelReason: text('cancel_reason'),
+  },
+  (t) => [
+    foreignKey({
+      name: 'orders_tenant_office_fk',
+      columns: [t.tenantId, t.officeId],
+      foreignColumns: [offices.tenantId, offices.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'orders_customer_fk',
+      columns: [t.tenantId, t.officeId, t.customerId],
+      foreignColumns: [customers.tenantId, customers.officeId, customers.id],
+    }),
+    unique('orders_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
+    uniqueIndex('orders_office_number_uq').on(t.officeId, t.number),
+    index('orders_office_status_idx').on(t.tenantId, t.officeId, t.status, t.number),
+    index('orders_office_customer_idx').on(t.tenantId, t.officeId, t.customerId),
+    index('orders_office_created_idx').on(t.tenantId, t.officeId, t.createdAt),
+    check(
+      'orders_amounts_check',
+      sql`${t.discountMinor} >= 0 AND ${t.deliveryFeeMinor} >= 0 AND ${t.discountMinor} <= ${t.subtotalMinor} AND ${t.totalMinor} = ${t.subtotalMinor} - ${t.discountMinor} + ${t.deliveryFeeMinor}`,
+    ),
+  ],
+);
+
+/** What was sold, copied at sale time. */
+export const orderItems = pgTable(
+  'order_items',
+  {
+    id: uuid('id').primaryKey().$defaultFn(generateId),
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').notNull(),
+    orderId: uuid('order_id').notNull(),
+    variantId: uuid('variant_id').notNull(),
+    productName: text('product_name').notNull(),
+    sku: text('sku').notNull(),
+    options: jsonb('options').$type<Record<string, string>>().notNull(),
+    fieldsSnapshot: jsonb('fields_snapshot')
+      .$type<{
+        product: Record<string, CustomFieldValue>;
+        variant: Record<string, CustomFieldValue>;
+      }>()
+      .notNull(),
+    quantity: integer('quantity').notNull(),
+    unitPriceMinor: bigint('unit_price_minor', { mode: 'number' }).notNull(),
+    lineTotalMinor: bigint('line_total_minor', { mode: 'number' }).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'order_items_order_fk',
+      columns: [t.tenantId, t.officeId, t.orderId],
+      foreignColumns: [orders.tenantId, orders.officeId, orders.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'order_items_variant_fk',
+      columns: [t.tenantId, t.officeId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.officeId, productVariants.id],
+    }),
+    uniqueIndex('order_items_order_variant_uq').on(t.orderId, t.variantId),
+    check('order_items_quantity_check', sql`${t.quantity} > 0`),
+  ],
+);
+
+/** The last order number each office has used. */
+export const orderCounters = pgTable(
+  'order_counters',
+  {
+    officeId: uuid('office_id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull(),
+    lastNumber: integer('last_number').notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'order_counters_tenant_office_fk',
+      columns: [t.tenantId, t.officeId],
+      foreignColumns: [offices.tenantId, offices.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** The stored response of a create request, so a retry gets the same answer. */
+export const idempotencyKeys = pgTable(
+  'idempotency_keys',
+  {
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').notNull(),
+    key: text('key').notNull(),
+    requestHash: text('request_hash').notNull(),
+    /** Null only until the transaction that took the key commits. */
+    responseStatus: integer('response_status'),
+    responseBody: jsonb('response_body'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'idempotency_keys_pk', columns: [t.officeId, t.key] }),
+    foreignKey({
+      name: 'idempotency_keys_tenant_office_fk',
+      columns: [t.tenantId, t.officeId],
+      foreignColumns: [offices.tenantId, offices.id],
+    }).onDelete('cascade'),
   ],
 );

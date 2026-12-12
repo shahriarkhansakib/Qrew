@@ -40,17 +40,21 @@ import {
   ArchiveCustomerUseCase,
   ArchiveProductUseCase,
   ArchiveVariantUseCase,
+  CancelOrderUseCase,
   CreateCustomerUseCase,
   CreateFieldDefinitionUseCase,
+  CreateOrderUseCase,
   CreateProductUseCase,
   DisableOfficeModuleUseCase,
   EnableOfficeModuleUseCase,
   GetCustomerUseCase,
+  GetOrderUseCase,
   GetProductUseCase,
   ListCustomersUseCase,
   ListFieldDefinitionsUseCase,
   ListLowStockUseCase,
   ListOfficeModulesUseCase,
+  ListOrdersUseCase,
   ListProductsUseCase,
   ListStockMovementsUseCase,
   ReceiveStockUseCase,
@@ -58,6 +62,7 @@ import {
   StockService,
   UpdateCustomerUseCase,
   UpdateFieldDefinitionUseCase,
+  UpdateOrderStatusUseCase,
   UpdateProductUseCase,
   UpdateVariantUseCase,
 } from '../modules/commerce/index.js';
@@ -66,6 +71,7 @@ import {
   DrizzleOfficeModuleRepository,
 } from '../modules/commerce/infrastructure/commerce-repository.js';
 import { DrizzleCustomerRepository } from '../modules/commerce/infrastructure/customer-repository.js';
+import { DrizzleOrderRepository } from '../modules/commerce/infrastructure/order-repository.js';
 import { DrizzleProductRepository } from '../modules/commerce/infrastructure/product-repository.js';
 import { DrizzleStockRepository } from '../modules/commerce/infrastructure/stock-repository.js';
 import {
@@ -197,6 +203,11 @@ export interface AppContainer {
   readonly archiveCustomer: ArchiveCustomerUseCase;
   readonly listProducts: ListProductsUseCase;
   readonly getProduct: GetProductUseCase;
+  readonly listOrders: ListOrdersUseCase;
+  readonly getOrder: GetOrderUseCase;
+  readonly createOrder: CreateOrderUseCase;
+  readonly updateOrderStatus: UpdateOrderStatusUseCase;
+  readonly cancelOrder: CancelOrderUseCase;
   readonly adjustStock: AdjustStockUseCase;
   readonly receiveStock: ReceiveStockUseCase;
   readonly listStockMovements: ListStockMovementsUseCase;
@@ -329,8 +340,24 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const updateVariant = new UpdateVariantUseCase(productDeps);
   const archiveVariant = new ArchiveVariantUseCase(productDeps);
 
+  const orderRepo = new DrizzleOrderRepository(db);
+  const customerRepo = new DrizzleCustomerRepository(db);
+  const orderDeps = {
+    orders: orderRepo,
+    customers: customerRepo,
+    stock: stockService,
+    unitOfWork,
+    auditLog,
+  };
+  const listOrders = new ListOrdersUseCase(orderDeps);
+  const getOrder = new GetOrderUseCase(orderDeps);
+  const createOrder = new CreateOrderUseCase(orderDeps);
+  const updateOrderStatus = new UpdateOrderStatusUseCase(orderDeps);
+  const cancelOrder = new CancelOrderUseCase(orderDeps);
+
   const customerDeps = {
-    customers: new DrizzleCustomerRepository(db),
+    customers: customerRepo,
+    orders: orderRepo,
     fieldDefinitions: fieldDefinitionRepo,
     unitOfWork,
     auditLog,
@@ -576,6 +603,11 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     archiveCustomer,
     listProducts,
     getProduct,
+    listOrders,
+    getOrder,
+    createOrder,
+    updateOrderStatus,
+    cancelOrder,
     adjustStock,
     receiveStock,
     listStockMovements,
