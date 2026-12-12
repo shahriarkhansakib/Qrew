@@ -147,18 +147,30 @@ async function lockProduct(
   return product;
 }
 
+/**
+ * The product a variant belongs to, which never changes. Call it before opening the
+ * transaction: a read without `tx` inside one would take a second pool connection.
+ */
+async function findProductId(
+  deps: ProductUseCaseDeps,
+  decision: OfficeDecision,
+  variantId: string,
+): Promise<string> {
+  const variant = await deps.products.findVariant(decision.scope, variantId);
+  if (!variant) {
+    throw variantNotFound();
+  }
+  return variant.productId;
+}
+
 /** Locks the owning product first, then the variant. */
 async function lockVariant(
   deps: ProductUseCaseDeps,
   decision: OfficeDecision,
-  variantId: string,
+  { productId, variantId }: { readonly productId: string; readonly variantId: string },
   tx: TransactionContext,
 ): Promise<{ readonly product: ProductRecord; readonly variant: VariantRecord }> {
-  const found = await deps.products.findVariant(decision.scope, variantId);
-  if (!found) {
-    throw variantNotFound();
-  }
-  const product = await lockProduct(deps, decision, found.productId, tx);
+  const product = await lockProduct(deps, decision, productId, tx);
   const variant = await deps.products.findVariant(decision.scope, variantId, tx);
   if (!variant) {
     throw variantNotFound();
@@ -389,8 +401,11 @@ export class UpdateVariantUseCase {
     const { decision, variantId, changes, canSetPrice } = input;
     const definitions = await this.deps.fieldDefinitions.listActive(decision.scope, 'variant');
 
+    const productId = await findProductId(this.deps, decision, variantId);
+
     return this.deps.unitOfWork.execute(async (tx) => {
-      const { product, variant } = await lockVariant(this.deps, decision, variantId, tx);
+      const ids = { productId, variantId };
+      const { product, variant } = await lockVariant(this.deps, decision, ids, tx);
       assertActive(product);
       assertActive(variant);
 
@@ -440,8 +455,11 @@ export class ArchiveVariantUseCase {
   }): Promise<VariantRecord> {
     const { decision, variantId } = input;
 
+    const productId = await findProductId(this.deps, decision, variantId);
+
     return this.deps.unitOfWork.execute(async (tx) => {
-      const { product, variant } = await lockVariant(this.deps, decision, variantId, tx);
+      const ids = { productId, variantId };
+      const { product, variant } = await lockVariant(this.deps, decision, ids, tx);
       if (variant.status === 'archived') {
         return variant;
       }

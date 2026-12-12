@@ -15,7 +15,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 - [domain/products.ts](domain/products.ts), [application/products.ts](application/products.ts): products and variants. Stock, SKU and price live on the variant.
 - [domain/stock.ts](domain/stock.ts), [application/stock-service.ts](application/stock-service.ts): `StockService.apply(tx, office, movement)`, the only writer of `stock_on_hand`.
 - [http/product-routes.ts](http/product-routes.ts), under `.../commerce`:
-  - `GET /products?page&pageSize&search&status`, `GET /products/{productId}` (`office.commerce.product.read`)
+  - `GET /products?page&pageSize&search&status`, `GET /products/{productId}` (`office.commerce.product.read`, which covers the variants; no route checks `variant.read`)
   - `POST /products` (`product.create` + `variant.create`), `PATCH /products/{productId}` (`product.update`), `POST /products/{productId}/archive` (`product.archive`)
   - `POST /products/{productId}/variants` (`variant.create`), `PATCH /variants/{variantId}` (`variant.update`, plus `variant.set_price` to change the price), `POST /variants/{variantId}/archive` (`variant.archive`)
 - Everything public is re-exported from [index.ts](index.ts) only.
@@ -29,7 +29,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 - **Idempotency:** enabling, disabling and retiring twice succeed and write one audit event. Every change writes `audit_logs` in the same transaction.
 - **Catalog writes:** lock the product row first, then the variant, so a product always keeps an active variant (`409 LAST_ACTIVE_VARIANT`). Archived records reject changes (`409 RECORD_ARCHIVED`); archiving twice is a no-op. Archiving a product archives its variants.
 - **Variants:** `options` keys equal the product's `optionNames`; both are fixed after creation. SKUs are unique per office ignoring case (`409 SKU_TAKEN`) and `options` per product (`409 VARIANT_OPTIONS_TAKEN`), among active rows.
-- **Stock:** never set it in a catalog write. Call `StockService.apply` inside the same `UnitOfWork`; it answers `409 INSUFFICIENT_STOCK` rather than go below 0. Initial stock is an `opening` movement.
+- **Stock:** never set it in a catalog write. Call `StockService.apply` inside the same `UnitOfWork`; it answers `409 INSUFFICIENT_STOCK` rather than go below 0. Initial stock is an `opening` movement. `apply` does not look at `status`: a caller that must refuse archived variants checks first.
 - **Grants:** `tenant_owner` and `tenant_admin` hold all seven configuration keys and the product and variant keys. `office_manager` and `office_member` only read: `office.custom_field.read`, `office.commerce.product.read`, `office.commerce.variant.read`. `office.module.*` keys are tenant-scoped in the catalog, so custom office roles cannot hold them.
 - **Access snapshot:** this module implements `OfficeModuleLookupPort` from `authz`, which fills `entitlements[].modules`.
 - **Tests:** `domain/custom-fields.test.ts`, and `office-modules-and-fields` and `products-and-variants` in `apps/api/tests/integration/`, grouped into `happy paths` / `edge cases` / `error cases`.

@@ -7,7 +7,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
-import { asTenantId } from '../../src/modules/authz/index.js';
+import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
@@ -364,6 +364,20 @@ describe('Products and variants', () => {
 
       expect(results.map((res) => res.status).sort()).toEqual([200, 409]);
     });
+
+    it('handles more parallel variant writes than the pool has connections', async () => {
+      const { cookie, shop } = await seedShop('acme');
+      const created = await createProduct(cookie, shop);
+      const path = `${shop}/variants/${created.variants[0]?.id}`;
+
+      const results = await Promise.all(
+        Array.from({ length: 25 }, (_, index) =>
+          request(cookie, 'PATCH', path, { lowStockThreshold: index }),
+        ),
+      );
+
+      expect(results.map((res) => res.status)).toEqual(Array(25).fill(200));
+    });
   });
 
   describe('error cases', () => {
@@ -453,7 +467,7 @@ describe('Products and variants', () => {
 
       const stockRole = await harness.container.authzRepo.insertCustomRole({
         tenantId: asTenantId(tenant.id),
-        officeId: north.id as never,
+        officeId: asOfficeId(north.id),
         scopeType: 'office',
         key: 'editor',
         name: 'Editor',
@@ -471,6 +485,22 @@ describe('Products and variants', () => {
       });
       expect(samePrice.status).toBe(200);
 
+      // Creating a product creates variants, so `product.create` alone is not enough.
+      const productOnlyRole = await harness.container.authzRepo.insertCustomRole({
+        tenantId: asTenantId(tenant.id),
+        officeId: asOfficeId(north.id),
+        scopeType: 'office',
+        key: 'lister',
+        name: 'Lister',
+        permissions: ['office.commerce.product.create'],
+      });
+      const lister = await seedMember(seeded, 'lister', productOnlyRole.id);
+      await expectError(
+        await request(lister, 'POST', `${shop}/products`, single('Mug', 'MUG')),
+        403,
+        'FORBIDDEN',
+      );
+
       const viewer = await seedMember(seeded, 'viewer', roles.office_member);
       expect(await listNames(viewer, shop)).toEqual(['Cotton T-shirt']);
       for (const [method, path, body] of [
@@ -478,6 +508,8 @@ describe('Products and variants', () => {
         ['PATCH', `${shop}/products/${created.id}`, { name: 'x' }],
         ['POST', `${shop}/products/${created.id}/archive`, undefined],
         ['PATCH', variantPath, { sku: 'x' }],
+        ['POST', `${shop}/products/${created.id}/variants`, { sku: 'x', priceMinor: 1 }],
+        ['POST', `${variantPath}/archive`, undefined],
         ['GET', `${seeded.otherShop}/products`, undefined],
       ] as const) {
         await expectError(await request(viewer, method, path, body), 403, 'FORBIDDEN');
