@@ -30,7 +30,7 @@ git --version
 Clone the repository and move into the root workspace:
 
 ```bash
-git clone <repository-url> qrew
+git clone https://github.com/shahriarkhansakib/Qrew.git qrew
 cd qrew
 ```
 
@@ -217,9 +217,28 @@ Then visit `/admin` (or sign in on `/login`, which routes `admin` accounts direc
 
 ## 11. Branching, Git Hooks & Contribution Workflow
 
-Qrew uses a two-branch integration workflow:
-- **`develop` (Integration branch):** Checkout `develop` first (`git checkout develop && git pull`), create short-lived topic branches (`feat/authn-...`, `feat/authz-...`, `fix/...`), and open all feature/fix pull requests **into `develop`**.
-- **`main` (Release branch):** Updated exclusively via pull requests from `develop` -> `main` by the project owner. Never open feature PRs directly against `main` or push directly to `develop` or `main`.
+Qrew is **trunk-based**: `main` is the only long-lived branch. The former `develop` branch is obsolete; never branch from it or open PRs into it.
+
+1. Start from an up-to-date `main`: `git switch main && git pull --ff-only`.
+2. Create a short-lived branch named `<type>/<issue>-<slug>` (for example `feat/13-products-variants`, `fix/21-stock-race`). Types: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`.
+3. Commit with conventional commits (`feat(commerce): add product variants`). No AI attribution lines (`Co-Authored-By`, "Generated with ...").
+4. Push the branch and open a pull request into `main` that says `Closes #<issue>`, what changed and why, and how to test it.
+5. If `main` moved, bring it in by merging `main` into your branch; never rebase or force-push a pushed branch.
+6. The project owner squash-merges after CI passes.
+
+**No server-side branch protection.** The repository is private on GitHub Free, where branch protection and rulesets are not available. These rules are therefore enforced by people, not by GitHub:
+- Never push directly to `main`, never force-push, never delete `main`.
+- Agents never merge, approve or mark PRs ready; only the owner merges.
+- A red CI run blocks the merge even though GitHub would allow it.
+
+**Renamed repository.** The repository was renamed from `qrew1` to `Qrew`, and the name `Qrew1` is now used by the old v1 repository, so GitHub cannot redirect old URLs. Update an existing clone once:
+
+```bash
+git remote set-url origin https://github.com/shahriarkhansakib/Qrew.git
+git fetch --prune origin
+git switch main && git branch --set-upstream-to=origin/main main && git pull --ff-only
+git branch -d develop   # only if you still have a local develop branch
+```
 
 Husky Git hooks in `.husky/` provide fast local checks:
 - **`.husky/pre-commit`:** Runs `pnpm exec lint-staged` (`biome check --write` on staged `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.json`, `.jsonc`, `.css` files).
