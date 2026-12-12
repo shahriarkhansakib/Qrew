@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { CreateTenantRequestSchema, SlugSchema } from '@qrew/contracts';
+import { CreateTenantRequestSchema, CurrencyCodeSchema, SlugSchema } from '@qrew/contracts';
 import { z } from 'zod';
 import type {
   AuthUserLookupPort,
@@ -24,7 +24,6 @@ import type { TransactionContext, UnitOfWorkPort } from '../../shared/unit-of-wo
 import type { OnboardingTemplate } from './template.js';
 
 const NameSchema = CreateTenantRequestSchema.shape.name;
-const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
 
 export const OnboardShopInputSchema = z.object({
   tenantName: NameSchema,
@@ -34,9 +33,7 @@ export const OnboardShopInputSchema = z.object({
   ),
   officeName: NameSchema,
   officeSlug: SlugSchema,
-  currency: z
-    .string()
-    .refine((code) => CURRENCIES.has(code), 'Must be an ISO 4217 currency code such as BDT'),
+  currency: CurrencyCodeSchema,
   ownerEmail: z.string().trim().toLowerCase().pipe(z.email()),
   ownerName: NameSchema,
 });

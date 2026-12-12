@@ -35,9 +35,18 @@ export const TenantWithRoleDtoSchema = TenantDtoSchema.extend({
 
 export type TenantWithRoleDto = z.infer<typeof TenantWithRoleDtoSchema>;
 
+export const CurrencyCodeSchema = z
+  .string()
+  .refine(
+    (code) => Intl.supportedValuesOf('currency').includes(code),
+    'Must be an ISO 4217 currency code such as BDT',
+  );
+
 export const CreateOfficeRequestSchema = z.object({
   name: z.string().trim().min(2).max(120),
   slug: SlugSchema,
+  /** Omitted: the currency of the tenant's first office that has one. Cannot be changed later. */
+  currency: CurrencyCodeSchema.optional(),
 });
 
 export type CreateOfficeRequest = z.infer<typeof CreateOfficeRequestSchema>;
