@@ -14,7 +14,7 @@ import {
   createAccessSnapshotRouter,
   createAuthzRoleRouter,
 } from './modules/authz/index.js';
-import { createCommerceRouter } from './modules/commerce/index.js';
+import { createCommerceRouter, createProductRouter } from './modules/commerce/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import { createTenancyRouter } from './modules/tenancy/index.js';
 import { AppError } from './shared/errors.js';
@@ -260,6 +260,22 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       createFieldDefinition: container.createFieldDefinition,
       updateFieldDefinition: container.updateFieldDefinition,
       retireFieldDefinition: container.retireFieldDefinition,
+    }),
+  );
+  app.route(
+    '/',
+    createProductRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      listProducts: container.listProducts,
+      getProduct: container.getProduct,
+      createProduct: container.createProduct,
+      updateProduct: container.updateProduct,
+      archiveProduct: container.archiveProduct,
+      addVariant: container.addVariant,
+      updateVariant: container.updateVariant,
+      archiveVariant: container.archiveVariant,
     }),
   );
   app.route(

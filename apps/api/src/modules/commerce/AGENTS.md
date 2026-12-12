@@ -1,6 +1,6 @@
 # `modules/commerce` — Agent Guide
 
-Office-level commerce configuration: which modules an office has, and which custom fields its products, variants and customers carry. Both are rows, never code defaults. Products, customers, stock and orders will live here too.
+Office-level commerce: which modules an office has, which custom fields its records carry (both rows, never code defaults), and its products, variants and stock ledger. Customers and orders will live here too.
 
 ## What
 
@@ -12,25 +12,35 @@ Office-level commerce configuration: which modules an office has, and which cust
   - `GET /modules` (`office.module.read`), `PUT` / `DELETE /modules/{moduleKey}` (`office.module.enable` / `disable`)
   - `GET /field-definitions?entity=` (`office.custom_field.read`), `POST /field-definitions` (`create`), `PATCH /field-definitions/{fieldId}` (`update`), `POST /field-definitions/{fieldId}/retire` (`retire`)
 - [http/require-module-middleware.ts](http/require-module-middleware.ts): `createRequireModule(repo)('commerce')`, answering `403 MODULE_NOT_ENABLED`.
+- [domain/products.ts](domain/products.ts), [application/products.ts](application/products.ts): products and variants. Stock, SKU and price live on the variant.
+- [domain/stock.ts](domain/stock.ts), [application/stock-service.ts](application/stock-service.ts): `StockService.apply(tx, office, movement)`, the only writer of `stock_on_hand`.
+- [http/product-routes.ts](http/product-routes.ts), under `.../commerce`:
+  - `GET /products?page&pageSize&search&status`, `GET /products/{productId}` (`office.commerce.product.read`, which covers the variants; no route checks `variant.read`)
+  - `POST /products` (`product.create` + `variant.create`), `PATCH /products/{productId}` (`product.update`), `POST /products/{productId}/archive` (`product.archive`)
+  - `POST /products/{productId}/variants` (`variant.create`), `PATCH /variants/{variantId}` (`variant.update`, plus `variant.set_price` to change the price), `POST /variants/{variantId}/archive` (`variant.archive`)
 - Everything public is re-exported from [index.ts](index.ts) only.
 
 ## How
 
 - **Every commerce route** authorizes with `createAuthorizeActorMiddleware` at office scope, then mounts `requireModule('commerce')`, in that order. The routes above configure the office, so they do not require the module.
 - **Writing custom values:** pass the active definitions to `validateCustomFields`. Use `partial: false` on create and `partial: true` on update, store the result, and treat `null` as "remove this key". Do not validate on read.
-- **Scope:** every repository method takes `{ tenantId, officeId }`, so another office's id answers `404 FIELD_NOT_FOUND`. Both tables have a composite FK to `offices (tenant_id, id)`.
+- **Scope:** every repository method takes `{ tenantId, officeId }`, so another office's id answers `404` (`FIELD_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND`). Composite FKs tie every table to its office, and variants and movements to a parent in the same office.
 - **Definitions:** `entity`, `key` and `type` are immutable. `select` and `multiselect` need options; other types take none. A key is unique among non-retired rows of an office and entity (`409 FIELD_KEY_TAKEN`). A retired definition cannot be edited (`409 FIELD_RETIRED`).
 - **Idempotency:** enabling, disabling and retiring twice succeed and write one audit event. Every change writes `audit_logs` in the same transaction.
-- **Grants:** `tenant_owner` and `tenant_admin` hold all seven keys; `office_manager` and `office_member` only `office.custom_field.read`. `office.module.*` keys are tenant-scoped in the catalog, so custom office roles cannot hold them.
+- **Catalog writes:** lock the product row first, then the variant, so a product always keeps an active variant (`409 LAST_ACTIVE_VARIANT`). Archived records reject changes (`409 RECORD_ARCHIVED`); archiving twice is a no-op. Archiving a product archives its variants.
+- **Variants:** `options` keys equal the product's `optionNames`; both are fixed after creation. SKUs are unique per office ignoring case (`409 SKU_TAKEN`) and `options` per product (`409 VARIANT_OPTIONS_TAKEN`), among active rows.
+- **Stock:** never set it in a catalog write. Call `StockService.apply` inside the same `UnitOfWork`; it answers `409 INSUFFICIENT_STOCK` rather than go below 0. Initial stock is an `opening` movement. `apply` does not look at `status`: a caller that must refuse archived variants checks first.
+- **Grants:** `tenant_owner` and `tenant_admin` hold all seven configuration keys and the product and variant keys. `office_manager` and `office_member` only read: `office.custom_field.read`, `office.commerce.product.read`, `office.commerce.variant.read`. `office.module.*` keys are tenant-scoped in the catalog, so custom office roles cannot hold them.
 - **Access snapshot:** this module implements `OfficeModuleLookupPort` from `authz`, which fills `entitlements[].modules`.
-- **Tests:** `domain/custom-fields.test.ts` and `apps/api/tests/integration/office-modules-and-fields.integration.test.ts`, grouped into `happy paths` / `edge cases` / `error cases`.
+- **Tests:** `domain/custom-fields.test.ts`, and `office-modules-and-fields` and `products-and-variants` in `apps/api/tests/integration/`, grouped into `happy paths` / `edge cases` / `error cases`.
 
 ## Why
 
 - **Rows, not defaults:** onboarding (#17) and a later field editor write the same tables, so changing a shop needs no deploy.
 - **Retire instead of delete:** stored record values stay readable, and the key can be reused in a new row.
 - **New rules apply to new writes only:** making a field required or removing an option must not break reads of older records.
-- **`enabled_by` is a membership id without an FK:** tenant-member sessions have no `user` row, and removing a member must not disable a module.
+- **`enabled_by` and `performed_by` are membership ids without an FK:** tenant-member sessions have no `user` row, and removing a member must not disable a module or erase history.
+- **One stock writer and an append-only ledger:** every stock number can be explained by its movements.
 
 ## Guardrails
 

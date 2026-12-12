@@ -1,0 +1,492 @@
+import type {
+  CreateProductRequest,
+  CreateVariantRequest,
+  CustomFieldEntity,
+  UpdateProductRequest,
+  UpdateVariantRequest,
+} from '@qrew/contracts';
+import type { AuditLogPort } from '../../../shared/audit.js';
+import {
+  ConflictError,
+  type ErrorDetail,
+  ForbiddenError,
+  ValidationError,
+} from '../../../shared/errors.js';
+import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import type { FieldDefinitionRecord, FieldDefinitionRepositoryPort } from '../domain/commerce.js';
+import { validateCustomFields } from '../domain/custom-fields.js';
+import {
+  type CustomFieldValues,
+  checkVariantOptions,
+  mergeCustomFields,
+  type ProductPageQuery,
+  type ProductRecord,
+  type ProductRepositoryPort,
+  productNotFound,
+  type VariantRecord,
+  variantNotFound,
+} from '../domain/products.js';
+import type { OfficeDecision } from './office-modules.js';
+import type { StockService } from './stock-service.js';
+
+export interface ProductDetail {
+  readonly product: ProductRecord;
+  readonly variants: readonly VariantRecord[];
+}
+
+export interface ProductUseCaseDeps {
+  readonly products: ProductRepositoryPort;
+  readonly fieldDefinitions: FieldDefinitionRepositoryPort;
+  readonly stock: StockService;
+  readonly unitOfWork: UnitOfWorkPort;
+  readonly auditLog: AuditLogPort;
+}
+
+function assertActive(record: ProductRecord | VariantRecord): void {
+  if (record.status === 'archived') {
+    throw new ConflictError('RECORD_ARCHIVED', 'An archived record cannot be changed');
+  }
+}
+
+/** Runs the custom field validator, collecting its failures under `fieldPrefix`. */
+function customValues(
+  entity: CustomFieldEntity,
+  values: Readonly<Record<string, unknown>>,
+  definitions: readonly FieldDefinitionRecord[],
+  details: ErrorDetail[],
+  { fieldPrefix = '', stored }: { fieldPrefix?: string; stored?: CustomFieldValues } = {},
+): CustomFieldValues {
+  try {
+    const valid = validateCustomFields(entity, values, definitions, {
+      partial: stored !== undefined,
+    });
+    return mergeCustomFields(stored ?? {}, valid);
+  } catch (error) {
+    if (!(error instanceof ValidationError)) {
+      throw error;
+    }
+    details.push(
+      ...(error.details ?? []).map((detail) => ({
+        ...detail,
+        field: `${fieldPrefix}${detail.field}`,
+      })),
+    );
+    return {};
+  }
+}
+
+function assertValid(details: readonly ErrorDetail[]): void {
+  if (details.length > 0) {
+    throw new ValidationError('Request validation failed', details);
+  }
+}
+
+function recordAudit(
+  auditLog: AuditLogPort,
+  decision: OfficeDecision,
+  target: 'product' | 'variant',
+  action: 'created' | 'updated' | 'archived',
+  targetId: string,
+  metadata: Record<string, unknown>,
+  tx: TransactionContext,
+): Promise<void> {
+  return auditLog.record(
+    {
+      actorUserId: decision.actorUserId,
+      tenantId: decision.scope.tenantId,
+      officeId: decision.scope.officeId,
+      scopeType: 'office',
+      action: `office.commerce.${target}.${action}`,
+      targetType: target === 'product' ? 'product' : 'product_variant',
+      targetId,
+      metadata: { actorMembershipId: decision.actorMembershipId, ...metadata },
+    },
+    tx,
+  );
+}
+
+/** Inserts the variant and, when it starts with stock, its `opening` movement. */
+async function insertVariantWithStock(
+  deps: ProductUseCaseDeps,
+  decision: OfficeDecision,
+  productId: string,
+  variant: CreateVariantRequest,
+  fields: CustomFieldValues,
+  tx: TransactionContext,
+): Promise<VariantRecord> {
+  const { tenantId, officeId } = decision.scope;
+  const { initialStock, ...values } = variant;
+  const created = await deps.products.insertVariant(
+    { ...values, fields, tenantId, officeId, productId },
+    tx,
+  );
+  if (initialStock === 0) {
+    return created;
+  }
+  await deps.stock.apply(tx, decision.scope, {
+    variantId: created.id,
+    delta: initialStock,
+    reason: 'opening',
+    performedBy: decision.actorMembershipId,
+  });
+  // Read back: the stock change also moved `updatedAt`.
+  return (await deps.products.findVariant(decision.scope, created.id, tx)) ?? created;
+}
+
+/** Locks the product, so writes to it and to its variants happen one at a time. */
+async function lockProduct(
+  deps: ProductUseCaseDeps,
+  decision: OfficeDecision,
+  productId: string,
+  tx: TransactionContext,
+): Promise<ProductRecord> {
+  const product = await deps.products.findProduct(decision.scope, productId, tx);
+  if (!product) {
+    throw productNotFound();
+  }
+  return product;
+}
+
+/**
+ * The product a variant belongs to, which never changes. Call it before opening the
+ * transaction: a read without `tx` inside one would take a second pool connection.
+ */
+async function findProductId(
+  deps: ProductUseCaseDeps,
+  decision: OfficeDecision,
+  variantId: string,
+): Promise<string> {
+  const variant = await deps.products.findVariant(decision.scope, variantId);
+  if (!variant) {
+    throw variantNotFound();
+  }
+  return variant.productId;
+}
+
+/** Locks the owning product first, then the variant. */
+async function lockVariant(
+  deps: ProductUseCaseDeps,
+  decision: OfficeDecision,
+  { productId, variantId }: { readonly productId: string; readonly variantId: string },
+  tx: TransactionContext,
+): Promise<{ readonly product: ProductRecord; readonly variant: VariantRecord }> {
+  const product = await lockProduct(deps, decision, productId, tx);
+  const variant = await deps.products.findVariant(decision.scope, variantId, tx);
+  if (!variant) {
+    throw variantNotFound();
+  }
+  return { product, variant };
+}
+
+export class ListProductsUseCase {
+  constructor(private readonly deps: ProductUseCaseDeps) {}
+
+  execute(input: { readonly decision: OfficeDecision; readonly query: ProductPageQuery }) {
+    return this.deps.products.listProducts(input.decision.scope, input.query);
+  }
+}
+
+export class GetProductUseCase {
+  constructor(private readonly deps: ProductUseCaseDeps) {}
+
+  async execute(input: {
+    readonly decision: OfficeDecision;
+    readonly productId: string;
+  }): Promise<ProductDetail> {
+    const { scope } = input.decision;
+    const product = await this.deps.products.findProduct(scope, input.productId);
+    if (!product) {
+      throw productNotFound();
+    }
+    return { product, variants: await this.deps.products.listVariants(scope, product.id) };
+  }
+}
+
+export class CreateProductUseCase {
+  constructor(private readonly deps: ProductUseCaseDeps) {}
+
+  async execute(input: {
+    readonly decision: OfficeDecision;
+    readonly product: CreateProductRequest;
+  }): Promise<ProductDetail> {
+    const { decision, product } = input;
+    const { tenantId, officeId } = decision.scope;
+    const definitions = await this.deps.fieldDefinitions.listActive(decision.scope);
+    const details: ErrorDetail[] = [];
+    const productFields = customValues('product', product.fields, definitions, details);
+    const variants = product.variants.map((variant, index) => {
+      const fieldPrefix = `variants.${index}.`;
+      details.push(...checkVariantOptions(product.optionNames, variant.options, fieldPrefix));
+      return {
+        variant,
+        fields: customValues('variant', variant.fields, definitions, details, { fieldPrefix }),
+      };
+    });
+    assertValid(details);
+
+    return this.deps.unitOfWork.execute(async (tx) => {
+      const created = await this.deps.products.insertProduct(
+        {
+          tenantId,
+          officeId,
+          name: product.name,
+          optionNames: product.optionNames,
+          fields: productFields,
+        },
+        tx,
+      );
+      const createdVariants: VariantRecord[] = [];
+      for (const { variant, fields } of variants) {
+        createdVariants.push(
+          await insertVariantWithStock(this.deps, decision, created.id, variant, fields, tx),
+        );
+      }
+      await recordAudit(
+        this.deps.auditLog,
+        decision,
+        'product',
+        'created',
+        created.id,
+        {
+          name: created.name,
+          variants: createdVariants.map(({ id, sku, priceMinor, stockOnHand }) => ({
+            id,
+            sku,
+            priceMinor,
+            openingStock: stockOnHand,
+          })),
+        },
+        tx,
+      );
+      return { product: created, variants: createdVariants };
+    });
+  }
+}
+
+export class UpdateProductUseCase {
+  constructor(private readonly deps: ProductUseCaseDeps) {}
+
+  async execute(input: {
+    readonly decision: OfficeDecision;
+    readonly productId: string;
+    readonly changes: UpdateProductRequest;
+  }): Promise<ProductDetail> {
+    const { decision, productId, changes } = input;
+    const definitions = await this.deps.fieldDefinitions.listActive(decision.scope, 'product');
+
+    return this.deps.unitOfWork.execute(async (tx) => {
+      const existing = await lockProduct(this.deps, decision, productId, tx);
+      assertActive(existing);
+      const details: ErrorDetail[] = [];
+      const fields =
+        changes.fields &&
+        customValues('product', changes.fields, definitions, details, { stored: existing.fields });
+      assertValid(details);
+
+      const product = await this.deps.products.updateProduct(
+        decision.scope,
+        productId,
+        { name: changes.name, fields },
+        tx,
+      );
+      await recordAudit(
+        this.deps.auditLog,
+        decision,
+        'product',
+        'updated',
+        productId,
+        { changed: Object.keys(changes) },
+        tx,
+      );
+      return {
+        product,
+        variants: await this.deps.products.listVariants(decision.scope, productId, tx),
+      };
+    });
+  }
+}
+
+export class ArchiveProductUseCase {
+  constructor(private readonly deps: ProductUseCaseDeps) {}
+
+  /** Idempotent. Archives the product's variants with it, which frees their SKUs. */
+  async execute(input: {
+    readonly decision: OfficeDecision;
+    readonly productId: string;
+  }): Promise<ProductDetail> {
+    const { decision, productId } = input;
+    const { products } = this.deps;
+
+    return this.deps.unitOfWork.execute(async (tx) => {
+      const existing = await lockProduct(this.deps, decision, productId, tx);
+      const variants = await products.listVariants(decision.scope, productId, tx);
+      if (existing.status === 'archived') {
+        return { product: existing, variants };
+      }
+
+      const archive = { status: 'archived', archivedAt: new Date() } as const;
+      const active = variants.filter((variant) => variant.status === 'active');
+      for (const variant of active) {
+        await products.updateVariant(decision.scope, variant.id, archive, tx);
+      }
+      const product = await products.updateProduct(decision.scope, productId, archive, tx);
+      await recordAudit(
+        this.deps.auditLog,
+        decision,
+        'product',
+        'archived',
+        productId,
+        { variantIds: active.map((variant) => variant.id) },
+        tx,
+      );
+      return { product, variants: await products.listVariants(decision.scope, productId, tx) };
+    });
+  }
+}
+
+export class AddVariantUseCase {
+  constructor(private readonly deps: ProductUseCaseDeps) {}
+
+  async execute(input: {
+    readonly decision: OfficeDecision;
+    readonly productId: string;
+    readonly variant: CreateVariantRequest;
+  }): Promise<VariantRecord> {
+    const { decision, productId, variant } = input;
+    const definitions = await this.deps.fieldDefinitions.listActive(decision.scope, 'variant');
+
+    return this.deps.unitOfWork.execute(async (tx) => {
+      const product = await lockProduct(this.deps, decision, productId, tx);
+      assertActive(product);
+      const details = checkVariantOptions(product.optionNames, variant.options);
+      const fields = customValues('variant', variant.fields, definitions, details);
+      assertValid(details);
+
+      const created = await insertVariantWithStock(
+        this.deps,
+        decision,
+        productId,
+        variant,
+        fields,
+        tx,
+      );
+      await recordAudit(
+        this.deps.auditLog,
+        decision,
+        'variant',
+        'created',
+        created.id,
+        {
+          productId,
+          sku: created.sku,
+          priceMinor: created.priceMinor,
+          openingStock: created.stockOnHand,
+        },
+        tx,
+      );
+      return created;
+    });
+  }
+}
+
+export class UpdateVariantUseCase {
+  constructor(private readonly deps: ProductUseCaseDeps) {}
+
+  async execute(input: {
+    readonly decision: OfficeDecision;
+    readonly variantId: string;
+    readonly changes: UpdateVariantRequest;
+    readonly canSetPrice: boolean;
+  }): Promise<VariantRecord> {
+    const { decision, variantId, changes, canSetPrice } = input;
+    const definitions = await this.deps.fieldDefinitions.listActive(decision.scope, 'variant');
+
+    const productId = await findProductId(this.deps, decision, variantId);
+
+    return this.deps.unitOfWork.execute(async (tx) => {
+      const ids = { productId, variantId };
+      const { product, variant } = await lockVariant(this.deps, decision, ids, tx);
+      assertActive(product);
+      assertActive(variant);
+
+      const priceChanged =
+        changes.priceMinor !== undefined && changes.priceMinor !== variant.priceMinor;
+      if (priceChanged && !canSetPrice) {
+        throw new ForbiddenError('FORBIDDEN', 'You do not have permission to change prices');
+      }
+      const details: ErrorDetail[] = [];
+      const fields =
+        changes.fields &&
+        customValues('variant', changes.fields, definitions, details, { stored: variant.fields });
+      assertValid(details);
+
+      const updated = await this.deps.products.updateVariant(
+        decision.scope,
+        variantId,
+        { ...changes, fields },
+        tx,
+      );
+      await recordAudit(
+        this.deps.auditLog,
+        decision,
+        'variant',
+        'updated',
+        variantId,
+        {
+          changed: Object.keys(changes),
+          ...(priceChanged
+            ? { priceMinor: { from: variant.priceMinor, to: updated.priceMinor } }
+            : {}),
+        },
+        tx,
+      );
+      return updated;
+    });
+  }
+}
+
+export class ArchiveVariantUseCase {
+  constructor(private readonly deps: ProductUseCaseDeps) {}
+
+  /** Idempotent. A product always keeps at least one active variant. */
+  async execute(input: {
+    readonly decision: OfficeDecision;
+    readonly variantId: string;
+  }): Promise<VariantRecord> {
+    const { decision, variantId } = input;
+
+    const productId = await findProductId(this.deps, decision, variantId);
+
+    return this.deps.unitOfWork.execute(async (tx) => {
+      const ids = { productId, variantId };
+      const { product, variant } = await lockVariant(this.deps, decision, ids, tx);
+      if (variant.status === 'archived') {
+        return variant;
+      }
+      const variants = await this.deps.products.listVariants(decision.scope, product.id, tx);
+      if (!variants.some((other) => other.id !== variantId && other.status === 'active')) {
+        throw new ConflictError(
+          'LAST_ACTIVE_VARIANT',
+          'A product needs an active variant; archive the product instead',
+        );
+      }
+
+      const archived = await this.deps.products.updateVariant(
+        decision.scope,
+        variantId,
+        { status: 'archived', archivedAt: new Date() },
+        tx,
+      );
+      await recordAudit(
+        this.deps.auditLog,
+        decision,
+        'variant',
+        'archived',
+        variantId,
+        { productId: product.id, sku: archived.sku },
+        tx,
+      );
+      return archived;
+    });
+  }
+}
