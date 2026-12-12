@@ -50,6 +50,7 @@ interface FakeWorld {
   readonly offices?: Partial<Record<TenantId, readonly OfficeId[]>>;
   readonly platformAssignment?: PlatformAssignmentRecord | null;
   readonly requirePlatformMfa?: boolean;
+  readonly modules?: Partial<Record<OfficeId, readonly string[]>>;
 }
 
 function createUseCase(world: FakeWorld) {
@@ -112,6 +113,13 @@ function createUseCase(world: FakeWorld) {
         return world.requirePlatformMfa ?? false;
       },
     },
+    {
+      async listEnabledModulesByTenant(tenantId) {
+        return new Map(
+          (world.offices?.[tenantId] ?? []).map((id) => [id, world.modules?.[id] ?? []]),
+        );
+      },
+    },
   );
   return { useCase, calls };
 }
@@ -156,6 +164,7 @@ describe('GetAccessSnapshotUseCase', () => {
         officeRoleId: null,
       };
       const { useCase } = createUseCase({
+        modules: { [OFFICE_A2]: ['commerce'] },
         memberships: { [TENANT_A]: owner },
         offices: { [TENANT_A]: [OFFICE_A1, OFFICE_A2] },
         officeAccess: { [OFFICE_A1]: ownerOffice, [OFFICE_A2]: ownerOffice },
@@ -171,7 +180,7 @@ describe('GetAccessSnapshotUseCase', () => {
       ]);
       expect(snapshot.entitlements).toEqual([
         { tenantId: TENANT_A, officeId: OFFICE_A1, modules: [] },
-        { tenantId: TENANT_A, officeId: OFFICE_A2, modules: [] },
+        { tenantId: TENANT_A, officeId: OFFICE_A2, modules: ['commerce'] },
       ]);
       expect(snapshot.catalogVersion).toBe(PERMISSION_CATALOG_VERSION);
       expect(snapshot.subject).toEqual({

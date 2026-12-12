@@ -35,6 +35,19 @@ import {
 } from '../modules/authz/index.js';
 import { DrizzleAuthzRepository } from '../modules/authz/infrastructure/authz-repository.js';
 import {
+  CreateFieldDefinitionUseCase,
+  DisableOfficeModuleUseCase,
+  EnableOfficeModuleUseCase,
+  ListFieldDefinitionsUseCase,
+  ListOfficeModulesUseCase,
+  RetireFieldDefinitionUseCase,
+  UpdateFieldDefinitionUseCase,
+} from '../modules/commerce/index.js';
+import {
+  DrizzleFieldDefinitionRepository,
+  DrizzleOfficeModuleRepository,
+} from '../modules/commerce/infrastructure/commerce-repository.js';
+import {
   BootstrapSuperAdminUseCase,
   ListPlatformAdminsUseCase,
   ListPlatformTenantsUseCase,
@@ -148,6 +161,14 @@ export interface AppContainer {
   readonly updateOfficeAssignment: UpdateOfficeAssignmentUseCase;
   readonly attachOfficeCustomRole: AttachOfficeMemberCustomRoleUseCase;
   readonly detachOfficeCustomRole: DetachOfficeMemberCustomRoleUseCase;
+  readonly officeModuleRepo: DrizzleOfficeModuleRepository;
+  readonly listOfficeModules: ListOfficeModulesUseCase;
+  readonly enableOfficeModule: EnableOfficeModuleUseCase;
+  readonly disableOfficeModule: DisableOfficeModuleUseCase;
+  readonly listFieldDefinitions: ListFieldDefinitionsUseCase;
+  readonly createFieldDefinition: CreateFieldDefinitionUseCase;
+  readonly updateFieldDefinition: UpdateFieldDefinitionUseCase;
+  readonly retireFieldDefinition: RetireFieldDefinitionUseCase;
   close(): Promise<void>;
 }
 
@@ -220,10 +241,37 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     defaultRequirePlatformMfa,
   );
 
+  const officeModuleRepo = new DrizzleOfficeModuleRepository(db);
+  const fieldDefinitionRepo = new DrizzleFieldDefinitionRepository(db);
+  const listOfficeModules = new ListOfficeModulesUseCase(officeModuleRepo);
+  const enableOfficeModule = new EnableOfficeModuleUseCase(officeModuleRepo, unitOfWork, auditLog);
+  const disableOfficeModule = new DisableOfficeModuleUseCase(
+    officeModuleRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const listFieldDefinitions = new ListFieldDefinitionsUseCase(fieldDefinitionRepo);
+  const createFieldDefinition = new CreateFieldDefinitionUseCase(
+    fieldDefinitionRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const updateFieldDefinition = new UpdateFieldDefinitionUseCase(
+    fieldDefinitionRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const retireFieldDefinition = new RetireFieldDefinitionUseCase(
+    fieldDefinitionRepo,
+    unitOfWork,
+    auditLog,
+  );
+
   const getAccessSnapshot = new GetAccessSnapshotUseCase(
     authzRepo,
     tenancyRepo,
     authorizationEngine,
+    officeModuleRepo,
   );
   const listPermissions = new ListPermissionsUseCase(authzRepo);
   const listTenantRoles = new ListTenantRolesUseCase(authzRepo);
@@ -439,6 +487,14 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     updateOfficeAssignment,
     attachOfficeCustomRole,
     detachOfficeCustomRole,
+    officeModuleRepo,
+    listOfficeModules,
+    enableOfficeModule,
+    disableOfficeModule,
+    listFieldDefinitions,
+    createFieldDefinition,
+    updateFieldDefinition,
+    retireFieldDefinition,
     close: async () => {
       await pool.end();
     },

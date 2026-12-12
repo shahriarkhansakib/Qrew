@@ -38,6 +38,7 @@ export {
   asTenantId,
   type EntryScope,
   type OfficeId,
+  type OfficeModuleLookupPort,
   PERMISSIONS,
   type Permission,
   type PermissionCatalogRecord,

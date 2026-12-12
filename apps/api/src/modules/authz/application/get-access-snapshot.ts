@@ -9,6 +9,7 @@ import {
   type AuthorizationEnginePort,
   type AuthzRepositoryPort,
   type OfficeId,
+  type OfficeModuleLookupPort,
   PLATFORM_ROLE_PERMISSIONS,
   type TenantId,
 } from '../domain/policy.js';
@@ -47,6 +48,7 @@ export class GetAccessSnapshotUseCase {
     >,
     private readonly lookup: AccessSnapshotLookupPort,
     private readonly authorizationEngine: Pick<AuthorizationEnginePort, 'isPlatformMfaRequired'>,
+    private readonly officeModules: OfficeModuleLookupPort,
   ) {}
 
   /** Every scope of a universal user. */
@@ -173,21 +175,36 @@ export class GetAccessSnapshotUseCase {
     return permissions.length > 0 ? { scope, permissions } : null;
   }
 
-  private toSnapshot(
+  /** One entry per office grant, listing the modules enabled there. */
+  private async toEntitlements(
+    grants: readonly AccessSnapshotGrant[],
+  ): Promise<AccessSnapshot['entitlements']> {
+    const offices = grants.flatMap(({ scope }) => (scope.type === 'office' ? [scope] : []));
+    const modulesByTenant = new Map(
+      await Promise.all(
+        [...new Set(offices.map((office) => office.tenantId))].map(
+          async (tenantId) =>
+            [tenantId, await this.officeModules.listEnabledModulesByTenant(tenantId)] as const,
+        ),
+      ),
+    );
+    return offices.map(({ tenantId, officeId }) => ({
+      tenantId,
+      officeId,
+      modules: [...(modulesByTenant.get(tenantId)?.get(officeId) ?? [])],
+    }));
+  }
+
+  private async toSnapshot(
     subject: AccessSnapshot['subject'],
     grants: AccessSnapshotGrant[],
-  ): AccessSnapshot {
+  ): Promise<AccessSnapshot> {
     const issuedAt = new Date();
     return {
       catalogVersion: PERMISSION_CATALOG_VERSION,
       subject,
       grants,
-      // Office modules do not exist yet (#12), so none is enabled.
-      entitlements: grants.flatMap(({ scope }) =>
-        scope.type === 'office'
-          ? [{ tenantId: scope.tenantId, officeId: scope.officeId, modules: [] }]
-          : [],
-      ),
+      entitlements: await this.toEntitlements(grants),
       issuedAt: issuedAt.toISOString(),
       expiresAt: new Date(issuedAt.getTime() + SNAPSHOT_TTL_MS).toISOString(),
     };

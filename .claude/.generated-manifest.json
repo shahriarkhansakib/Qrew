@@ -13,6 +13,7 @@
     "apps/api/src/modules/authn/http/CLAUDE.md",
     "apps/api/src/modules/authn/infrastructure/CLAUDE.md",
     "apps/api/src/modules/authz/CLAUDE.md",
+    "apps/api/src/modules/commerce/CLAUDE.md",
     "apps/web/CLAUDE.md",
     "apps/web/src/theme/CLAUDE.md"
   ]

@@ -47,6 +47,13 @@ export const PERMISSIONS = {
   OFFICE_ROLE_GRANT_PERMISSION: 'office.role.grant_permission',
   OFFICE_ROLE_REVOKE_PERMISSION: 'office.role.revoke_permission',
   SHARED_AUDIT_READ: 'shared.audit.event.read',
+  OFFICE_MODULE_READ: 'office.module.read',
+  OFFICE_MODULE_ENABLE: 'office.module.enable',
+  OFFICE_MODULE_DISABLE: 'office.module.disable',
+  OFFICE_CUSTOM_FIELD_READ: 'office.custom_field.read',
+  OFFICE_CUSTOM_FIELD_CREATE: 'office.custom_field.create',
+  OFFICE_CUSTOM_FIELD_UPDATE: 'office.custom_field.update',
+  OFFICE_CUSTOM_FIELD_RETIRE: 'office.custom_field.retire',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -140,6 +147,13 @@ export const SYSTEM_ROLE_DEFINITIONS: Readonly<
       PERMISSIONS.OFFICE_ROLE_GRANT_PERMISSION,
       PERMISSIONS.OFFICE_ROLE_REVOKE_PERMISSION,
       PERMISSIONS.SHARED_AUDIT_READ,
+      PERMISSIONS.OFFICE_MODULE_READ,
+      PERMISSIONS.OFFICE_MODULE_ENABLE,
+      PERMISSIONS.OFFICE_MODULE_DISABLE,
+      PERMISSIONS.OFFICE_CUSTOM_FIELD_READ,
+      PERMISSIONS.OFFICE_CUSTOM_FIELD_CREATE,
+      PERMISSIONS.OFFICE_CUSTOM_FIELD_UPDATE,
+      PERMISSIONS.OFFICE_CUSTOM_FIELD_RETIRE,
     ],
   },
   tenant_admin: {
@@ -174,6 +188,13 @@ export const SYSTEM_ROLE_DEFINITIONS: Readonly<
       PERMISSIONS.OFFICE_ROLE_GRANT_PERMISSION,
       PERMISSIONS.OFFICE_ROLE_REVOKE_PERMISSION,
       PERMISSIONS.SHARED_AUDIT_READ,
+      PERMISSIONS.OFFICE_MODULE_READ,
+      PERMISSIONS.OFFICE_MODULE_ENABLE,
+      PERMISSIONS.OFFICE_MODULE_DISABLE,
+      PERMISSIONS.OFFICE_CUSTOM_FIELD_READ,
+      PERMISSIONS.OFFICE_CUSTOM_FIELD_CREATE,
+      PERMISSIONS.OFFICE_CUSTOM_FIELD_UPDATE,
+      PERMISSIONS.OFFICE_CUSTOM_FIELD_RETIRE,
     ],
   },
   office_manager: {
@@ -189,12 +210,17 @@ export const SYSTEM_ROLE_DEFINITIONS: Readonly<
       PERMISSIONS.OFFICE_MEMBER_ASSIGN_ROLE,
       PERMISSIONS.OFFICE_ROLE_READ,
       PERMISSIONS.SHARED_AUDIT_READ,
+      PERMISSIONS.OFFICE_CUSTOM_FIELD_READ,
     ],
   },
   office_member: {
     scopeType: 'office',
     name: 'Office Member',
-    permissions: [PERMISSIONS.OFFICE_READ, PERMISSIONS.OFFICE_MEMBER_READ],
+    permissions: [
+      PERMISSIONS.OFFICE_READ,
+      PERMISSIONS.OFFICE_MEMBER_READ,
+      PERMISSIONS.OFFICE_CUSTOM_FIELD_READ,
+    ],
   },
 };
 
@@ -319,6 +345,11 @@ export interface AccessSnapshotLookupPort extends TenantScopeMembershipLookupPor
   findTenantBySlug(slug: string): Promise<{ readonly id: TenantId } | null>;
   /** Active (not archived) offices only. */
   listOfficesByTenant(tenantId: TenantId): Promise<readonly { readonly id: OfficeId }[]>;
+}
+
+/** Outbound port implemented by modules/commerce: the module keys enabled per office. */
+export interface OfficeModuleLookupPort {
+  listEnabledModulesByTenant(tenantId: TenantId): Promise<ReadonlyMap<OfficeId, readonly string[]>>;
 }
 
 /**

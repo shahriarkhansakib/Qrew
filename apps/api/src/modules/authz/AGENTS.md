@@ -5,7 +5,7 @@ Authorization for Qrew: decides what a signed-in actor may do at `platform`, `te
 ## What
 
 - [domain/permission-catalog.ts](domain/permission-catalog.ts): the permission catalog (`PERMISSION_CATALOG`, `PERMISSION_CATALOG_BY_KEY`) and `PERMISSION_CATALOG_VERSION`. Bump the version when a key is added (minor) or removed/renamed (major).
-- [domain/policy.ts](domain/policy.ts): `PERMISSIONS`, `SYSTEM_ROLE_DEFINITIONS`, `PLATFORM_ROLE_PERMISSIONS`, scopes, `ActorPrincipal`, and the ports: `AuthzRepositoryPort`, `AuthorizationEnginePort`, `TenantScopeMembershipLookupPort` and `AccessSnapshotLookupPort` (the last two are implemented by `modules/tenancy`).
+- [domain/policy.ts](domain/policy.ts): `PERMISSIONS`, `SYSTEM_ROLE_DEFINITIONS`, `PLATFORM_ROLE_PERMISSIONS`, scopes, `ActorPrincipal`, and the ports: `AuthzRepositoryPort`, `AuthorizationEnginePort`, `TenantScopeMembershipLookupPort`, `AccessSnapshotLookupPort` (those two are implemented by `modules/tenancy`) and `OfficeModuleLookupPort` (implemented by `modules/commerce`).
 - [application/authorization-engine.ts](application/authorization-engine.ts): `AuthorizationEngine.authorize` (the only enforcement point) and `resolveAccessContext`.
 - [application/get-access-snapshot.ts](application/get-access-snapshot.ts): `GetAccessSnapshotUseCase`, which flattens what an actor may do into one grant per scope.
 - `application/*-role*.ts`, `list-*.ts`: custom role CRUD, role and permission listings, audit logs.
@@ -23,7 +23,7 @@ Authorization for Qrew: decides what a signed-in actor may do at `platform`, `te
   - A user with an active platform assignment gets only the `platform` grant (`PLATFORM_ROLE_PERMISSIONS`). They get none while platform MFA is required and missing, and none on a tenant portal.
   - Everyone else gets a `tenant` grant per active membership and an `office` grant per active office. Each grant is the sorted, de-duplicated union of the same role ids `authorize` checks (tenant primary + additional; for offices also the office primary + additional roles).
   - Scopes whose roles grant nothing are omitted. Suspended tenants, revoked memberships and archived offices are filtered by the tenancy lookups, so they produce no grant.
-  - `subject.userId` is the membership id for a tenant-member session. `entitlements` lists one entry per office grant with `modules: []` until office modules exist (#12). `expiresAt` is `issuedAt` + 5 minutes.
+  - `subject.userId` is the membership id for a tenant-member session. `entitlements` lists one entry per office grant with the modules enabled there, read through `OfficeModuleLookupPort` (implemented by `modules/commerce`). `expiresAt` is `issuedAt` + 5 minutes.
 - **Snapshot routes need a session, not a permission:** they only describe the caller. `tenantSlug` is validated with the contracts `SlugSchema`, so a malformed slug answers `422 VALIDATION_ERROR` before any lookup. Unknown well-formed slugs answer `401` to anonymous callers and `404 TENANT_NOT_FOUND` to signed-in ones; a member session for another tenant answers `403`.
 - **Tests:** unit tests next to the code (`*.test.ts`); Postgres tests in `apps/api/tests/integration/`. `access-snapshot.integration.test.ts` checks, for every seeded role and every catalog key, that the snapshot lists a key exactly when `authorize` allows it. Group new tests into `happy paths` / `edge cases` / `error cases`.
 
