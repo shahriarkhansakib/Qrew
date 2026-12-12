@@ -43,6 +43,8 @@ export async function createTestHarness(
         "tenant_member_password_resets",
         "tenant_member_sessions",
         "office_assignments",
+        "field_definitions",
+        "office_modules",
         "tenant_invitations",
         "offices",
         "tenant_memberships",

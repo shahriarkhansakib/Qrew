@@ -1,0 +1,514 @@
+import {
+  AccessSnapshotDtoSchema,
+  ApiErrorSchema,
+  FieldDefinitionDtoSchema,
+  OfficeModuleDtoSchema,
+} from '@qrew/contracts';
+import { Hono } from 'hono';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { asUserId } from '../../src/modules/authn/index.js';
+import {
+  type AuthzEnvVariables,
+  asOfficeId,
+  asTenantId,
+  createAuthorizeActorMiddleware,
+  PERMISSIONS,
+} from '../../src/modules/authz/index.js';
+import { createRequireModule, validateCustomFields } from '../../src/modules/commerce/index.js';
+import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
+import { AppError } from '../../src/shared/errors.js';
+import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
+
+const PASSWORD = 'Password#2026!';
+
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+describe('Office modules and custom field definitions', () => {
+  let harness: TestHarness;
+
+  beforeAll(async () => {
+    harness = await createTestHarness();
+  });
+
+  beforeEach(async () => {
+    await harness.resetDatabase();
+  });
+
+  afterAll(async () => {
+    await harness.close();
+  });
+
+  async function request(cookie: string, method: Method, path: string, body?: unknown) {
+    return harness.app.request(path, {
+      method,
+      headers: {
+        cookie,
+        origin: harness.env.WEB_PUBLIC_ORIGIN,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  }
+
+  async function expectError(res: Response, status: number, code: string) {
+    expect(res.status).toBe(status);
+    const { error } = ApiErrorSchema.parse(await res.json());
+    expect(error.code).toBe(code);
+    return error;
+  }
+
+  async function signIn(email: string): Promise<{ userId: string; cookie: string }> {
+    const { userDirectory, passwordHasher } = harness.container;
+    const user = await userDirectory.provisionVerifiedCredentialUser({
+      email,
+      name: email,
+      passwordHash: await passwordHasher.hash(PASSWORD),
+    });
+    const res = await request('', 'POST', '/api/auth/sign-in/email', {
+      email,
+      password: PASSWORD,
+    });
+    expect(res.status).toBe(200);
+    const jar = new TestCookieJar();
+    jar.ingest(res);
+    return { userId: user.id, cookie: jar.toHeader() };
+  }
+
+  async function seedTenant(slug: string) {
+    const { authzRepo, tenancyRepo } = harness.container;
+    const roles = await authzRepo.ensureSystemRolesSeeded();
+    const tenant = await tenancyRepo.insertTenant({ name: slug, slug });
+    const north = await tenancyRepo.insertOffice({
+      tenantId: tenant.id,
+      name: 'North',
+      slug: 'north',
+    });
+    const south = await tenancyRepo.insertOffice({
+      tenantId: tenant.id,
+      name: 'South',
+      slug: 'south',
+    });
+    const base = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
+    return { roles, tenant, north, south, base };
+  }
+
+  async function seedOwner(slug: string) {
+    const seeded = await seedTenant(slug);
+    const user = await signIn(`owner@${slug}.test`);
+    const membership = await harness.container.tenancyRepo.insertMembership({
+      tenantId: seeded.tenant.id,
+      userId: asUserId(user.userId),
+      email: `owner@${slug}.test`,
+      name: 'Owner',
+      roleId: seeded.roles.tenant_owner,
+    });
+    return { ...seeded, cookie: user.cookie, membershipId: membership.id };
+  }
+
+  /** A `/t/{slug}` member with an office role in North and no tenant permissions. */
+  async function seedOfficeMember(seeded: Awaited<ReturnType<typeof seedTenant>>) {
+    const { authzRepo, tenancyRepo } = harness.container;
+    const tenantId = seeded.tenant.id;
+    const emptyRole = await authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantId),
+      officeId: null,
+      scopeType: 'tenant',
+      key: 'staff',
+      name: 'Staff',
+      permissions: [],
+    });
+    const membership = await tenancyRepo.insertMembership({
+      tenantId,
+      userId: null,
+      email: 'staff@qrew.test',
+      name: 'Staff',
+      roleId: emptyRole.id,
+    });
+    await tenancyRepo.insertOfficeAssignment({
+      tenantId,
+      officeId: seeded.north.id,
+      membershipId: membership.id,
+      roleId: seeded.roles.office_member,
+    });
+    const token = `token-${membership.id}`;
+    await tenancyRepo.insertMemberSession({
+      tenantId,
+      membershipId: membership.id,
+      tokenHash: hashMemberToken(token),
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    return `qrew_member_session=${token}`;
+  }
+
+  async function createField(cookie: string, base: string, body: Record<string, unknown>) {
+    const res = await request(cookie, 'POST', `${base}/field-definitions`, {
+      entity: 'product',
+      key: 'colour',
+      label: 'Colour',
+      type: 'select',
+      options: ['red', 'blue'],
+      ...body,
+    });
+    expect(res.status).toBe(201);
+    return FieldDefinitionDtoSchema.parse(await res.json());
+  }
+
+  async function listFields(cookie: string, base: string, query = '') {
+    const res = await request(cookie, 'GET', `${base}/field-definitions${query}`);
+    expect(res.status).toBe(200);
+    return FieldDefinitionDtoSchema.array().parse(await res.json());
+  }
+
+  async function listModules(cookie: string, base: string) {
+    const res = await request(cookie, 'GET', `${base}/modules`);
+    expect(res.status).toBe(200);
+    return OfficeModuleDtoSchema.array().parse(await res.json());
+  }
+
+  async function auditActions(tenantId: string): Promise<string[]> {
+    const logs = await harness.container.authzRepo.listAuditLogs({
+      tenantId: asTenantId(tenantId),
+    });
+    return logs.map((log) => log.action).sort();
+  }
+
+  /** No commerce route exists yet (#13), so the middleware is exercised on a probe route. */
+  function commerceProbe(tenantId: string, officeId: string) {
+    const { authorizationEngine, actorSessionResolver, officeModuleRepo } = harness.container;
+    const probe = new Hono<{ Variables: AuthzEnvVariables }>();
+    probe.onError((err, c) => {
+      if (!(err instanceof AppError)) throw err;
+      return c.json(
+        { error: { code: err.code, message: err.message, requestId: 'probe' } },
+        err.statusCode as 403,
+      );
+    });
+    probe.get(
+      '/probe',
+      createAuthorizeActorMiddleware(
+        authorizationEngine,
+        actorSessionResolver,
+        () => ({
+          kind: 'office',
+          tenantId: asTenantId(tenantId),
+          officeId: asOfficeId(officeId),
+        }),
+        PERMISSIONS.OFFICE_CUSTOM_FIELD_READ,
+      ),
+      createRequireModule(officeModuleRepo)('commerce'),
+      (c) => c.text('ok'),
+    );
+    return (cookie: string) => probe.request('/probe', { headers: { cookie } });
+  }
+
+  describe('happy paths', () => {
+    it('enables and disables commerce, gating routes and the access snapshot', async () => {
+      const { cookie, base, north, south, tenant, membershipId } = await seedOwner('acme');
+      const probe = commerceProbe(tenant.id, north.id);
+      await expectError(await probe(cookie), 403, 'MODULE_NOT_ENABLED');
+
+      const enabled = await request(cookie, 'PUT', `${base(north.id)}/modules/commerce`);
+      expect(enabled.status).toBe(200);
+      expect(OfficeModuleDtoSchema.parse(await enabled.json())).toMatchObject({
+        moduleKey: 'commerce',
+        enabledBy: membershipId,
+      });
+      expect(await listModules(cookie, base(north.id))).toHaveLength(1);
+      expect(await listModules(cookie, base(south.id))).toEqual([]);
+      expect((await probe(cookie)).status).toBe(200);
+
+      const snapshot = AccessSnapshotDtoSchema.parse(
+        await (await request(cookie, 'GET', '/api/v1/me/access')).json(),
+      );
+      expect(Object.fromEntries(snapshot.entitlements.map((e) => [e.officeId, e.modules]))).toEqual(
+        { [north.id]: ['commerce'], [south.id]: [] },
+      );
+
+      const disabled = await request(cookie, 'DELETE', `${base(north.id)}/modules/commerce`);
+      expect(disabled.status).toBe(200);
+      expect(await listModules(cookie, base(north.id))).toEqual([]);
+      await expectError(await probe(cookie), 403, 'MODULE_NOT_ENABLED');
+    });
+
+    it('creates, filters, updates and validates against field definitions', async () => {
+      const { cookie, base, north, tenant } = await seedOwner('acme');
+      const colour = await createField(cookie, base(north.id), { sortOrder: 2 });
+      await createField(cookie, base(north.id), {
+        entity: 'customer',
+        key: 'district',
+        label: 'District',
+        type: 'text',
+        options: undefined,
+      });
+
+      expect(await listFields(cookie, base(north.id))).toHaveLength(2);
+      expect(await listFields(cookie, base(north.id), '?entity=product')).toEqual([colour]);
+
+      const patched = await request(
+        cookie,
+        'PATCH',
+        `${base(north.id)}/field-definitions/${colour.id}`,
+        { label: 'Shade', required: true, options: ['red', 'green'] },
+      );
+      expect(patched.status).toBe(200);
+      expect(FieldDefinitionDtoSchema.parse(await patched.json())).toMatchObject({
+        label: 'Shade',
+        required: true,
+        options: ['red', 'green'],
+        type: 'select',
+        sortOrder: 2,
+      });
+
+      const definitions = await harness.container.listFieldDefinitions.execute({
+        decision: await harness.container.authorizationEngine.authorize({
+          actor: await harness.container.actorSessionResolver.requireActorForTenant(
+            new Headers({ cookie }),
+            asTenantId(tenant.id),
+          ),
+          scope: {
+            kind: 'office',
+            tenantId: asTenantId(tenant.id),
+            officeId: asOfficeId(north.id),
+          },
+          permission: PERMISSIONS.OFFICE_CUSTOM_FIELD_READ,
+        }),
+      });
+      expect(
+        validateCustomFields('product', { colour: 'green' }, definitions, { partial: false }),
+      ).toEqual({ colour: 'green' });
+    });
+  });
+
+  describe('edge cases', () => {
+    it('hides a retired field and lets its key be used again in a new row', async () => {
+      const { cookie, base, north } = await seedOwner('acme');
+      const first = await createField(cookie, base(north.id), {});
+      const retirePath = `${base(north.id)}/field-definitions/${first.id}/retire`;
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const retired = await request(cookie, 'POST', retirePath);
+        expect(retired.status).toBe(200);
+        expect(FieldDefinitionDtoSchema.parse(await retired.json()).retiredAt).not.toBeNull();
+      }
+      expect(await listFields(cookie, base(north.id))).toEqual([]);
+
+      const second = await createField(cookie, base(north.id), {});
+      expect(second.id).not.toBe(first.id);
+      await expectError(
+        await request(cookie, 'PATCH', `${base(north.id)}/field-definitions/${first.id}`, {
+          label: 'Old',
+        }),
+        409,
+        'FIELD_RETIRED',
+      );
+    });
+
+    it('treats repeated enable and disable as no-ops with one audit event each', async () => {
+      const { cookie, base, north, tenant } = await seedOwner('acme');
+      const path = `${base(north.id)}/modules/commerce`;
+
+      for (const method of ['PUT', 'PUT', 'DELETE', 'DELETE'] as const) {
+        expect((await request(cookie, method, path)).status).toBe(200);
+      }
+
+      expect(await auditActions(tenant.id)).toEqual([
+        'office.module.disabled',
+        'office.module.enabled',
+      ]);
+    });
+
+    it('writes one audit event per field change, also when retired twice', async () => {
+      const { cookie, base, north, tenant } = await seedOwner('acme');
+      const field = await createField(cookie, base(north.id), {});
+      const path = `${base(north.id)}/field-definitions/${field.id}`;
+
+      expect((await request(cookie, 'PATCH', path, { label: 'Shade' })).status).toBe(200);
+      expect((await request(cookie, 'POST', `${path}/retire`)).status).toBe(200);
+      expect((await request(cookie, 'POST', `${path}/retire`)).status).toBe(200);
+
+      expect(await auditActions(tenant.id)).toEqual([
+        'office.custom_field.created',
+        'office.custom_field.retired',
+        'office.custom_field.updated',
+      ]);
+    });
+
+    it('records a tenant-portal member by membership id when they make changes', async () => {
+      const { tenant, north, base, roles } = await seedTenant('acme');
+      const { tenancyRepo, authzRepo } = harness.container;
+      const membership = await tenancyRepo.insertMembership({
+        tenantId: tenant.id,
+        userId: null,
+        email: 'admin@acme.test',
+        name: 'Portal Admin',
+        roleId: roles.tenant_admin,
+      });
+      await tenancyRepo.insertMemberSession({
+        tenantId: tenant.id,
+        membershipId: membership.id,
+        tokenHash: hashMemberToken('portal-admin'),
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      const cookie = 'qrew_member_session=portal-admin';
+
+      const enabled = await request(cookie, 'PUT', `${base(north.id)}/modules/commerce`);
+      expect(enabled.status).toBe(200);
+      expect(OfficeModuleDtoSchema.parse(await enabled.json()).enabledBy).toBe(membership.id);
+      await createField(cookie, base(north.id), {});
+
+      const logs = await authzRepo.listAuditLogs({ tenantId: asTenantId(tenant.id) });
+      expect(logs).toHaveLength(2);
+      for (const log of logs) {
+        expect(log.actorUserId).toBeNull();
+        expect(log.metadata.actorMembershipId).toBe(membership.id);
+      }
+    });
+
+    it('lets concurrent writes of the same row succeed only once', async () => {
+      const { cookie, base, north, tenant } = await seedOwner('acme');
+      const create = () =>
+        request(cookie, 'POST', `${base(north.id)}/field-definitions`, {
+          entity: 'product',
+          key: 'size',
+          label: 'Size',
+          type: 'text',
+        });
+      const enable = () => request(cookie, 'PUT', `${base(north.id)}/modules/commerce`);
+
+      const created = await Promise.all([create(), create()]);
+      expect(created.map((res) => res.status).sort()).toEqual([201, 409]);
+      const enabled = await Promise.all([enable(), enable()]);
+      expect(enabled.map((res) => res.status)).toEqual([200, 200]);
+
+      expect(await auditActions(tenant.id)).toEqual([
+        'office.custom_field.created',
+        'office.module.enabled',
+      ]);
+    });
+
+    it('lets an office member on a tenant portal read definitions but not change them', async () => {
+      const seeded = await seedOwner('acme');
+      const north = seeded.base(seeded.north.id);
+      await createField(seeded.cookie, north, {});
+      const member = await seedOfficeMember(seeded);
+
+      expect(await listFields(member, north)).toHaveLength(1);
+      await expectError(
+        await request(member, 'POST', `${north}/field-definitions`, {
+          entity: 'product',
+          key: 'size',
+          label: 'Size',
+          type: 'text',
+        }),
+        403,
+        'FORBIDDEN',
+      );
+      await expectError(
+        await request(member, 'PUT', `${north}/modules/commerce`),
+        403,
+        'FORBIDDEN',
+      );
+      await expectError(await request(member, 'GET', `${north}/modules`), 403, 'FORBIDDEN');
+      await expectError(
+        await request(member, 'GET', `${seeded.base(seeded.south.id)}/field-definitions`),
+        403,
+        'FORBIDDEN',
+      );
+    });
+  });
+
+  describe('error cases', () => {
+    it('answers 409 for a duplicate active key, per office and entity', async () => {
+      const { cookie, base, north, south } = await seedOwner('acme');
+      await createField(cookie, base(north.id), {});
+
+      await expectError(
+        await request(cookie, 'POST', `${base(north.id)}/field-definitions`, {
+          entity: 'product',
+          key: 'colour',
+          label: 'Again',
+          type: 'text',
+        }),
+        409,
+        'FIELD_KEY_TAKEN',
+      );
+      await createField(cookie, base(north.id), { entity: 'variant' });
+      await createField(cookie, base(south.id), {});
+    });
+
+    it('answers 422 for immutable properties and bad definitions', async () => {
+      const { cookie, base, north } = await seedOwner('acme');
+      const colour = await createField(cookie, base(north.id), {});
+      const patchPath = `${base(north.id)}/field-definitions/${colour.id}`;
+
+      for (const body of [{ type: 'text' }, { key: 'other' }, {}, { options: [] }]) {
+        await expectError(await request(cookie, 'PATCH', patchPath, body), 422, 'VALIDATION_ERROR');
+      }
+      for (const body of [
+        { key: 'Bad Key' },
+        { key: 'a', options: undefined },
+        { key: 'b', type: 'text' },
+        { key: 'c', options: ['x', 'x'] },
+      ]) {
+        await expectError(
+          await request(cookie, 'POST', `${base(north.id)}/field-definitions`, {
+            entity: 'product',
+            label: 'L',
+            type: 'select',
+            options: ['x'],
+            ...body,
+          }),
+          422,
+          'VALIDATION_ERROR',
+        );
+      }
+      await expectError(
+        await request(cookie, 'PUT', `${base(north.id)}/modules/payroll`),
+        422,
+        'VALIDATION_ERROR',
+      );
+    });
+
+    it("answers 404 for another office's definition and 403 across tenants", async () => {
+      const acme = await seedOwner('acme');
+      const rival = await seedOwner('rival');
+      const colour = await createField(acme.cookie, acme.base(acme.north.id), {});
+
+      for (const [method, suffix, body] of [
+        ['PATCH', '', { label: 'Stolen' }],
+        ['POST', '/retire', undefined],
+      ] as const) {
+        await expectError(
+          await request(
+            acme.cookie,
+            method,
+            `${acme.base(acme.south.id)}/field-definitions/${colour.id}${suffix}`,
+            body,
+          ),
+          404,
+          'FIELD_NOT_FOUND',
+        );
+      }
+
+      // Another tenant's owner, both on the real path and with a mismatched office id.
+      for (const path of [acme.base(acme.north.id), rival.base(acme.north.id)]) {
+        await expectError(
+          await request(rival.cookie, 'GET', `${path}/field-definitions`),
+          403,
+          'FORBIDDEN',
+        );
+      }
+      expect((await listFields(acme.cookie, acme.base(acme.north.id)))[0]?.label).toBe('Colour');
+    });
+
+    it('answers 401 without a session', async () => {
+      const { base, north } = await seedTenant('acme');
+      await expectError(await request('', 'GET', `${base(north.id)}/modules`), 401, 'UNAUTHORIZED');
+      await expectError(
+        await request('', 'PUT', `${base(north.id)}/modules/commerce`),
+        401,
+        'UNAUTHORIZED',
+      );
+    });
+  });
+});

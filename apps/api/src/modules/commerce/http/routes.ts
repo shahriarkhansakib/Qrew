@@ -1,0 +1,256 @@
+import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import {
+  ApiErrorSchema,
+  CreateFieldDefinitionRequestSchema,
+  FieldDefinitionDtoSchema,
+  ListFieldDefinitionsQuerySchema,
+  OfficeModuleDtoSchema,
+  OfficeModuleKeySchema,
+  UpdateFieldDefinitionRequestSchema,
+  UuidV7Schema,
+} from '@qrew/contracts';
+import { openApiDefaultHook } from '../../../shared/openapi.js';
+import {
+  type ActorSessionResolverPort,
+  type AuthorizationEnginePort,
+  type AuthzEnvVariables,
+  asOfficeId,
+  asTenantId,
+  createAuthorizeActorMiddleware,
+  PERMISSIONS,
+  type Permission,
+} from '../../authz/index.js';
+import type {
+  CreateFieldDefinitionUseCase,
+  ListFieldDefinitionsUseCase,
+  RetireFieldDefinitionUseCase,
+  UpdateFieldDefinitionUseCase,
+} from '../application/field-definitions.js';
+import type {
+  DisableOfficeModuleUseCase,
+  EnableOfficeModuleUseCase,
+  ListOfficeModulesUseCase,
+  OfficeDecision,
+} from '../application/office-modules.js';
+import type { FieldDefinitionRecord, OfficeModuleRecord } from '../domain/commerce.js';
+
+const BASE = '/api/v1/tenants/{tenantId}/offices/{officeId}';
+
+const OfficeParamsSchema = z.object({ tenantId: UuidV7Schema, officeId: UuidV7Schema });
+const ModuleParamsSchema = OfficeParamsSchema.extend({ moduleKey: OfficeModuleKeySchema });
+const FieldParamsSchema = OfficeParamsSchema.extend({ fieldId: UuidV7Schema });
+
+const json = <T extends z.ZodType>(schema: T, description: string) => ({
+  content: { 'application/json': { schema } },
+  description,
+});
+
+const errors = {
+  401: json(ApiErrorSchema, 'Unauthorized'),
+  403: json(ApiErrorSchema, 'Forbidden'),
+  404: json(ApiErrorSchema, 'Not found'),
+  409: json(ApiErrorSchema, 'Conflict'),
+  422: json(ApiErrorSchema, 'Validation error'),
+};
+
+const listModulesRoute = createRoute({
+  method: 'get',
+  path: `${BASE}/modules`,
+  tags: ['Office modules'],
+  summary: 'List the modules enabled for an office',
+  request: { params: OfficeParamsSchema },
+  responses: { 200: json(z.array(OfficeModuleDtoSchema), 'Enabled modules'), ...errors },
+});
+
+const enableModuleRoute = createRoute({
+  method: 'put',
+  path: `${BASE}/modules/{moduleKey}`,
+  tags: ['Office modules'],
+  summary: 'Enable a module for an office',
+  request: { params: ModuleParamsSchema },
+  responses: { 200: json(OfficeModuleDtoSchema, 'Module enabled'), ...errors },
+});
+
+const disableModuleRoute = createRoute({
+  method: 'delete',
+  path: `${BASE}/modules/{moduleKey}`,
+  tags: ['Office modules'],
+  summary: 'Disable a module for an office',
+  request: { params: ModuleParamsSchema },
+  responses: {
+    200: json(z.object({ disabled: z.literal(true) }), 'Module disabled'),
+    ...errors,
+  },
+});
+
+const listFieldsRoute = createRoute({
+  method: 'get',
+  path: `${BASE}/field-definitions`,
+  tags: ['Custom fields'],
+  summary: 'List the active custom field definitions of an office',
+  request: { params: OfficeParamsSchema, query: ListFieldDefinitionsQuerySchema },
+  responses: { 200: json(z.array(FieldDefinitionDtoSchema), 'Field definitions'), ...errors },
+});
+
+const createFieldRoute = createRoute({
+  method: 'post',
+  path: `${BASE}/field-definitions`,
+  tags: ['Custom fields'],
+  summary: 'Define a custom field',
+  request: {
+    params: OfficeParamsSchema,
+    body: {
+      required: true,
+      content: { 'application/json': { schema: CreateFieldDefinitionRequestSchema } },
+    },
+  },
+  responses: { 201: json(FieldDefinitionDtoSchema, 'Field created'), ...errors },
+});
+
+const updateFieldRoute = createRoute({
+  method: 'patch',
+  path: `${BASE}/field-definitions/{fieldId}`,
+  tags: ['Custom fields'],
+  summary: 'Change the label, required flag, options or sort order of a custom field',
+  request: {
+    params: FieldParamsSchema,
+    body: {
+      required: true,
+      content: { 'application/json': { schema: UpdateFieldDefinitionRequestSchema } },
+    },
+  },
+  responses: { 200: json(FieldDefinitionDtoSchema, 'Field updated'), ...errors },
+});
+
+const retireFieldRoute = createRoute({
+  method: 'post',
+  path: `${BASE}/field-definitions/{fieldId}/retire`,
+  tags: ['Custom fields'],
+  summary: 'Retire a custom field from future data entry',
+  request: { params: FieldParamsSchema },
+  responses: { 200: json(FieldDefinitionDtoSchema, 'Field retired'), ...errors },
+});
+
+function toModuleDto(record: OfficeModuleRecord) {
+  return {
+    moduleKey: record.moduleKey,
+    enabledAt: record.enabledAt.toISOString(),
+    enabledBy: record.enabledBy,
+  };
+}
+
+function toFieldDto(record: FieldDefinitionRecord) {
+  return {
+    id: record.id,
+    tenantId: record.tenantId,
+    officeId: record.officeId,
+    entity: record.entity,
+    key: record.key,
+    label: record.label,
+    type: record.type,
+    required: record.required,
+    options: [...record.options],
+    sortOrder: record.sortOrder,
+    retiredAt: record.retiredAt?.toISOString() ?? null,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+export function createCommerceRouter(deps: {
+  readonly actorSessionResolver: ActorSessionResolverPort;
+  readonly authorizationEngine: AuthorizationEnginePort;
+  readonly listOfficeModules: ListOfficeModulesUseCase;
+  readonly enableOfficeModule: EnableOfficeModuleUseCase;
+  readonly disableOfficeModule: DisableOfficeModuleUseCase;
+  readonly listFieldDefinitions: ListFieldDefinitionsUseCase;
+  readonly createFieldDefinition: CreateFieldDefinitionUseCase;
+  readonly updateFieldDefinition: UpdateFieldDefinitionUseCase;
+  readonly retireFieldDefinition: RetireFieldDefinitionUseCase;
+}): OpenAPIHono<{ Variables: AuthzEnvVariables }> {
+  const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
+    defaultHook: openApiDefaultHook,
+  });
+
+  /** Office-scope guard. Malformed ids fall through to the route's validator (422). */
+  const guard = (
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    path: string,
+    permission: Permission,
+  ) => {
+    router.on(method, `/api/v1/tenants/:tenantId/offices/:officeId${path}`, async (c, next) => {
+      const parsed = OfficeParamsSchema.safeParse(c.req.param());
+      if (!parsed.success) return next();
+      return createAuthorizeActorMiddleware(
+        deps.authorizationEngine,
+        deps.actorSessionResolver,
+        () =>
+          ({
+            kind: 'office',
+            tenantId: asTenantId(parsed.data.tenantId),
+            officeId: asOfficeId(parsed.data.officeId),
+          }) as const,
+        permission,
+      )(c, next);
+    });
+  };
+
+  guard('GET', '/modules', PERMISSIONS.OFFICE_MODULE_READ);
+  guard('PUT', '/modules/:moduleKey', PERMISSIONS.OFFICE_MODULE_ENABLE);
+  guard('DELETE', '/modules/:moduleKey', PERMISSIONS.OFFICE_MODULE_DISABLE);
+  guard('GET', '/field-definitions', PERMISSIONS.OFFICE_CUSTOM_FIELD_READ);
+  guard('POST', '/field-definitions', PERMISSIONS.OFFICE_CUSTOM_FIELD_CREATE);
+  guard('PATCH', '/field-definitions/:fieldId', PERMISSIONS.OFFICE_CUSTOM_FIELD_UPDATE);
+  guard('POST', '/field-definitions/:fieldId/retire', PERMISSIONS.OFFICE_CUSTOM_FIELD_RETIRE);
+
+  router.openapi(listModulesRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeDecision;
+    const records = await deps.listOfficeModules.execute({ decision });
+    return c.json(records.map(toModuleDto), 200);
+  });
+
+  router.openapi(enableModuleRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeDecision;
+    const { moduleKey } = c.req.valid('param');
+    const record = await deps.enableOfficeModule.execute({ decision, moduleKey });
+    return c.json(toModuleDto(record), 200);
+  });
+
+  router.openapi(disableModuleRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeDecision;
+    const { moduleKey } = c.req.valid('param');
+    await deps.disableOfficeModule.execute({ decision, moduleKey });
+    return c.json({ disabled: true as const }, 200);
+  });
+
+  router.openapi(listFieldsRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeDecision;
+    const { entity } = c.req.valid('query');
+    const records = await deps.listFieldDefinitions.execute({ decision, entity });
+    return c.json(records.map(toFieldDto), 200);
+  });
+
+  router.openapi(createFieldRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeDecision;
+    const definition = c.req.valid('json');
+    const record = await deps.createFieldDefinition.execute({ decision, definition });
+    return c.json(toFieldDto(record), 201);
+  });
+
+  router.openapi(updateFieldRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeDecision;
+    const { fieldId } = c.req.valid('param');
+    const changes = c.req.valid('json');
+    const record = await deps.updateFieldDefinition.execute({ decision, fieldId, changes });
+    return c.json(toFieldDto(record), 200);
+  });
+
+  router.openapi(retireFieldRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeDecision;
+    const { fieldId } = c.req.valid('param');
+    const record = await deps.retireFieldDefinition.execute({ decision, fieldId });
+    return c.json(toFieldDto(record), 200);
+  });
+
+  return router;
+}
