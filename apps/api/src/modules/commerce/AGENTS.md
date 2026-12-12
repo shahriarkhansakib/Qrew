@@ -1,6 +1,6 @@
 # `modules/commerce` — Agent Guide
 
-Office-level commerce: which modules an office has, which custom fields its records carry (both rows, never code defaults), and its products, variants and stock ledger. Customers and orders will live here too.
+Office-level commerce: which modules an office has, which custom fields its records carry (both rows, never code defaults), and its products, variants, stock ledger and customers. Orders will live here too.
 
 ## What
 
@@ -23,21 +23,26 @@ Office-level commerce: which modules an office has, which custom fields its reco
   - `GET /products?page&pageSize&search&status`, `GET /products/{productId}` (`office.commerce.product.read`, which covers the variants; no route checks `variant.read`)
   - `POST /products` (`product.create` + `variant.create`), `PATCH /products/{productId}` (`product.update`), `POST /products/{productId}/archive` (`product.archive`)
   - `POST /products/{productId}/variants` (`variant.create`), `PATCH /variants/{variantId}` (`variant.update`, plus `variant.set_price` to change the price), `POST /variants/{variantId}/archive` (`variant.archive`)
+- [domain/customers.ts](domain/customers.ts), [application/customers.ts](application/customers.ts): customers. `application/custom-values.ts` is the custom field write logic they share with products.
+- [http/customer-routes.ts](http/customer-routes.ts), under `.../commerce` (keys are `office.crm.contact.*`):
+  - `GET /customers?page&pageSize&search&status` (`read`; search matches name, phone or email), `GET /customers/{customerId}` (`read`)
+  - `POST /customers` (`create`), `PATCH /customers/{customerId}` (`update`), `POST /customers/{customerId}/archive` (`archive`)
 - Everything public is re-exported from [index.ts](index.ts) only.
 
 ## How
 
 - **Every commerce route** authorizes with `createAuthorizeActorMiddleware` at office scope, then mounts `requireModule('commerce')`, in that order; [http/commerce-route-helpers.ts](http/commerce-route-helpers.ts) does both. The routes above configure the office, so they do not require the module.
 - **Writing custom values:** pass the active definitions to `validateCustomFields`. Use `partial: false` on create and `partial: true` on update, store the result, and treat `null` as "remove this key". Do not validate on read.
-- **Scope:** every repository method takes `{ tenantId, officeId }`, so another office's id answers `404` (`FIELD_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND`). Composite FKs tie every table to its office, and variants and movements to a parent in the same office.
+- **Scope:** every repository method takes `{ tenantId, officeId }`, so another office's id answers `404` (`FIELD_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND`, `CUSTOMER_NOT_FOUND`). Composite FKs tie every table to its office, and variants and movements to a parent in the same office.
 - **Definitions:** `entity`, `key` and `type` are immutable. `select` and `multiselect` need options; other types take none. A key is unique among non-retired rows of an office and entity (`409 FIELD_KEY_TAKEN`). A retired definition cannot be edited (`409 FIELD_RETIRED`).
 - **Idempotency:** enabling, disabling and retiring twice succeed and write one audit event. Every change writes `audit_logs` in the same transaction.
 - **Catalog writes:** lock the product row first, then the variant, so a product always keeps an active variant (`409 LAST_ACTIVE_VARIANT`). Archived records reject changes (`409 RECORD_ARCHIVED`); archiving twice is a no-op. Archiving a product archives its variants.
 - **Variants:** `options` keys equal the product's `optionNames`; both are fixed after creation. SKUs are unique per office ignoring case (`409 SKU_TAKEN`) and `options` per product (`409 VARIANT_OPTIONS_TAKEN`), among active rows.
 - **Stock:** never set it in a catalog write. Call `StockService.apply` inside the same `UnitOfWork`; it answers `409 INSUFFICIENT_STOCK` rather than go below 0. Initial stock is an `opening` movement. `apply` does not look at `status`: a caller that must refuse archived variants checks first. Adjust and receive do: they lock the variant row, answer `409 RECORD_ARCHIVED`, and cap stock at `MAX_STOCK` (`422`). `apply` does not enforce the cap, so a caller that adds stock must.
-- **Grants:** `tenant_owner` and `tenant_admin` hold all seven configuration keys and the product, variant and stock keys. `office_manager` and `office_member` only read: `office.custom_field.read`, `office.commerce.product.read`, `office.commerce.variant.read`, `office.commerce.stock.read`, `office.commerce.stock.read_movements`. `office.module.*` keys are tenant-scoped in the catalog, so custom office roles cannot hold them.
+- **Customers:** the contract strips phone separators and keeps a leading `+`. A phone is unique among an office's active customers (`409 CUSTOMER_PHONE_TAKEN`). Archived records stay readable, reject changes and free their phone. Orders must refuse an archived customer: lock the row and check `status`. `orderCount` and `totalSpentMinor` are on single-record responses only and are `0` until orders exist. Audit events never carry name, phone or email.
+- **Grants:** `tenant_owner` and `tenant_admin` hold all seven configuration keys and the product, variant, stock and contact (`office.crm.contact.read`, `create`, `update`, `archive`) keys. `office_manager` and `office_member` only read: `office.custom_field.read`, `office.commerce.product.read`, `office.commerce.variant.read`, `office.commerce.stock.read`, `office.commerce.stock.read_movements`, `office.crm.contact.read`. `office.module.*` keys are tenant-scoped in the catalog, so custom office roles cannot hold them.
 - **Access snapshot:** this module implements `OfficeModuleLookupPort` from `authz`, which fills `entitlements[].modules`.
-- **Tests:** `domain/custom-fields.test.ts`, and `office-modules-and-fields`, `products-and-variants` and `stock-ledger` in `apps/api/tests/integration/`, grouped into `happy paths` / `edge cases` / `error cases`.
+- **Tests:** `domain/custom-fields.test.ts`, and `office-modules-and-fields`, `products-and-variants`, `stock-ledger` and `customers` in `apps/api/tests/integration/`, grouped into `happy paths` / `edge cases` / `error cases`.
 
 ## Why
 

@@ -164,3 +164,21 @@ export function validateCustomFields(
   }
   return Object.fromEntries(result);
 }
+
+export type CustomFieldValues = Record<string, CustomFieldValue>;
+
+/** Applies validated custom values on top of the stored ones; `null` removes the key. */
+export function mergeCustomFields(
+  stored: Readonly<CustomFieldValues>,
+  changes: Readonly<Record<string, CustomFieldValue | null>>,
+): CustomFieldValues {
+  const merged = new Map(Object.entries(stored));
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === null) {
+      merged.delete(key);
+    } else {
+      merged.set(key, value);
+    }
+  }
+  return Object.fromEntries(merged);
+}

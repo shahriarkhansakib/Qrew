@@ -16,6 +16,7 @@ import {
 } from './modules/authz/index.js';
 import {
   createCommerceRouter,
+  createCustomerRouter,
   createProductRouter,
   createStockRouter,
 } from './modules/commerce/index.js';
@@ -280,6 +281,19 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       addVariant: container.addVariant,
       updateVariant: container.updateVariant,
       archiveVariant: container.archiveVariant,
+    }),
+  );
+  app.route(
+    '/',
+    createCustomerRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      listCustomers: container.listCustomers,
+      getCustomer: container.getCustomer,
+      createCustomer: container.createCustomer,
+      updateCustomer: container.updateCustomer,
+      archiveCustomer: container.archiveCustomer,
     }),
   );
   app.route(

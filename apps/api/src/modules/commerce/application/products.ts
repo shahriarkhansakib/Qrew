@@ -1,24 +1,16 @@
 import type {
   CreateProductRequest,
   CreateVariantRequest,
-  CustomFieldEntity,
   UpdateProductRequest,
   UpdateVariantRequest,
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
-import {
-  ConflictError,
-  type ErrorDetail,
-  ForbiddenError,
-  ValidationError,
-} from '../../../shared/errors.js';
+import { ConflictError, type ErrorDetail, ForbiddenError } from '../../../shared/errors.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
-import type { FieldDefinitionRecord, FieldDefinitionRepositoryPort } from '../domain/commerce.js';
-import { validateCustomFields } from '../domain/custom-fields.js';
+import type { FieldDefinitionRepositoryPort } from '../domain/commerce.js';
+import type { CustomFieldValues } from '../domain/custom-fields.js';
 import {
-  type CustomFieldValues,
   checkVariantOptions,
-  mergeCustomFields,
   type ProductPageQuery,
   type ProductRecord,
   type ProductRepositoryPort,
@@ -26,6 +18,7 @@ import {
   type VariantRecord,
   variantNotFound,
 } from '../domain/products.js';
+import { assertValid, customValues } from './custom-values.js';
 import type { OfficeDecision } from './office-modules.js';
 import type { StockService } from './stock-service.js';
 
@@ -45,39 +38,6 @@ export interface ProductUseCaseDeps {
 function assertActive(record: ProductRecord | VariantRecord): void {
   if (record.status === 'archived') {
     throw new ConflictError('RECORD_ARCHIVED', 'An archived record cannot be changed');
-  }
-}
-
-/** Runs the custom field validator, collecting its failures under `fieldPrefix`. */
-function customValues(
-  entity: CustomFieldEntity,
-  values: Readonly<Record<string, unknown>>,
-  definitions: readonly FieldDefinitionRecord[],
-  details: ErrorDetail[],
-  { fieldPrefix = '', stored }: { fieldPrefix?: string; stored?: CustomFieldValues } = {},
-): CustomFieldValues {
-  try {
-    const valid = validateCustomFields(entity, values, definitions, {
-      partial: stored !== undefined,
-    });
-    return mergeCustomFields(stored ?? {}, valid);
-  } catch (error) {
-    if (!(error instanceof ValidationError)) {
-      throw error;
-    }
-    details.push(
-      ...(error.details ?? []).map((detail) => ({
-        ...detail,
-        field: `${fieldPrefix}${detail.field}`,
-      })),
-    );
-    return {};
-  }
-}
-
-function assertValid(details: readonly ErrorDetail[]): void {
-  if (details.length > 0) {
-    throw new ValidationError('Request validation failed', details);
   }
 }
 
