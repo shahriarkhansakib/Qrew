@@ -13,7 +13,7 @@ This folder implements the thin Hono HTTP inbound adapters and CSRF/authenticati
 ## What Is Done Here
 
 - [auth-routes.ts](auth-routes.ts):
-  - `createAuthRouter(auth, sessionResolver)` mounts Better Auth's `auth.handler(c.req.raw)` for `GET` and `POST` across `/api/auth/*`.
+  - `createAuthRouter(auth, sessionResolver, logger)` mounts Better Auth's `auth.handler(c.req.raw)` for `GET` and `POST` across `/api/auth/*`. Unexpected errors reject (`onAPIError.throw`); the router logs them as `unhandled_auth_error` and answers an empty `500`.
   - Registers OpenAPI route `GET /api/v1/me` (using `@qrew/contracts` `SessionResponseDtoSchema` and `ApiErrorSchema`) protected by `createRequireAuthMiddleware`, returning `{ authenticated: true, user }` without leaking password hashes, 2FA secrets, or backup codes.
 - [auth-middleware.ts](auth-middleware.ts):
   - `createRequireAuthMiddleware(sessionResolver, options?)` resolves `AuthenticatedIdentity` via `SessionResolverPort.requireIdentity(c.req.raw.headers, options)` and stores it in Hono context (`c.set('identity', identity)`).

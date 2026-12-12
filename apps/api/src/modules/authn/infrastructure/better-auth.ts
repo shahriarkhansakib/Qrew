@@ -119,6 +119,9 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
         '/two-factor/*': { window: 60, max: 10 },
       },
     },
+    // Unexpected errors are thrown to the auth route. Left to the library they end up in
+    // `console.error`, whole, with the query values a database error carries.
+    onAPIError: { throw: true },
     logger: {
       disabled: env.NODE_ENV === 'test',
       log: (level, message, ...args) => {
