@@ -409,13 +409,49 @@ describe('Orders', () => {
       const last = await createProduct(s.cookie, s.shop, 'LAST', 1);
       const body = { ...s.oneShirt, items: [{ variantId: last.variantId, quantity: 1 }] };
 
-      const results = await Promise.all([1, 2].map(() => postOrder(s.cookie, s.shop, body)));
+      // Two customers, so only the variant lock makes the orders wait for each other.
+      const karim = await createCustomer(s.cookie, s.shop, { name: 'Karim' });
+
+      const results = await Promise.all(
+        [s.customerId, karim].map((customerId) =>
+          postOrder(s.cookie, s.shop, { ...body, customerId }),
+        ),
+      );
 
       expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
       const rejected = results.find((res) => res.status === 409);
       if (!rejected) throw new Error('no request was rejected');
       await expectError(rejected, 409, 'INSUFFICIENT_STOCK');
       expect(await stockOf(s.cookie, s.shop, last.productId)).toBe(0);
+    });
+
+    it('does not deadlock when two orders name the same variants in opposite order', async () => {
+      const s = await seedCatalog('opposite');
+      const karim = await createCustomer(s.cookie, s.shop, { name: 'Karim' });
+      const items = [s.shirt, s.cap].map(({ variantId }) => ({ variantId, quantity: 1 }));
+
+      const [a, b] = await Promise.all([
+        createOrder(s.cookie, s.shop, { customerId: s.customerId, items }),
+        createOrder(s.cookie, s.shop, { customerId: karim, items: [...items].reverse() }),
+      ]);
+
+      expect([a.number, b.number].sort()).toEqual([1001, 1002]);
+      expect(await stockOf(s.cookie, s.shop, s.cap.productId)).toBe(3);
+    });
+
+    it('takes a variant id in either case', async () => {
+      const s = await seedCatalog('casing');
+      const { variantId } = s.shirt;
+
+      const order = await createOrder(s.cookie, s.shop, {
+        customerId: s.customerId,
+        items: [
+          { variantId: variantId.toUpperCase(), quantity: 1 },
+          { variantId, quantity: 1 },
+        ],
+      });
+
+      expect(order.items.map((i) => [i.variantId, i.quantity])).toEqual([[variantId, 2]]);
     });
 
     it('keeps the sold snapshot when the product changes', async () => {
@@ -531,6 +567,24 @@ describe('Orders', () => {
       await setStatus(s.cookie, s.shop, order.id, 'delivered');
       await refused(await setStatus(s.cookie, s.shop, order.id, 'pending'));
       expect(await stockOf(s.cookie, s.shop, s.shirt.productId)).toBe(9);
+    });
+
+    it('refuses a cancel that would take stock above the cap', async () => {
+      const s = await seedCatalog('limit');
+      const order = await createOrder(s.cookie, s.shop, s.oneShirt);
+      const { productId, variantId } = s.shirt;
+      const filled = await request(
+        s.cookie,
+        'POST',
+        `${s.shop}/variants/${variantId}/stock/receive`,
+        { quantity: 1_000_000_000 - 9 },
+      );
+      expect(filled.status).toBe(201);
+
+      await expectError(await cancel(s.cookie, s.shop, order.id), 409, 'STOCK_LIMIT_EXCEEDED');
+
+      expect(await stockOf(s.cookie, s.shop, productId)).toBe(1_000_000_000);
+      expect((await listOrders(s.cookie, s.shop)).items[0]?.status).toBe('pending');
     });
 
     it('returns stock only once when two cancels race', async () => {

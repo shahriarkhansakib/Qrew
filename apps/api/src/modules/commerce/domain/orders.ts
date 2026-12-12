@@ -183,7 +183,9 @@ export function mergeLines(
   items: readonly { readonly variantId: string; readonly quantity: number }[],
 ): { readonly variantId: string; readonly quantity: number; readonly index: number }[] {
   const lines = new Map<string, { variantId: string; quantity: number; index: number }>();
-  for (const [index, { variantId, quantity }] of items.entries()) {
+  for (const [index, { variantId: given, quantity }] of items.entries()) {
+    // UUIDs are accepted in either case; the database answers in lower case.
+    const variantId = given.toLowerCase();
     const line = lines.get(variantId);
     if (line) {
       line.quantity += quantity;

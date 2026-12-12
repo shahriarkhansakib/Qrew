@@ -6,7 +6,7 @@ import {
   type OrderDto,
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
-import { ConflictError, ValidationError } from '../../../shared/errors.js';
+import { ConflictError } from '../../../shared/errors.js';
 import { generateId } from '../../../shared/id.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import { type CustomerRepositoryPort, customerNotFound } from '../domain/customers.js';
@@ -319,7 +319,10 @@ export class CancelOrderUseCase {
       for (const { variantId, quantity, sku } of items) {
         // `StockService` does not cap stock, so a caller that adds it must.
         if ((onHand.get(variantId) ?? 0) + quantity > MAX_STOCK) {
-          throw new ValidationError(`Returning ${sku} would take its stock above ${MAX_STOCK}`);
+          throw new ConflictError(
+            'STOCK_LIMIT_EXCEEDED',
+            `Returning ${sku} would take its stock above ${MAX_STOCK}`,
+          );
         }
         await stock.apply(tx, decision.scope, {
           variantId,
