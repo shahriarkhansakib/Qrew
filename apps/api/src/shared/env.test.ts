@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadEnv } from './env.js';
+import { loadEnv, loadEnvFiles } from './env.js';
 
 const BASE = {
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/db',
@@ -18,15 +18,22 @@ function load(values: Record<string, string>) {
   return loadEnv();
 }
 
+const MAIL = {
+  SMTP_HOST: 'smtp.example.com',
+  SMTP_FROM: 'no-reply@example.com',
+  SMTP_USER: 'mailer',
+  SMTP_PASSWORD: 'pw',
+};
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 describe('loadEnv mail settings', () => {
   describe('happy', () => {
-    it('accepts production with an SMTP login', () => {
-      const env = load({ NODE_ENV: 'production', SMTP_USER: 'mailer', SMTP_PASSWORD: 'pw' });
-      expect(env.SMTP_USER).toBe('mailer');
+    it('accepts production with a complete mail setup', () => {
+      const env = load({ NODE_ENV: 'production', ...MAIL });
+      expect(env.SMTP_HOST).toBe('smtp.example.com');
     });
   });
 
@@ -36,11 +43,27 @@ describe('loadEnv mail settings', () => {
       expect(env.SMTP_USER).toBeUndefined();
       expect(env.SMTP_PASSWORD).toBeUndefined();
     });
+
+    it('starts without Google credentials', () => {
+      const env = load({ GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '' });
+      expect(env.GOOGLE_CLIENT_ID).toBeUndefined();
+      expect(env.GOOGLE_CLIENT_SECRET).toBeUndefined();
+    });
   });
 
   describe('error', () => {
     it('refuses production without an SMTP login', () => {
       expect(() => load({ NODE_ENV: 'production' })).toThrow(/SMTP_USER is required/);
+    });
+
+    // `undefined` removes the variable; a developer's `.env` could refill it, so load it first.
+    it.each(['SMTP_HOST', 'SMTP_FROM'])('refuses production without %s', (key) => {
+      loadEnvFiles();
+      vi.stubEnv(key, undefined);
+      const { [key]: _omitted, ...rest } = MAIL as Record<string, string>;
+      expect(() => load({ NODE_ENV: 'production', ...rest })).toThrow(
+        new RegExp(`${key} is required`),
+      );
     });
 
     it('refuses a user without a password', () => {

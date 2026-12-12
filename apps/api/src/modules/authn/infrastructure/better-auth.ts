@@ -99,12 +99,10 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
         });
       },
     },
-    socialProviders: {
-      google: {
-        clientId: env.GOOGLE_CLIENT_ID,
-        clientSecret: env.GOOGLE_CLIENT_SECRET,
-      },
-    },
+    socialProviders:
+      env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+        ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
+        : {},
     rateLimit: {
       enabled: deps.enableRateLimit ?? env.NODE_ENV === 'production',
       storage: 'database',
