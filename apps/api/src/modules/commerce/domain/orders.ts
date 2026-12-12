@@ -7,7 +7,7 @@ import type { VariantRecord } from './products.js';
 
 export type { OrderStatus };
 
-/** Offices have no currency setting yet. */
+/** Used by an office without a currency setting. */
 export const DEFAULT_CURRENCY = 'BDT';
 
 export interface OrderRecord extends OfficeRef {

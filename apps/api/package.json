@@ -18,6 +18,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:reset": "tsx src/cli/reset-db.ts",
     "db:seed:demo": "tsx src/cli/seed-demo.ts",
+    "onboard": "tsx src/cli/onboard.ts",
     "bootstrap:admin": "tsx src/cli/bootstrap-super-admin.ts",
     "bootstrap:super-admin": "tsx src/cli/bootstrap-super-admin.ts"
   },

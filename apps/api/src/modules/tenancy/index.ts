@@ -8,7 +8,7 @@ export {
   type InvitationSummary,
 } from './application/create-invitation.js';
 export { CreateOfficeUseCase } from './application/create-office.js';
-export { CreateTenantUseCase } from './application/create-tenant.js';
+export { CreateTenantUseCase, RESERVED_TENANT_SLUGS } from './application/create-tenant.js';
 export { DeleteMemberPermanentlyUseCase } from './application/delete-member-permanently.js';
 export { GetOfficeDetailUseCase } from './application/get-office-detail.js';
 export { ListAccessibleOfficesUseCase } from './application/list-accessible-offices.js';

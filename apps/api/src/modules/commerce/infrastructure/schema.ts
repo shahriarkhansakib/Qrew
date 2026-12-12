@@ -350,3 +350,24 @@ export const idempotencyKeys = pgTable(
     }).onDelete('cascade'),
   ],
 );
+
+/** One row per office. An office without one uses `DEFAULT_CURRENCY`. */
+export const officeSettings = pgTable(
+  'office_settings',
+  {
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').primaryKey(),
+    /** ISO 4217 code. */
+    currency: text('currency').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'office_settings_tenant_office_fk',
+      columns: [t.tenantId, t.officeId],
+      foreignColumns: [offices.tenantId, offices.id],
+    }).onDelete('cascade'),
+    check('office_settings_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+  ],
+);

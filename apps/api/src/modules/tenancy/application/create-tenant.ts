@@ -5,7 +5,7 @@ import type { AuthenticatedIdentity } from '../../authn/index.js';
 import type { AuthzRepositoryPort } from '../../authz/index.js';
 import type { TenancyRepositoryPort, TenantWithRole } from '../domain/tenancy.js';
 
-const RESERVED_TENANT_SLUGS = new Set([
+export const RESERVED_TENANT_SLUGS = new Set([
   'www',
   'api',
   'app',

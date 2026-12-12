@@ -1,0 +1,277 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { AccessSnapshotDtoSchema } from '@qrew/contracts';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { runOnboard } from '../../src/cli/onboarding/run-onboard.js';
+import {
+  DEFAULT_TEMPLATES_DIR,
+  type OnboardingTemplate,
+} from '../../src/cli/onboarding/template.js';
+import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
+
+const PASSWORD = 'Password#2026!';
+
+const SHOP = {
+  'tenant-name': 'Rahim Traders',
+  'tenant-slug': 'rahim-traders',
+  'office-name': 'Main Shop',
+  'office-slug': 'main-shop',
+  currency: 'USD',
+  'owner-email': 'Rahim@Example.test',
+  'owner-name': 'Rahim',
+  template: 'ecommerce-basic',
+};
+
+const WRITTEN_TABLES = [
+  'user',
+  'account',
+  'tenants',
+  'tenant_memberships',
+  'offices',
+  'office_settings',
+  'office_modules',
+  'field_definitions',
+  'roles',
+  'role_permissions',
+  'audit_logs',
+] as const;
+
+function args(overrides: Partial<typeof SHOP> = {}): string[] {
+  return Object.entries({ ...SHOP, ...overrides }).flatMap(([flag, value]) => [`--${flag}`, value]);
+}
+
+describe('Onboarding CLI', () => {
+  let harness: TestHarness;
+  let templatesDir: string;
+
+  beforeAll(async () => {
+    harness = await createTestHarness();
+    templatesDir = await mkdtemp(path.join(tmpdir(), 'qrew-onboard-'));
+  });
+
+  beforeEach(async () => {
+    await harness.resetDatabase();
+  });
+
+  afterAll(async () => {
+    await harness.close();
+    await rm(templatesDir, { recursive: true, force: true });
+  });
+
+  function onboard(argv: string[], directory?: string) {
+    return runOnboard(argv, {
+      container: harness.container,
+      emailFailed: () => false,
+      templatesDir: directory,
+    });
+  }
+
+  async function query<Row extends Record<string, unknown>>(statement: ReturnType<typeof sql>) {
+    return (await harness.container.db.execute<Row>(statement)).rows as Row[];
+  }
+
+  async function rowCounts() {
+    const counts: Record<string, number> = {};
+    for (const table of WRITTEN_TABLES) {
+      const [row] = await query<{ total: number }>(
+        sql`SELECT count(*)::int AS total FROM ${sql.identifier(table)}`,
+      );
+      counts[table] = row?.total ?? -1;
+    }
+    return counts;
+  }
+
+  async function writeTemplate(name: string, change: (template: OnboardingTemplate) => void) {
+    const template = JSON.parse(
+      await readFile(path.join(DEFAULT_TEMPLATES_DIR, 'ecommerce-basic.json'), 'utf8'),
+    );
+    change(template);
+    await writeFile(path.join(templatesDir, `${name}.json`), JSON.stringify(template));
+  }
+
+  async function post(route: string, body: unknown, cookie = '') {
+    return harness.app.request(route, {
+      method: 'POST',
+      headers: {
+        cookie,
+        origin: harness.env.WEB_PUBLIC_ORIGIN,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  describe('happy paths', () => {
+    it('lets the new owner set a password, sign in and see commerce', async () => {
+      const result = await onboard(args());
+
+      expect(result).toMatchObject({ status: 'created', ownerAccount: 'new', setupEmail: 'sent' });
+      expect(JSON.stringify(result)).not.toMatch(/password|token/i);
+
+      const [mail] = harness.emailSpy.sent;
+      expect(mail?.to).toBe('rahim@example.test');
+      const token = mail?.text.match(/reset-password\/([^?\s]+)/)?.[1];
+      expect(
+        (await post('/api/auth/reset-password', { token, newPassword: PASSWORD })).status,
+      ).toBe(200);
+      const signIn = await post('/api/auth/sign-in/email', {
+        email: 'rahim@example.test',
+        password: PASSWORD,
+      });
+      expect(signIn.status).toBe(200);
+      const jar = new TestCookieJar();
+      jar.ingest(signIn);
+
+      const res = await harness.app.request('/api/v1/me/access', {
+        headers: { cookie: jar.toHeader() },
+      });
+      const snapshot = AccessSnapshotDtoSchema.parse(await res.json());
+      expect(snapshot.entitlements).toEqual([expect.objectContaining({ modules: ['commerce'] })]);
+    });
+
+    it('writes the office currency, roles and fields as ordinary rows', async () => {
+      await onboard(args());
+
+      expect(await query(sql`SELECT currency FROM office_settings`)).toEqual([{ currency: 'USD' }]);
+      expect(
+        await query(
+          sql`SELECT key, scope_type FROM roles WHERE tenant_id IS NOT NULL AND office_id IS NOT NULL ORDER BY key`,
+        ),
+      ).toEqual(
+        ['inventory-staff', 'order-staff', 'store-manager'].map((key) => ({
+          key,
+          scope_type: 'office',
+        })),
+      );
+      expect(
+        await query(sql`SELECT entity, key FROM field_definitions ORDER BY sort_order`),
+      ).toEqual([
+        { entity: 'product', key: 'category' },
+        { entity: 'product', key: 'description' },
+        { entity: 'customer', key: 'address' },
+        { entity: 'customer', key: 'district' },
+      ]);
+    });
+
+    it('prints the plan of a dry run and writes nothing', async () => {
+      const before = await rowCounts();
+
+      const result = await onboard([...args(), '--dry-run']);
+
+      expect(result).toMatchObject({
+        status: 'dry_run',
+        plan: { currency: 'USD', modules: ['commerce'] },
+      });
+      expect(await rowCounts()).toEqual(before);
+      expect(harness.emailSpy.sent).toHaveLength(0);
+    });
+  });
+
+  describe('edge cases', () => {
+    it('reports "already exists" on a re-run and creates nothing', async () => {
+      await onboard(args());
+      const before = await rowCounts();
+
+      const again = await onboard(args({ currency: 'BDT' }));
+
+      expect(again).toMatchObject({ status: 'already_exists', setupEmail: 'not_needed' });
+      expect(await rowCounts()).toEqual(before);
+      expect(harness.emailSpy.sent).toHaveLength(1);
+    });
+
+    it('refuses a tenant slug used by someone else, or for another office', async () => {
+      await onboard(args());
+      const before = await rowCounts();
+
+      await expect(onboard(args({ 'owner-email': 'karim@example.test' }))).rejects.toMatchObject({
+        code: 'TENANT_SLUG_TAKEN',
+      });
+      await expect(onboard(args({ 'office-slug': 'branch' }))).rejects.toMatchObject({
+        code: 'TENANT_SLUG_TAKEN',
+      });
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it('gives a second shop to an existing verified owner without emailing them', async () => {
+      await onboard(args());
+
+      const second = await onboard(args({ 'tenant-slug': 'rahim-two' }));
+
+      expect(second).toMatchObject({
+        status: 'created',
+        ownerAccount: 'existing',
+        setupEmail: 'not_needed',
+      });
+      expect(harness.emailSpy.sent).toHaveLength(1);
+    });
+
+    it('keeps nothing tied to the template file', async () => {
+      await writeTemplate('custom', () => {});
+      await onboard(args({ template: 'custom' }), templatesDir);
+      const rows = () =>
+        query(sql`SELECT r.key, p.permission FROM roles r
+          JOIN role_permissions p ON p.role_id = r.id
+          WHERE r.tenant_id IS NOT NULL ORDER BY 1, 2`);
+      const before = await rows();
+
+      await writeTemplate('custom', (template) => {
+        template.roles = [];
+      });
+      await onboard(args({ template: 'custom' }), templatesDir);
+
+      expect(await rows()).toEqual(before);
+    });
+  });
+
+  describe('error cases', () => {
+    it.each([
+      ['an invalid currency', { currency: 'XXXX' }],
+      ['an invalid email', { 'owner-email': 'not-an-email' }],
+      ['a reserved tenant slug', { 'tenant-slug': 'admin' }],
+      ['a missing template', { template: 'nope' }],
+    ])('fails on %s before any write', async (_name, overrides) => {
+      const before = await rowCounts();
+
+      await expect(onboard(args(overrides))).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it('fails on an unknown permission key before any write', async () => {
+      await writeTemplate('unknown-key', (template) => {
+        template.roles[2]?.permissions.push('office.commerce.stock.teleport');
+      });
+      const before = await rowCounts();
+
+      await expect(onboard(args({ template: 'unknown-key' }), templatesDir)).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+      });
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it('rolls everything back when a late write fails', async () => {
+      const before = await rowCounts();
+      await query(sql`ALTER TABLE field_definitions
+        ADD CONSTRAINT onboard_test_reject CHECK (key <> 'district')`);
+      try {
+        await expect(onboard(args())).rejects.toThrow();
+      } finally {
+        await query(sql`ALTER TABLE field_definitions DROP CONSTRAINT onboard_test_reject`);
+      }
+
+      expect(await rowCounts()).toEqual(before);
+      expect(harness.emailSpy.sent).toHaveLength(0);
+    });
+
+    it('refuses an existing account with an unverified email', async () => {
+      await harness.container.auth.api.signUpEmail({
+        body: { name: 'Squatter', email: 'rahim@example.test', password: PASSWORD },
+      });
+      const before = await rowCounts();
+
+      await expect(onboard(args())).rejects.toMatchObject({ code: 'EMAIL_NOT_VERIFIED' });
+      expect(await rowCounts()).toEqual(before);
+    });
+  });
+});

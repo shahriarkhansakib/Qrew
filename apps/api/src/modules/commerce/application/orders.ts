@@ -9,6 +9,7 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError } from '../../../shared/errors.js';
 import { generateId } from '../../../shared/id.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import type { OfficeSettingsRepositoryPort } from '../domain/commerce.js';
 import { type CustomerRepositoryPort, customerNotFound } from '../domain/customers.js';
 import {
   assertCancellable,
@@ -32,6 +33,7 @@ export interface OrderUseCaseDeps {
   readonly orders: OrderRepositoryPort;
   readonly customers: CustomerRepositoryPort;
   readonly stock: StockService;
+  readonly officeSettings: OfficeSettingsRepositoryPort;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
 }
@@ -220,7 +222,8 @@ export class CreateOrderUseCase {
         note,
         discountMinor,
         deliveryFeeMinor,
-        currency: DEFAULT_CURRENCY,
+        currency:
+          (await this.deps.officeSettings.findCurrency(decision.scope, tx)) ?? DEFAULT_CURRENCY,
         createdBy: decision.actorMembershipId,
       },
       items,
