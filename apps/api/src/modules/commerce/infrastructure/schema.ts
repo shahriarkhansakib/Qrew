@@ -183,3 +183,35 @@ export const stockMovements = pgTable(
     check('stock_movements_stock_after_check', sql`${t.stockAfter} >= 0`),
   ],
 );
+
+export const customers = pgTable(
+  'customers',
+  {
+    id: uuid('id').primaryKey().$defaultFn(generateId),
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').notNull(),
+    name: text('name').notNull(),
+    /** Stored without separators, as the contract normalises it. */
+    phone: text('phone'),
+    email: text('email'),
+    fields: jsonb('fields').$type<Record<string, CustomFieldValue>>().notNull().default({}),
+    status: text('status', { enum: ['active', 'archived'] })
+      .notNull()
+      .default('active'),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'customers_tenant_office_fk',
+      columns: [t.tenantId, t.officeId],
+      foreignColumns: [offices.tenantId, offices.id],
+    }).onDelete('cascade'),
+    unique('customers_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
+    uniqueIndex('customers_active_phone_uq')
+      .on(t.officeId, t.phone)
+      .where(sql`${t.status} = 'active' AND ${t.phone} IS NOT NULL`),
+    index('customers_office_status_idx').on(t.tenantId, t.officeId, t.status, t.id),
+  ],
+);

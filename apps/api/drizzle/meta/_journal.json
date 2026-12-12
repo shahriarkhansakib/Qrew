@@ -78,6 +78,20 @@
       "when": 1797064948461,
       "tag": "0010_backfill_office_stock_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797066221975,
+      "tag": "0011_add_customers",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797066223581,
+      "tag": "0012_backfill_office_contact_grants",
+      "breakpoints": true
     }
   ]
 }
