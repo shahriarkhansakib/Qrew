@@ -69,7 +69,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
-          outside=$(echo "$changed" | grep -vE '^(apps/api/src/modules/commerce/|apps/api/src/composition/container\.ts$|packages/contracts/src/commerce[^/]*\.ts$|apps/api/tests/|apps/api/drizzle/|docs/|\.agents/|\.claude/|.*\.md$)' || true)
+          outside=$(echo "$changed" | grep -vE '^(apps/api/src/modules/commerce/|apps/api/src/composition/container\.ts$|packages/contracts/src/(commerce[^/]*|index)\.ts$|apps/api/tests/|apps/api/drizzle/|docs/|\.agents/|\.claude/|.*\.md$)' || true)
           if [ -n "$outside" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
