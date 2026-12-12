@@ -196,6 +196,8 @@ describe('Onboarding CLI', () => {
 
     it('gives offices added in the app the chosen or the tenant currency', async () => {
       await onboard(args());
+      // A younger tenant, so inheriting across tenants would give it USD.
+      await onboard(args({ 'tenant-slug': 'rahim-two', currency: 'GBP' }));
       const token = harness.emailSpy.sent[0]?.text.match(/reset-password\/([^?\s]+)/)?.[1];
       await post('/api/auth/reset-password', { token, newPassword: PASSWORD });
       const jar = new TestCookieJar();
@@ -205,26 +207,32 @@ describe('Onboarding CLI', () => {
           password: PASSWORD,
         }),
       );
-      const [tenant] = await query<{ id: string }>(sql`SELECT id FROM tenants`);
-      const create = (slug: string, currency?: string) =>
-        post(
-          `/api/v1/tenants/${tenant?.id}/offices`,
-          { name: slug, slug, currency },
-          jar.toHeader(),
-        );
+      const [first, second] = await query<{ id: string }>(
+        sql`SELECT id FROM tenants ORDER BY slug`,
+      );
+      const create = (slug: string, currency?: string, tenantId = first?.id) =>
+        post(`/api/v1/tenants/${tenantId}/offices`, { name: slug, slug, currency }, jar.toHeader());
 
-      expect((await create('invalid', 'XXXX')).status).toBe(422);
+      expect((await create('invalid', 'ZZZ')).status).toBe(422);
       expect((await create('chosen', 'EUR')).status).toBe(201);
       expect((await create('inherited')).status).toBe(201);
+      expect((await create('other', undefined, second?.id)).status).toBe(201);
 
       expect(
         await query(sql`SELECT o.slug, s.currency FROM offices o
-          JOIN office_settings s ON s.office_id = o.id ORDER BY o.slug`),
+          JOIN office_settings s ON s.office_id = o.id
+          ORDER BY o.slug, s.currency DESC`),
       ).toEqual([
         { slug: 'chosen', currency: 'EUR' },
         { slug: 'inherited', currency: 'USD' },
         { slug: 'main-shop', currency: 'USD' },
+        { slug: 'main-shop', currency: 'GBP' },
+        { slug: 'other', currency: 'GBP' },
       ]);
+
+      await query(sql`DELETE FROM office_settings`);
+      expect((await create('nothing-to-inherit')).status).toBe(201);
+      expect(await query(sql`SELECT * FROM office_settings`)).toEqual([]);
     });
 
     it('gives a second shop to an existing verified owner without emailing them', async () => {
