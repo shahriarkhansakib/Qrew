@@ -1,0 +1,195 @@
+import { ForbiddenError } from '../../../shared/errors.js';
+import type { AuthenticatedIdentity } from '../../authn/index.js';
+import { PERMISSION_CATALOG_VERSION } from '../domain/permission-catalog.js';
+import {
+  type AccessSnapshotLookupPort,
+  type ActiveOfficeAccessRecord,
+  type ActiveTenantMembershipRecord,
+  type ActorPrincipal,
+  type AuthorizationEnginePort,
+  type AuthzRepositoryPort,
+  type OfficeId,
+  PLATFORM_ROLE_PERMISSIONS,
+  type TenantId,
+} from '../domain/policy.js';
+
+const SNAPSHOT_TTL_MS = 5 * 60 * 1000;
+
+export type AccessSnapshotScope =
+  | { type: 'platform' }
+  | { type: 'tenant'; tenantId: TenantId }
+  | { type: 'office'; tenantId: TenantId; officeId: OfficeId };
+
+export interface AccessSnapshotGrant {
+  scope: AccessSnapshotScope;
+  permissions: string[];
+}
+
+export interface AccessSnapshot {
+  catalogVersion: string;
+  subject: { userId: string; email: string; name: string };
+  grants: AccessSnapshotGrant[];
+  entitlements: { tenantId: TenantId; officeId: OfficeId; modules: string[] }[];
+  issuedAt: string;
+  expiresAt: string;
+}
+
+/**
+ * Flattens what an actor may do into one grant per scope. It reads the same
+ * lookups and role ids as AuthorizationEngine.authorize, so the two agree.
+ * The result is for UI only: every endpoint still authorizes on its own.
+ */
+export class GetAccessSnapshotUseCase {
+  constructor(
+    private readonly authzRepo: Pick<
+      AuthzRepositoryPort,
+      'findActivePlatformAssignment' | 'findRolesWithPermissionsByIds'
+    >,
+    private readonly lookup: AccessSnapshotLookupPort,
+    private readonly authorizationEngine: Pick<AuthorizationEnginePort, 'isPlatformMfaRequired'>,
+  ) {}
+
+  /** Every scope of a universal user. */
+  async forUniversalUser(identity: AuthenticatedIdentity): Promise<AccessSnapshot> {
+    return this.toSnapshot(
+      { userId: identity.userId, email: identity.email, name: identity.name },
+      await this.universalGrants(identity),
+    );
+  }
+
+  async findTenantId(tenantSlug: string): Promise<TenantId | null> {
+    return (await this.lookup.findTenantBySlug(tenantSlug))?.id ?? null;
+  }
+
+  /** Only the scopes inside one tenant sub-platform. */
+  async forTenant(actor: ActorPrincipal, tenantId: TenantId): Promise<AccessSnapshot> {
+    if (actor.kind === 'universal_user') {
+      const { identity } = actor;
+      const grants = await this.universalGrants(identity, tenantId);
+      return this.toSnapshot(
+        { userId: identity.userId, email: identity.email, name: identity.name },
+        grants,
+      );
+    }
+
+    const { member } = actor;
+    if (member.tenantId !== tenantId) {
+      throw new ForbiddenError('FORBIDDEN', 'You do not have active access to this tenant');
+    }
+
+    const grants = await this.tenantGrants(
+      tenantId,
+      () => this.lookup.findActiveTenantMembershipById(member.membershipId, tenantId),
+      (officeId) =>
+        this.lookup.findActiveOfficeAccessByMembership(member.membershipId, tenantId, officeId),
+    );
+    return this.toSnapshot(
+      { userId: member.membershipId, email: member.email, name: member.name },
+      grants,
+    );
+  }
+
+  private async universalGrants(
+    identity: AuthenticatedIdentity,
+    onlyTenantId?: TenantId,
+  ): Promise<AccessSnapshotGrant[]> {
+    if (!identity.emailVerified) {
+      return [];
+    }
+
+    const assignment = await this.authzRepo.findActivePlatformAssignment(identity.userId);
+    if (assignment) {
+      // Platform administrators never hold customer grants.
+      const blockedByMfa =
+        !identity.mfaEnabled && (await this.authorizationEngine.isPlatformMfaRequired());
+      if (onlyTenantId || blockedByMfa) {
+        return [];
+      }
+      return [
+        {
+          scope: { type: 'platform' },
+          permissions: [...PLATFORM_ROLE_PERMISSIONS[assignment.roleKey]].sort(),
+        },
+      ];
+    }
+
+    const tenantIds = onlyTenantId
+      ? [onlyTenantId]
+      : (await this.lookup.listUserScopeBindings(identity.userId)).map((b) => b.tenantId);
+
+    const grantsByTenant = await Promise.all(
+      tenantIds.map((tenantId) =>
+        this.tenantGrants(
+          tenantId,
+          () => this.lookup.findActiveTenantMembership(identity.userId, tenantId),
+          (officeId) => this.lookup.findActiveOfficeAccess(identity.userId, tenantId, officeId),
+        ),
+      ),
+    );
+    return grantsByTenant.flat();
+  }
+
+  private async tenantGrants(
+    tenantId: TenantId,
+    findMembership: () => Promise<ActiveTenantMembershipRecord | null>,
+    findOfficeAccess: (officeId: OfficeId) => Promise<ActiveOfficeAccessRecord | null>,
+  ): Promise<AccessSnapshotGrant[]> {
+    const membership = await findMembership();
+    if (!membership) {
+      return [];
+    }
+
+    const offices = await this.lookup.listOfficesByTenant(tenantId);
+    const officeGrants = await Promise.all(
+      offices.map(async ({ id: officeId }) => {
+        const access = await findOfficeAccess(officeId);
+        if (!access) {
+          return null;
+        }
+        return this.toGrant({ type: 'office', tenantId, officeId }, [
+          access.tenantRoleId,
+          ...(access.tenantAdditionalRoleIds ?? []),
+          ...(access.officeRoleId ? [access.officeRoleId] : []),
+          ...(access.officeAdditionalRoleIds ?? []),
+        ]);
+      }),
+    );
+    const tenantGrant = await this.toGrant({ type: 'tenant', tenantId }, [
+      membership.roleId,
+      ...(membership.additionalRoleIds ?? []),
+    ]);
+
+    return [tenantGrant, ...officeGrants].filter((grant) => grant !== null);
+  }
+
+  private async toGrant(
+    scope: AccessSnapshotScope,
+    roleIds: readonly string[],
+  ): Promise<AccessSnapshotGrant | null> {
+    const roles = await this.authzRepo.findRolesWithPermissionsByIds(roleIds);
+    const permissions = [
+      ...new Set([...roles.values()].flatMap((role) => role.permissions)),
+    ].sort();
+    return permissions.length > 0 ? { scope, permissions } : null;
+  }
+
+  private toSnapshot(
+    subject: AccessSnapshot['subject'],
+    grants: AccessSnapshotGrant[],
+  ): AccessSnapshot {
+    const issuedAt = new Date();
+    return {
+      catalogVersion: PERMISSION_CATALOG_VERSION,
+      subject,
+      grants,
+      // Office modules do not exist yet (#12), so none is enabled.
+      entitlements: grants.flatMap(({ scope }) =>
+        scope.type === 'office'
+          ? [{ tenantId: scope.tenantId, officeId: scope.officeId, modules: [] }]
+          : [],
+      ),
+      issuedAt: issuedAt.toISOString(),
+      expiresAt: new Date(issuedAt.getTime() + SNAPSHOT_TTL_MS).toISOString(),
+    };
+  }
+}

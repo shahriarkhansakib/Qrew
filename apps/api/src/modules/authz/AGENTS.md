@@ -1,0 +1,42 @@
+# `modules/authz` — Agent Guide
+
+Authorization for Qrew: decides what a signed-in actor may do at `platform`, `tenant` and `office` scope, from live PostgreSQL rows on every request.
+
+## What
+
+- [domain/permission-catalog.ts](domain/permission-catalog.ts): the permission catalog (`PERMISSION_CATALOG`, `PERMISSION_CATALOG_BY_KEY`) and `PERMISSION_CATALOG_VERSION`. Bump the version when a key is added (minor) or removed/renamed (major).
+- [domain/policy.ts](domain/policy.ts): `PERMISSIONS`, `SYSTEM_ROLE_DEFINITIONS`, `PLATFORM_ROLE_PERMISSIONS`, scopes, `ActorPrincipal`, and the ports: `AuthzRepositoryPort`, `AuthorizationEnginePort`, `TenantScopeMembershipLookupPort` and `AccessSnapshotLookupPort` (the last two are implemented by `modules/tenancy`).
+- [application/authorization-engine.ts](application/authorization-engine.ts): `AuthorizationEngine.authorize` (the only enforcement point) and `resolveAccessContext`.
+- [application/get-access-snapshot.ts](application/get-access-snapshot.ts): `GetAccessSnapshotUseCase`, which flattens what an actor may do into one grant per scope.
+- `application/*-role*.ts`, `list-*.ts`: custom role CRUD, role and permission listings, audit logs.
+- [http/guard-middleware.ts](http/guard-middleware.ts): `createAuthorizeMiddleware` / `createAuthorizeActorMiddleware`, which every protected route uses.
+- [http/access-context-routes.ts](http/access-context-routes.ts): `GET /api/v1/access-context`.
+- [http/access-snapshot-routes.ts](http/access-snapshot-routes.ts): `GET /api/v1/me/access` (universal session) and `GET /api/v1/t/{tenantSlug}/me/access` (universal user or tenant member, limited to that tenant). Both return `AccessSnapshotDto` from `@qrew/contracts` with `Cache-Control: no-store`.
+- [http/role-routes.ts](http/role-routes.ts): role and permission endpoints.
+- [infrastructure/](infrastructure/): Drizzle schema and `authz-repository.ts`.
+- Everything public is re-exported from [index.ts](index.ts) only.
+
+## How
+
+- **Access snapshot:**
+  - A universal user with an unverified email gets no grants.
+  - A user with an active platform assignment gets only the `platform` grant (`PLATFORM_ROLE_PERMISSIONS`). They get none while platform MFA is required and missing, and none on a tenant portal.
+  - Everyone else gets a `tenant` grant per active membership and an `office` grant per active office. Each grant is the sorted, de-duplicated union of the same role ids `authorize` checks (tenant primary + additional; for offices also the office primary + additional roles).
+  - Scopes whose roles grant nothing are omitted. Suspended tenants, revoked memberships and archived offices are filtered by the tenancy lookups, so they produce no grant.
+  - `subject.userId` is the membership id for a tenant-member session. `entitlements` lists one entry per office grant with `modules: []` until office modules exist (#12). `expiresAt` is `issuedAt` + 5 minutes.
+- **Snapshot routes need a session, not a permission:** they only describe the caller. Unknown tenant slugs answer `401` to anonymous callers and `404 TENANT_NOT_FOUND` to signed-in ones; a member session for another tenant answers `403`.
+- **Tests:** unit tests next to the code (`*.test.ts`); Postgres tests in `apps/api/tests/integration/`. `access-snapshot.integration.test.ts` checks, for every seeded role and every catalog key, that the snapshot lists a key exactly when `authorize` allows it. Group new tests into `happy paths` / `edge cases` / `error cases`.
+
+## Why
+
+- **Authn vs. authz** ([ADR-0002](../../../../../docs/adr/0002-authn-and-authz-separation.md)): `modules/authn` only says who the caller is; this module decides what they may do. Never put roles or permissions into `AuthenticatedIdentity`.
+- **Admin vs. customer** ([ADR-0006](../../../../../docs/adr/0006-platform-admin-principal-separation.md)): platform administrators never hold customer tenant or office grants.
+- **Tenant-member identities** ([ADR-0007](../../../../../docs/adr/0007-tenant-scoped-member-identities-and-subplatform.md)): `/t/{tenantSlug}` member sessions have no `user` row, so they are addressed by membership id and never see another tenant.
+- **The snapshot is UX only:** the frontend uses it to hide navigation and disable actions. Every endpoint still authorizes on its own through the guard middleware, so the snapshot must never list a key that `authorize` would refuse.
+
+## Guardrails
+
+- Update this file in the same change whenever you add or change a route, port, use case or rule here.
+- Change `authorize` and `GetAccessSnapshotUseCase` together; the agreement test fails otherwise.
+- No caching of grants yet: both read live rows on every call.
+- Coordinate with the `authn` owner before touching shared contracts ([Developer Ownership](../../../../../docs/developer-ownership.md)).

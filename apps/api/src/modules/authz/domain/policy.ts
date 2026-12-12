@@ -313,6 +313,15 @@ export interface TenantScopeMembershipLookupPort {
 }
 
 /**
+ * The engine's membership lookups plus what is needed to enumerate every scope of an actor.
+ */
+export interface AccessSnapshotLookupPort extends TenantScopeMembershipLookupPort {
+  findTenantBySlug(slug: string): Promise<{ readonly id: TenantId } | null>;
+  /** Active (not archived) offices only. */
+  listOfficesByTenant(tenantId: TenantId): Promise<readonly { readonly id: OfficeId }[]>;
+}
+
+/**
  * Outbound port implemented by modules/tenancy to validate office existence
  * and active role usage before creating/deleting custom roles.
  */

@@ -4,6 +4,7 @@ export {
 } from './application/authorization-engine.js';
 export { CreateCustomRoleUseCase } from './application/create-custom-role.js';
 export { DeleteCustomRoleUseCase } from './application/delete-custom-role.js';
+export { GetAccessSnapshotUseCase } from './application/get-access-snapshot.js';
 export {
   type EnrichedAuditLogItem,
   ListOfficeAuditLogsUseCase,
@@ -19,10 +20,12 @@ export {
   isPermissionEligibleForCustomRole,
   PERMISSION_CATALOG,
   PERMISSION_CATALOG_BY_KEY,
+  PERMISSION_CATALOG_VERSION,
   type PermissionCatalogEntry,
 } from './domain/permission-catalog.js';
 export {
   type AccessContext,
+  type AccessSnapshotLookupPort,
   type ActiveOfficeAccessRecord,
   type ActiveTenantMembershipRecord,
   type ActorPrincipal,
@@ -55,6 +58,7 @@ export {
   type UserScopeBinding,
 } from './domain/policy.js';
 export { createAccessContextRouter } from './http/access-context-routes.js';
+export { createAccessSnapshotRouter } from './http/access-snapshot-routes.js';
 export {
   type AuthzEnvVariables,
   createAuthorizeActorMiddleware,

@@ -100,6 +100,61 @@ export const AuditLogQuerySchema = z.object({
 
 export type AuditLogQuery = z.infer<typeof AuditLogQuerySchema>;
 
+export const AccessScopeSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('platform') }),
+  z.object({ type: z.literal('tenant'), tenantId: UuidV7Schema }),
+  z.object({ type: z.literal('office'), tenantId: UuidV7Schema, officeId: UuidV7Schema }),
+  z.object({
+    type: z.literal('department'),
+    tenantId: UuidV7Schema,
+    officeId: UuidV7Schema,
+    departmentId: UuidV7Schema,
+  }),
+  z.object({
+    type: z.literal('member'),
+    tenantId: UuidV7Schema.optional(),
+    officeId: UuidV7Schema.optional(),
+    userId: UuidV7Schema,
+  }),
+]);
+
+export type AccessScope = z.infer<typeof AccessScopeSchema>;
+
+export const AccessSubjectSchema = z.object({
+  /** The universal user id, or the membership id for a tenant-member session. */
+  userId: UuidV7Schema,
+  email: z.email(),
+  name: z.string().trim().min(1).max(160),
+});
+
+export type AccessSubject = z.infer<typeof AccessSubjectSchema>;
+
+export const AccessGrantSchema = z.object({
+  scope: AccessScopeSchema,
+  permissions: z.array(z.string()),
+});
+
+export type AccessGrant = z.infer<typeof AccessGrantSchema>;
+
+export const AccessEntitlementSchema = z.object({
+  tenantId: UuidV7Schema,
+  officeId: UuidV7Schema,
+  modules: z.array(z.string()),
+});
+
+export type AccessEntitlement = z.infer<typeof AccessEntitlementSchema>;
+
+export const AccessSnapshotDtoSchema = z.object({
+  catalogVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
+  subject: AccessSubjectSchema,
+  grants: z.array(AccessGrantSchema),
+  entitlements: z.array(AccessEntitlementSchema),
+  issuedAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime(),
+});
+
+export type AccessSnapshotDto = z.infer<typeof AccessSnapshotDtoSchema>;
+
 export const OfficeAuditLogQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   action: z.string().trim().max(120).optional(),

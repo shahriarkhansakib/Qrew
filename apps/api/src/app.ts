@@ -11,6 +11,7 @@ import { createAuthRouter, createCsrfOriginMiddleware } from './modules/authn/in
 import {
   type AuthzEnvVariables,
   createAccessContextRouter,
+  createAccessSnapshotRouter,
   createAuthzRoleRouter,
 } from './modules/authz/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
@@ -183,6 +184,14 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
   app.route(
     '/',
     createAccessContextRouter(container.sessionResolver, container.authorizationEngine),
+  );
+  app.route(
+    '/',
+    createAccessSnapshotRouter({
+      sessionResolver: container.sessionResolver,
+      actorSessionResolver: container.actorSessionResolver,
+      getAccessSnapshot: container.getAccessSnapshot,
+    }),
   );
   app.route(
     '/',
