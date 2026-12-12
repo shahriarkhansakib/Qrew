@@ -4,6 +4,8 @@ import { type ErrorDetail, ValidationError } from './errors.js';
 /**
  * PostgreSQL cannot store U+0000 in `text` or `jsonb`, but Zod accepts it, so it would surface
  * as a 500. Checking the raw request covers every route, including Better Auth's `/api/auth/*`.
+ *
+ * Not checked: multipart bodies and request headers.
  */
 const NUL = '\u0000';
 /** A hostile body can hold the character thousands of times; name only the first few. */

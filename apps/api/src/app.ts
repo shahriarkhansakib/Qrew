@@ -2,6 +2,7 @@ import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import { HealthResponseSchema } from '@qrew/contracts';
 import { Scalar } from '@scalar/hono-api-reference';
 import { sql } from 'drizzle-orm';
+import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { requestId } from 'hono/request-id';
 import { secureHeaders } from 'hono/secure-headers';
@@ -22,9 +23,12 @@ import {
 } from './modules/commerce/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import { createTenancyRouter } from './modules/tenancy/index.js';
-import { AppError } from './shared/errors.js';
+import { AppError, PayloadTooLargeError } from './shared/errors.js';
 import { openApiDefaultHook } from './shared/openapi.js';
 import { rejectNulCharacters } from './shared/reject-nul-characters.js';
+
+/** Larger than any JSON payload the API accepts. */
+const MAX_BODY_BYTES = 1024 * 1024;
 
 const healthRoute = createRoute({
   method: 'get',
@@ -96,6 +100,16 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     );
   });
 
+  // Ahead of anything that reads the body.
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      onError: () => {
+        throw new PayloadTooLargeError();
+      },
+    }),
+  );
   app.use('/api/*', rejectNulCharacters);
 
   app.onError((err, c) => {
@@ -120,7 +134,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
             requestId: reqId,
           },
         },
-        err.statusCode as 400 | 401 | 403 | 404 | 409 | 422 | 429 | 500,
+        err.statusCode as 400 | 401 | 403 | 404 | 409 | 413 | 422 | 429 | 500,
       );
     }
 
