@@ -414,3 +414,16 @@ export interface TenancyRepositoryPort {
   countAllTenants(): Promise<number>;
   listAllTenantsWithStats(): Promise<readonly PlatformTenantStatsRecord[]>;
 }
+
+/** Implemented by `modules/commerce`, which owns office settings. */
+export interface OfficeCurrencyPort {
+  /** Without `currency`, the office inherits the tenant's. Returns what was set, if anything. */
+  setInitialCurrency(
+    input: {
+      readonly tenantId: TenantId;
+      readonly officeId: OfficeId;
+      readonly currency?: string;
+    },
+    tx?: TransactionContext,
+  ): Promise<string | null>;
+}

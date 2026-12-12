@@ -49,6 +49,7 @@ export { UpdateOfficeAssignmentUseCase } from './application/update-office-assig
 export type {
   AttachedRoleRecord,
   OfficeAssignmentRecord,
+  OfficeCurrencyPort,
   OfficeEntity,
   OfficeWithRole,
   PlatformTenantStatsRecord,

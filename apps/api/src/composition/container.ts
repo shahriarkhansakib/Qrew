@@ -291,6 +291,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     defaultRequirePlatformMfa,
   );
 
+  const officeSettingsRepo = new DrizzleOfficeSettingsRepository(db);
   const officeModuleRepo = new DrizzleOfficeModuleRepository(db);
   const fieldDefinitionRepo = new DrizzleFieldDefinitionRepository(db);
   const listOfficeModules = new ListOfficeModulesUseCase(officeModuleRepo);
@@ -347,7 +348,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     orders: orderRepo,
     customers: customerRepo,
     stock: stockService,
-    officeSettings: new DrizzleOfficeSettingsRepository(db),
+    officeSettings: officeSettingsRepo,
     unitOfWork,
     auditLog,
   };
@@ -404,7 +405,12 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
 
   const createTenant = new CreateTenantUseCase(tenancyRepo, authzRepo, unitOfWork, auditLog);
   const listUserTenants = new ListUserTenantsUseCase(tenancyRepo, authzRepo);
-  const createOffice = new CreateOfficeUseCase(tenancyRepo, unitOfWork, auditLog);
+  const createOffice = new CreateOfficeUseCase(
+    tenancyRepo,
+    unitOfWork,
+    auditLog,
+    officeSettingsRepo,
+  );
   const listOffices = new ListOfficesUseCase(tenancyRepo);
   const listAccessibleOffices = new ListAccessibleOfficesUseCase(
     tenancyRepo,
