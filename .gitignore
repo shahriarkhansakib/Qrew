@@ -28,3 +28,6 @@ pnpm-debug.log*
 
 # Personal Claude Code overrides
 .claude/settings.local.json
+
+# Claude Code agent worktrees (local, one per parallel session)
+.claude/worktrees/
