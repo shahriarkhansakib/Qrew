@@ -165,6 +165,13 @@ describe('Office modules and custom field definitions', () => {
     return OfficeModuleDtoSchema.array().parse(await res.json());
   }
 
+  async function auditActions(tenantId: string): Promise<string[]> {
+    const logs = await harness.container.authzRepo.listAuditLogs({
+      tenantId: asTenantId(tenantId),
+    });
+    return logs.map((log) => log.action).sort();
+  }
+
   /** No commerce route exists yet (#13), so the middleware is exercised on a probe route. */
   function commerceProbe(tenantId: string, officeId: string) {
     const { authorizationEngine, actorSessionResolver, officeModuleRepo } = harness.container;
@@ -304,11 +311,77 @@ describe('Office modules and custom field definitions', () => {
         expect((await request(cookie, method, path)).status).toBe(200);
       }
 
-      const logs = await harness.container.authzRepo.listAuditLogs({
-        tenantId: asTenantId(tenant.id),
-      });
-      expect(logs.map((log) => log.action).sort()).toEqual([
+      expect(await auditActions(tenant.id)).toEqual([
         'office.module.disabled',
+        'office.module.enabled',
+      ]);
+    });
+
+    it('writes one audit event per field change, also when retired twice', async () => {
+      const { cookie, base, north, tenant } = await seedOwner('acme');
+      const field = await createField(cookie, base(north.id), {});
+      const path = `${base(north.id)}/field-definitions/${field.id}`;
+
+      expect((await request(cookie, 'PATCH', path, { label: 'Shade' })).status).toBe(200);
+      expect((await request(cookie, 'POST', `${path}/retire`)).status).toBe(200);
+      expect((await request(cookie, 'POST', `${path}/retire`)).status).toBe(200);
+
+      expect(await auditActions(tenant.id)).toEqual([
+        'office.custom_field.created',
+        'office.custom_field.retired',
+        'office.custom_field.updated',
+      ]);
+    });
+
+    it('records a tenant-portal member by membership id when they make changes', async () => {
+      const { tenant, north, base, roles } = await seedTenant('acme');
+      const { tenancyRepo, authzRepo } = harness.container;
+      const membership = await tenancyRepo.insertMembership({
+        tenantId: tenant.id,
+        userId: null,
+        email: 'admin@acme.test',
+        name: 'Portal Admin',
+        roleId: roles.tenant_admin,
+      });
+      await tenancyRepo.insertMemberSession({
+        tenantId: tenant.id,
+        membershipId: membership.id,
+        tokenHash: hashMemberToken('portal-admin'),
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      const cookie = 'qrew_member_session=portal-admin';
+
+      const enabled = await request(cookie, 'PUT', `${base(north.id)}/modules/commerce`);
+      expect(enabled.status).toBe(200);
+      expect(OfficeModuleDtoSchema.parse(await enabled.json()).enabledBy).toBe(membership.id);
+      await createField(cookie, base(north.id), {});
+
+      const logs = await authzRepo.listAuditLogs({ tenantId: asTenantId(tenant.id) });
+      expect(logs).toHaveLength(2);
+      for (const log of logs) {
+        expect(log.actorUserId).toBeNull();
+        expect(log.metadata.actorMembershipId).toBe(membership.id);
+      }
+    });
+
+    it('lets concurrent writes of the same row succeed only once', async () => {
+      const { cookie, base, north, tenant } = await seedOwner('acme');
+      const create = () =>
+        request(cookie, 'POST', `${base(north.id)}/field-definitions`, {
+          entity: 'product',
+          key: 'size',
+          label: 'Size',
+          type: 'text',
+        });
+      const enable = () => request(cookie, 'PUT', `${base(north.id)}/modules/commerce`);
+
+      const created = await Promise.all([create(), create()]);
+      expect(created.map((res) => res.status).sort()).toEqual([201, 409]);
+      const enabled = await Promise.all([enable(), enable()]);
+      expect(enabled.map((res) => res.status)).toEqual([200, 200]);
+
+      expect(await auditActions(tenant.id)).toEqual([
+        'office.custom_field.created',
         'office.module.enabled',
       ]);
     });

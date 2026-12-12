@@ -65,8 +65,9 @@ function parseValue({ type, options }: Definition, value: unknown): Parsed {
     if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
       return invalid('Expected a list of options');
     }
-    return new Set(value).size === value.length && value.every((item) => options.includes(item))
-      ? ok([...value])
+    const items = value.map((item: string) => item.trim());
+    return new Set(items).size === items.length && items.every((item) => options.includes(item))
+      ? ok(items)
       : invalid('Expected distinct values from the field options', 'invalid_option');
   }
 

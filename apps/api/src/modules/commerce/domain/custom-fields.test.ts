@@ -73,6 +73,19 @@ describe('validateCustomFields', () => {
       ).toEqual({ tags: [] });
     });
 
+    it('trims select and multiselect values alike', () => {
+      const definitions = [
+        field('colour', 'select', { options: COLOURS }),
+        field('tags', 'multiselect', { options: COLOURS }),
+      ];
+
+      expect(
+        validateCustomFields('product', { colour: ' red ', tags: [' blue '] }, definitions, {
+          partial: false,
+        }),
+      ).toEqual({ colour: 'red', tags: ['blue'] });
+    });
+
     it('checks only the supplied keys on a partial write', () => {
       const definitions = [field('name', 'text', { required: true }), field('weight', 'number')];
 

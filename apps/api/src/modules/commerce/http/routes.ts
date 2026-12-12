@@ -141,8 +141,16 @@ function toModuleDto(record: OfficeModuleRecord) {
 
 function toFieldDto(record: FieldDefinitionRecord) {
   return {
-    ...record,
+    id: record.id,
+    tenantId: record.tenantId,
+    officeId: record.officeId,
+    entity: record.entity,
+    key: record.key,
+    label: record.label,
+    type: record.type,
+    required: record.required,
     options: [...record.options],
+    sortOrder: record.sortOrder,
     retiredAt: record.retiredAt?.toISOString() ?? null,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
