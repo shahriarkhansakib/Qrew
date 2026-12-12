@@ -57,6 +57,20 @@
       "when": 1797059584670,
       "tag": "0007_backfill_office_config_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797063642713,
+      "tag": "0008_sad_the_hunter",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797063646937,
+      "tag": "0009_backfill_office_catalog_grants",
+      "breakpoints": true
     }
   ]
 }

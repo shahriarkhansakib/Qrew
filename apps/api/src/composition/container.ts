@@ -35,18 +35,28 @@ import {
 } from '../modules/authz/index.js';
 import { DrizzleAuthzRepository } from '../modules/authz/infrastructure/authz-repository.js';
 import {
+  AddVariantUseCase,
+  ArchiveProductUseCase,
+  ArchiveVariantUseCase,
   CreateFieldDefinitionUseCase,
+  CreateProductUseCase,
   DisableOfficeModuleUseCase,
   EnableOfficeModuleUseCase,
+  GetProductUseCase,
   ListFieldDefinitionsUseCase,
   ListOfficeModulesUseCase,
+  ListProductsUseCase,
   RetireFieldDefinitionUseCase,
+  StockService,
   UpdateFieldDefinitionUseCase,
+  UpdateProductUseCase,
+  UpdateVariantUseCase,
 } from '../modules/commerce/index.js';
 import {
   DrizzleFieldDefinitionRepository,
   DrizzleOfficeModuleRepository,
 } from '../modules/commerce/infrastructure/commerce-repository.js';
+import { DrizzleProductRepository } from '../modules/commerce/infrastructure/product-repository.js';
 import {
   BootstrapSuperAdminUseCase,
   ListPlatformAdminsUseCase,
@@ -169,6 +179,14 @@ export interface AppContainer {
   readonly createFieldDefinition: CreateFieldDefinitionUseCase;
   readonly updateFieldDefinition: UpdateFieldDefinitionUseCase;
   readonly retireFieldDefinition: RetireFieldDefinitionUseCase;
+  readonly listProducts: ListProductsUseCase;
+  readonly getProduct: GetProductUseCase;
+  readonly createProduct: CreateProductUseCase;
+  readonly updateProduct: UpdateProductUseCase;
+  readonly archiveProduct: ArchiveProductUseCase;
+  readonly addVariant: AddVariantUseCase;
+  readonly updateVariant: UpdateVariantUseCase;
+  readonly archiveVariant: ArchiveVariantUseCase;
   close(): Promise<void>;
 }
 
@@ -266,6 +284,23 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   );
+
+  const productRepo = new DrizzleProductRepository(db);
+  const productDeps = {
+    products: productRepo,
+    fieldDefinitions: fieldDefinitionRepo,
+    stock: new StockService(productRepo),
+    unitOfWork,
+    auditLog,
+  };
+  const listProducts = new ListProductsUseCase(productDeps);
+  const getProduct = new GetProductUseCase(productDeps);
+  const createProduct = new CreateProductUseCase(productDeps);
+  const updateProduct = new UpdateProductUseCase(productDeps);
+  const archiveProduct = new ArchiveProductUseCase(productDeps);
+  const addVariant = new AddVariantUseCase(productDeps);
+  const updateVariant = new UpdateVariantUseCase(productDeps);
+  const archiveVariant = new ArchiveVariantUseCase(productDeps);
 
   const getAccessSnapshot = new GetAccessSnapshotUseCase(
     authzRepo,
@@ -495,6 +530,14 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     createFieldDefinition,
     updateFieldDefinition,
     retireFieldDefinition,
+    listProducts,
+    getProduct,
+    createProduct,
+    updateProduct,
+    archiveProduct,
+    addVariant,
+    updateVariant,
+    archiveVariant,
     close: async () => {
       await pool.end();
     },
