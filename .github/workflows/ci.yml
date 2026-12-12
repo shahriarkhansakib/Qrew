@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  # A newer push to the same PR cancels the older run; runs on main always finish.
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     name: Format, Lint, Typecheck, Migrate, Test, Build & E2E
@@ -51,6 +56,26 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether E2E runs
+        id: e2e
+        run: |
+          # Always on main. On a PR, skip the browser test only when every changed file is outside
+          # what it covers (sign-in, admin panel, tenancy, scopes): the commerce module, its
+          # contracts, migrations, API tests, docs and agent files. Integration tests still run.
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          outside=$(echo "$changed" | grep -vE '^(apps/api/src/modules/commerce/|apps/api/src/composition/container\.ts$|packages/contracts/src/(commerce[^/]*|index)\.ts$|apps/api/tests/|apps/api/drizzle/|docs/|\.agents/|\.claude/|.*\.md$)' || true)
+          if [ -n "$outside" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::E2E skipped on this PR: only commerce, migrations, API tests or docs changed. It runs on main after merge."
+          fi
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -91,13 +116,33 @@ jobs:
       - name: Build packages & applications
         run: pnpm build
 
+      - name: Read Playwright version
+        if: steps.e2e.outputs.run == 'true'
+        id: pw
+        run: echo "version=$(pnpm --filter @qrew/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        if: steps.e2e.outputs.run == 'true'
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
       - name: Install Playwright Chromium browser
+        if: steps.e2e.outputs.run == 'true' && steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm --filter @qrew/web exec playwright install --with-deps chromium
 
+      - name: Install Playwright system dependencies (cached browser)
+        if: steps.e2e.outputs.run == 'true' && steps.pw-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @qrew/web exec playwright install-deps chromium
+
       - name: Reset PostgreSQL database for E2E
+        if: steps.e2e.outputs.run == 'true'
         run: pnpm db:reset
 
       - name: Run Playwright E2E vertical slice
+        if: steps.e2e.outputs.run == 'true'
         env:
           NEXT_PUBLIC_APP_URL: http://localhost:3000
           PW_EXTERNAL_SERVERS: '1'
