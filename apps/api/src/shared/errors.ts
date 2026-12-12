@@ -64,6 +64,12 @@ export class ConflictError extends AppError {
   }
 }
 
+export class PayloadTooLargeError extends AppError {
+  constructor(message = 'Request body is too large') {
+    super({ code: 'PAYLOAD_TOO_LARGE', message, statusCode: 413, exposeMessage: true });
+  }
+}
+
 export class RateLimitError extends AppError {
   constructor(message = 'Too many requests') {
     super({ code: 'RATE_LIMITED', message, statusCode: 429, exposeMessage: true });
