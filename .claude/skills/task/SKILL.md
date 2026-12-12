@@ -16,26 +16,32 @@ Follow the Git rules in the root `AGENTS.md` at every step. CI is the full gate;
    the branch and `git merge main`; never reuse a merged PR's branch.
 4. **Plan** (at most a page; do not restate the issue): what you found, files and approach, schema or
    migration changes, the tests (happy / edge / error), open questions with your default answers.
-   Write it to a temp file outside the repo and run `gh issue comment <n> --body-file <file>`, then
-   **continue**. Stop and wait only when a question changes product behaviour or touches what
-   root `AGENTS.md` says needs approval (module boundaries, authn/authz/isolation, schema
-   architecture, major dependencies), or the owner asked you to wait.
+   Read only the folders you will touch and their `AGENTS.md`; search large files (the permission
+   catalog, repositories) with `rg` instead of reading them whole. Write the plan to a temp file
+   outside the repo, run `gh issue comment <n> --body-file <file>`, then **continue**. Stop and wait
+   only when a question changes product behaviour or touches what root `AGENTS.md` says needs
+   approval (module boundaries, authn/authz/isolation, schema architecture, major dependencies), or
+   the owner asked you to wait.
 5. **Implement**: follow the module layering in `.agents/rules/arch-boundaries.md`; contracts in
    `packages/contracts`; migrations only via `pnpm db:generate` then `pnpm db:migrate` (never edit an
    applied migration); every route authorized at the right scope. Tests in happy / edge / error
-   sections (`testing-and-verification` skill). Create or update the module's `AGENTS.md` (What /
-   How / Why) and run `pnpm agents:sync` after editing any `AGENTS.md` or `.agents/` file.
-   Conventional commits, no AI attribution.
-6. **Check** and fix until green: `pnpm format:check`, `pnpm lint`, `pnpm typecheck`,
-   `pnpm test:unit`; with Docker running also `pnpm db:migrate` and `pnpm test:integration`;
-   `pnpm test:e2e` only when UI, proxy or auth flows changed. Never `--no-verify`; report skipped
-   checks honestly.
-7. **Review**: run the `reviewer` subagent (Claude Code) or go through
-   [`references/review-checklist.md`](references/review-checklist.md) on
-   `git diff origin/main...HEAD`. Fix blockers and should-fix items; list nits left open.
+   sections (`testing-and-verification` skill). While iterating, run only the test files you are
+   writing (`pnpm --filter @qrew/api exec vitest run <path>`). Create or update the module's
+   `AGENTS.md` (What / How / Why) and run `pnpm agents:sync` after editing any `AGENTS.md` or
+   `.agents/` file. Commit once per finished step, not per edit (conventional commits, no AI attribution).
+6. **Check once, at the end**: `pnpm format:check`, `pnpm lint:biome`, `pnpm agents:check`; with
+   Docker running, `pnpm db:migrate` (only if the diff has a migration) and the integration test
+   files the change adds or touches (`pnpm --filter @qrew/api exec vitest run --project integration
+   <files>`). Do not run `pnpm typecheck`, `pnpm lint:arch` or `pnpm test:unit` by hand: the
+   `pre-push` hook runs them on push. The full integration suite, build and E2E run in CI, which is
+   the gate. Never `--no-verify`; report every check as PASSED / FAILED / NOT RUN honestly.
+7. **Review** with the `reviewer` subagent (or [`references/review-checklist.md`](references/review-checklist.md)
+   in other tools) **only when the diff touches** a migration, `modules/authz`, authn, route guards,
+   tenant/office scoping in a repository, or money/stock writes. Otherwise skip it: the owner
+   reviews every PR. Fix blockers and should-fix items; list nits left open.
 8. **Push and open a draft PR**: `git push -u origin <branch>`, then
    `gh pr create --draft --base main --title "<type>(<scope>): <what>" --body-file <file>` following
    `.github/PULL_REQUEST_TEMPLATE.md`, with `Closes #<n>`, gates marked PASSED / FAILED / NOT RUN, and
-   a **Read these closely** line naming the hand-written logic files.
+   a **Read these closely** line naming the hand-written logic files. Keep the body short.
 9. **Report**: PR URL, check results, review findings and what you did, anything left open. Never
    mark the PR ready and never merge it: the owner does both.
