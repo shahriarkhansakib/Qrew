@@ -43,7 +43,11 @@ const EnvShape = z.object({
 });
 
 const EnvSchema = EnvShape.superRefine((env, ctx) => {
-  const required: ('SMTP_HOST' | 'SMTP_FROM' | 'SMTP_USER' | 'SMTP_PASSWORD')[] = [];
+  const required: (keyof typeof env)[] = [];
+  // A half-set pair is a mistake, not a choice to run without Google sign-in.
+  if (env.GOOGLE_CLIENT_ID || env.GOOGLE_CLIENT_SECRET) {
+    required.push('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET');
+  }
   if (env.NODE_ENV === 'production') {
     // The local mail catcher defaults would swallow every email without an error.
     required.push('SMTP_HOST', 'SMTP_FROM', 'SMTP_USER', 'SMTP_PASSWORD');

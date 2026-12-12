@@ -66,6 +66,15 @@ describe('loadEnv mail settings', () => {
       );
     });
 
+    it.each([
+      ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
+      ['GOOGLE_CLIENT_SECRET', 'GOOGLE_CLIENT_ID'],
+    ])('refuses %s without %s', (set, missing) => {
+      expect(() => load({ [set]: 'value', [missing]: '' })).toThrow(
+        new RegExp(`${missing} is required`),
+      );
+    });
+
     it('refuses a user without a password', () => {
       expect(() => load({ NODE_ENV: 'development', SMTP_USER: 'mailer' })).toThrow(
         /SMTP_PASSWORD is required/,
