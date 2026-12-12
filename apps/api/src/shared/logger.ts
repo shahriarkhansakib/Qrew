@@ -1,10 +1,14 @@
-import pino, { type Logger } from 'pino';
+import pino, { type DestinationStream, type Logger, type LoggerOptions } from 'pino';
 import type { AppEnv } from './env.js';
+import { safeLogMessage, serializeArgs, serializeError } from './log-serializers.js';
 
 export type AppLogger = Logger;
 
-export function createLogger(env: Pick<AppEnv, 'NODE_ENV' | 'LOG_LEVEL'>): AppLogger {
-  return pino({
+export function createLogger(
+  env: Pick<AppEnv, 'NODE_ENV' | 'LOG_LEVEL'>,
+  destination?: DestinationStream,
+): AppLogger {
+  const options: LoggerOptions = {
     level: env.NODE_ENV === 'test' ? 'silent' : env.LOG_LEVEL,
     redact: {
       paths: [
@@ -27,5 +31,16 @@ export function createLogger(env: Pick<AppEnv, 'NODE_ENV' | 'LOG_LEVEL'>): AppLo
       ],
       censor: '[REDACTED]',
     },
-  });
+    serializers: { err: serializeError, args: serializeArgs },
+    hooks: {
+      logMethod(args, method) {
+        const [first, message] = args as unknown[];
+        const safeMessage = safeLogMessage(first, message);
+        if (safeMessage === undefined) return method.apply(this, args);
+        const bindings = typeof first === 'string' ? {} : (first as object);
+        return method.call(this, bindings, safeMessage);
+      },
+    },
+  };
+  return destination ? pino(options, destination) : pino(options);
 }
