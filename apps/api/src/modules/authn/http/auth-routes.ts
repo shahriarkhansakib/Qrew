@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import { ApiErrorSchema, SessionResponseDtoSchema } from '@qrew/contracts';
+import type { AppLogger } from '../../../shared/logger.js';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
 import type { SessionResolverPort } from '../domain/identity.js';
 import type { BetterAuthInstance } from '../infrastructure/better-auth.js';
@@ -33,13 +34,22 @@ const getMeRoute = createRoute({
 export function createAuthRouter(
   auth: BetterAuthInstance,
   sessionResolver: SessionResolverPort,
+  logger: AppLogger,
 ): OpenAPIHono<{ Variables: AuthnEnvVariables }> {
   const router = new OpenAPIHono<{ Variables: AuthnEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
 
   // Mount Better Auth handler natively on Hono (supports GET & POST across /api/auth/*)
-  router.on(['POST', 'GET'], '/api/auth/*', (c) => auth.handler(c.req.raw));
+  // It rejects on unexpected errors only; they are logged here and answered as Better Auth would.
+  router.on(['POST', 'GET'], '/api/auth/*', async (c) => {
+    try {
+      return await auth.handler(c.req.raw);
+    } catch (err) {
+      logger.error({ requestId: c.get('requestId'), err }, 'unhandled_auth_error');
+      return new Response(null, { status: 500 });
+    }
+  });
 
   router.use('/api/v1/me', createRequireAuthMiddleware(sessionResolver));
   router.openapi(getMeRoute, (c) => {

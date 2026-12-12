@@ -1,6 +1,11 @@
 import pino, { type DestinationStream, type Logger, type LoggerOptions } from 'pino';
 import type { AppEnv } from './env.js';
-import { safeLogMessage, serializeArgs, serializeError } from './log-serializers.js';
+import {
+  isDatabaseError,
+  safeLogMessage,
+  serializeArgs,
+  serializeError,
+} from './log-serializers.js';
 
 export type AppLogger = Logger;
 
@@ -31,10 +36,14 @@ export function createLogger(
       ],
       censor: '[REDACTED]',
     },
-    serializers: { err: serializeError, args: serializeArgs },
+    serializers: { err: serializeError, args: (args: unknown) => serializeArgs(args) },
     hooks: {
       logMethod(args, method) {
         const [first, message] = args as unknown[];
+        // A library may pass the error itself as the message, which pino would write out whole.
+        if (message instanceof Error && isDatabaseError(message)) {
+          return method.call(this, { ...(first as object), err: message }, 'database_error');
+        }
         const safeMessage = safeLogMessage(first, message);
         if (safeMessage === undefined) return method.apply(this, args);
         const bindings = typeof first === 'string' ? {} : (first as object);

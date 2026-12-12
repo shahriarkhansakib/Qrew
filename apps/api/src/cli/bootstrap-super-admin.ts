@@ -1,5 +1,6 @@
 import { createContainer } from '../composition/container.js';
 import { loadEnv } from '../shared/env.js';
+import { isDatabaseError, serializeError } from '../shared/log-serializers.js';
 
 function parseEmailArg(argv: string[]): string {
   for (let i = 0; i < argv.length; i += 1) {
@@ -40,6 +41,8 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   const message = error instanceof Error ? error.message : 'Super Admin bootstrap failed';
-  console.error(JSON.stringify({ ok: false, error: message }));
+  console.error(
+    JSON.stringify({ ok: false, error: isDatabaseError(error) ? serializeError(error) : message }),
+  );
   process.exit(1);
 });

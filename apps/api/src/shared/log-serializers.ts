@@ -65,11 +65,16 @@ export function serializeError(error: unknown): unknown {
   return isDatabaseError(error) ? safeParts(error) : pino.stdSerializers.err(error as Error);
 }
 
-/** For errors passed in a list, such as the `args` of a library's logger. */
-export function serializeArgs(args: unknown): unknown {
-  return Array.isArray(args)
-    ? args.map((arg) => (isDatabaseError(arg) ? safeParts(arg) : arg))
-    : args;
+/** For errors nested in lists and plain objects, such as the `args` of a library's logger. */
+export function serializeArgs(value: unknown, depth = 0): unknown {
+  if (isDatabaseError(value)) return safeParts(value);
+  if (depth > MAX_DEPTH) return value;
+  if (Array.isArray(value)) return value.map((item) => serializeArgs(item, depth + 1));
+  if (value === null || typeof value !== 'object') return value;
+  if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, serializeArgs(item, depth + 1)]),
+  );
 }
 
 /**

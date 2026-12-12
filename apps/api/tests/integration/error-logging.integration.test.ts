@@ -1,5 +1,5 @@
 import { ApiErrorSchema } from '@qrew/contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { createLogger } from '../../src/shared/logger.js';
@@ -76,12 +76,10 @@ describe('Database errors in logs', () => {
     return { app, headers: authed, products: `${base}/commerce/products` };
   }
 
-  /** The one `unhandled_api_error` entry, after checking that nothing logged holds the value. */
-  function loggedError() {
+  /** The one entry with that message, after checking that nothing logged holds the value. */
+  function loggedError(msg = 'unhandled_api_error') {
     expect(lines.join('')).not.toContain(PII);
-    const entries = lines
-      .map((line) => JSON.parse(line))
-      .filter((entry) => entry.msg === 'unhandled_api_error');
+    const entries = lines.map((line) => JSON.parse(line)).filter((entry) => entry.msg === msg);
     expect(entries).toHaveLength(1);
     return entries[0];
   }
@@ -119,6 +117,23 @@ describe('Database errors in logs', () => {
     const { app, headers, products } = await seedShop();
     const res = await app.request(`${products}?search=${PII}%00`, { headers });
     await expectSafeFailure(res);
+  });
+
+  it('logs a failed auth request without its values, and nothing to the console', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const app = createApp({ ...harness.container, logger });
+    const res = await app.request('/api/auth/reset-password', {
+      method: 'POST',
+      headers: { origin: harness.env.WEB_PUBLIC_ORIGIN, 'content-type': 'application/json' },
+      body: JSON.stringify({ token: `${PII}${NUL}`, newPassword: PASSWORD }),
+    });
+
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+    expect({ status: res.status, body: await res.text() }).toEqual({ status: 500, body: '' });
+    const entry = loggedError('unhandled_auth_error');
+    expect(entry.requestId).toEqual(expect.any(String));
+    expect(entry.err.cause.code).toBe('22021');
   });
 
   it('keeps the constraint of a violation and drops its detail', async () => {

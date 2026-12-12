@@ -60,6 +60,8 @@ describe('createLogger with database errors', () => {
     ['an error alone', (log: ReturnType<typeof capture>['logger']) => log.error(queryError())],
     ['an object with no message', (log) => log.error({ err: queryError() })],
     ['a message from a library', (log) => log.error(queryError().message)],
+    ['an error as the message', (log) => log.error({ module: 'x' }, queryError() as never)],
+    ['nested library args', (log) => log.error({ args: [{ error: queryError() }] }, 'failed')],
     ['library args', (log) => log.error({ args: [queryError()] }, 'Failed to create user')],
   ] satisfies [string, (log: ReturnType<typeof capture>['logger']) => void][])(
     'drops the values from %s',
