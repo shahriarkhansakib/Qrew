@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { AccessSnapshotDtoSchema } from '@qrew/contracts';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runOnboard } from '../../src/cli/onboarding/run-onboard.js';
 import {
   DEFAULT_TEMPLATES_DIR,
@@ -262,6 +262,44 @@ describe('Onboarding CLI', () => {
 
       expect(await rowCounts()).toEqual(before);
       expect(harness.emailSpy.sent).toHaveLength(0);
+    });
+
+    it('refuses a platform administrator as the owner', async () => {
+      const { authzRepo, userDirectory, passwordHasher } = harness.container;
+      await authzRepo.ensureSystemRolesSeeded();
+      const admin = await userDirectory.provisionVerifiedCredentialUser({
+        email: 'rahim@example.test',
+        name: 'Admin',
+        passwordHash: await passwordHasher.hash(PASSWORD),
+      });
+      await authzRepo.insertPlatformAssignment({
+        userId: admin.id,
+        roleKey: 'platform_admin',
+        grantedByUserId: admin.id,
+      });
+      const before = await rowCounts();
+
+      await expect(onboard(args())).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it.each([
+      ['the mail server rejects it', true],
+      ['the request throws', false],
+    ])('keeps the shop and reports a failed setup email when %s', async (_name, rejected) => {
+      const spy = vi.spyOn(harness.container.auth.api, 'requestPasswordReset');
+      if (!rejected) spy.mockRejectedValueOnce(new Error('mail is down'));
+      try {
+        const result = await runOnboard(args(), {
+          container: harness.container,
+          emailFailed: () => rejected,
+        });
+
+        expect(result).toMatchObject({ status: 'created', setupEmail: 'failed' });
+        expect((await rowCounts()).tenants).toBe(1);
+      } finally {
+        spy.mockRestore();
+      }
     });
 
     it('refuses an existing account with an unverified email', async () => {

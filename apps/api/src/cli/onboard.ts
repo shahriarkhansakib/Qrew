@@ -7,7 +7,8 @@ import { runOnboard } from './onboarding/run-onboard.js';
 
 const MESSAGES = {
   created: 'Shop created',
-  already_exists: 'This shop already exists; nothing was changed',
+  already_exists:
+    'This shop already exists; nothing was changed. If the owner cannot sign in, they can use "Forgot password"',
   dry_run: 'Dry run; nothing was written',
 } as const;
 

@@ -114,12 +114,21 @@ export async function runOnboard(
     return { ...result, setupEmail: 'not_needed' };
   }
 
-  // After the commit: the shop stands even if mail is down, and "Forgot password" resends.
-  await container.auth.api.requestPasswordReset({
-    body: {
-      email: input.data.ownerEmail,
-      redirectTo: `${container.env.WEB_PUBLIC_ORIGIN}/reset-password`,
-    },
-  });
-  return { ...result, setupEmail: deps.emailFailed() ? 'failed' : 'sent' };
+  return { ...result, setupEmail: await sendSetupEmail(input.data.ownerEmail, deps) };
+}
+
+/** Runs after the commit: the shop stands even if mail is down, and "Forgot password" resends. */
+async function sendSetupEmail(
+  email: string,
+  { container, emailFailed }: RunOnboardDeps,
+): Promise<'sent' | 'failed'> {
+  try {
+    await container.auth.api.requestPasswordReset({
+      body: { email, redirectTo: `${container.env.WEB_PUBLIC_ORIGIN}/reset-password` },
+    });
+  } catch (error) {
+    container.logger.error({ err: error }, 'Owner setup email could not be requested');
+    return 'failed';
+  }
+  return emailFailed() ? 'failed' : 'sent';
 }

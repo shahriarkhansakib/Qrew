@@ -103,7 +103,7 @@ export class OnboardShopUseCase {
           { email: shop.ownerEmail, name: shop.ownerName, passwordHash },
           tx,
         ));
-      await this.create(owner, shop, template, tx);
+      await this.create(owner, ownerAccount, shop, template, tx);
       return { ...result, status: 'created', ownerAccount };
     });
   }
@@ -150,6 +150,7 @@ export class OnboardShopUseCase {
 
   private async create(
     owner: AuthUserSummary,
+    ownerAccount: OnboardShopResult['ownerAccount'],
     shop: OnboardShopInput,
     template: OnboardingTemplate,
     tx: TransactionContext,
@@ -175,6 +176,8 @@ export class OnboardShopUseCase {
     await this.audit(tenantId, null, 'tenant.created', 'tenant', tenantId, tx, {
       slug: tenant.slug,
       ownerMembershipId: membership.id,
+      ownerUserId: owner.id,
+      ownerAccount,
     });
 
     const office = await tenancy.insertOffice(
