@@ -348,6 +348,16 @@ describe('Customers', () => {
 
       const cross = await request(globex.cookie, 'GET', `${acme.shop}/customers`);
       expect(cross.status).toBe(403);
+      // Another tenant's id on the caller's own office path finds nothing.
+      for (const [method, suffix, body] of [
+        ['GET', '', undefined],
+        ['PATCH', '', { name: 'Stolen' }],
+        ['POST', '/archive', undefined],
+      ] as const) {
+        const path = `${globex.shop}/customers/${created.id}${suffix}`;
+        const res = await request(globex.cookie, method, path, body);
+        await expectError(res, 404, 'CUSTOMER_NOT_FOUND');
+      }
 
       const member = await seedMember(acme, 'north-only', acme.roles.office_member);
       expect((await request(member, 'GET', `${acme.otherShop}/customers`)).status).toBe(403);
