@@ -96,7 +96,12 @@
   },
   "overrides": [
     {
-      "includes": ["apps/api/src/cli/**/*.ts", "apps/api/tests/**/*.ts", "apps/web/e2e/**/*.ts"],
+      "includes": [
+        "apps/api/src/cli/**/*.ts",
+        "apps/api/tests/**/*.ts",
+        "apps/web/e2e/**/*.ts",
+        "scripts/**/*.mjs"
+      ],
       "linter": {
         "rules": {
           "suspicious": {

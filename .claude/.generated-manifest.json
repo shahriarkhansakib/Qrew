@@ -1,0 +1,18 @@
+{
+  "generatedBy": "scripts/sync-agent-config.mjs",
+  "files": [
+    ".claude/rules/arch-boundaries.md",
+    ".claude/skills/architecture-decision-records/SKILL.md",
+    ".claude/skills/backend-and-security/SKILL.md",
+    ".claude/skills/modern-web-guidance/SKILL.md",
+    ".claude/skills/task/SKILL.md",
+    ".claude/skills/task/references/review-checklist.md",
+    ".claude/skills/testing-and-verification/SKILL.md",
+    "CLAUDE.md",
+    "apps/api/src/modules/authn/domain/CLAUDE.md",
+    "apps/api/src/modules/authn/http/CLAUDE.md",
+    "apps/api/src/modules/authn/infrastructure/CLAUDE.md",
+    "apps/web/CLAUDE.md",
+    "apps/web/src/theme/CLAUDE.md"
+  ]
+}

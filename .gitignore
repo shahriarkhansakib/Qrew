@@ -25,3 +25,6 @@ test-results/
 *.log
 npm-debug.log*
 pnpm-debug.log*
+
+# Personal Claude Code overrides
+.claude/settings.local.json
