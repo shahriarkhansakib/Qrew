@@ -83,7 +83,8 @@ export class DrizzleStockRepository implements StockLedgerPort {
         .from(stockMovements)
         .innerJoin(productVariants, sameVariant)
         .where(where)
-        // UUIDv7 ids are made under the variant's row lock, so they follow the stock changes.
+        // UUIDv7 ids are made under the variant's row lock, so within one API process they
+        // follow the stock changes.
         .orderBy(desc(stockMovements.id))
         .limit(pageSize)
         .offset((page - 1) * pageSize),

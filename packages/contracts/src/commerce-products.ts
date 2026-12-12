@@ -14,7 +14,9 @@ const OptionNamesSchema = z
 const VariantOptionsSchema = z.record(z.string(), z.string().trim().min(1).max(120));
 /** Money in minor units of the office currency. */
 const PriceMinorSchema = z.number().int().min(0);
-const StockQuantitySchema = z.number().int().min(0).max(1_000_000_000);
+/** The most units a variant can hold. */
+export const MAX_STOCK = 1_000_000_000;
+const StockQuantitySchema = z.number().int().min(0).max(MAX_STOCK);
 /** Values are checked against the office's field definitions; `null` clears a field. */
 const CustomFieldsSchema = z.record(z.string(), z.unknown());
 

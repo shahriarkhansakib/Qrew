@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ProductVariantDtoSchema } from './commerce-products.js';
+import { MAX_STOCK, ProductVariantDtoSchema } from './commerce-products.js';
 import { createPaginatedResponseSchema, PaginationQuerySchema, UuidV7Schema } from './common.js';
 
 export const StockMovementReasonSchema = z.enum([
@@ -10,9 +10,6 @@ export const StockMovementReasonSchema = z.enum([
   'order_cancel',
 ]);
 export type StockMovementReason = z.infer<typeof StockMovementReasonSchema>;
-
-/** The most units a variant can hold. */
-export const MAX_STOCK = 1_000_000_000;
 
 const NoteSchema = z.string().trim().min(1).max(500);
 

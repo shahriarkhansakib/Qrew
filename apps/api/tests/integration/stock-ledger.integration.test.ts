@@ -301,6 +301,18 @@ describe('Stock ledger', () => {
       expect(await stockAudit(tenant.id)).toHaveLength(5);
     });
 
+    it('keeps stock under the cap when two receives race', async () => {
+      const { cookie, shop } = await seedShop('cap');
+      const { productId, variantId } = await seedVariant(cookie, shop, 'C-1', 999_999_999);
+
+      const results = await Promise.all(
+        [1, 2].map(() => receive(cookie, shop, variantId, { quantity: 1 })),
+      );
+
+      expect(results.map((res) => res.status).sort()).toEqual([201, 422]);
+      expect(await stockOf(cookie, shop, productId)).toBe(1_000_000_000);
+    });
+
     it('rejects stock changes to an archived variant', async () => {
       const { cookie, shop } = await seedShop('archived');
       const { productId, variantId } = await seedVariant(cookie, shop, 'X-1', 2);
@@ -349,7 +361,11 @@ describe('Stock ledger', () => {
     it('never lets one office or tenant reach another one', async () => {
       const home = await seedShop('home');
       const away = await seedShop('away');
-      const { variantId, productId } = await seedVariant(home.cookie, home.shop, 'H-1', 2);
+      // Threshold 5, so it is low stock in North.
+      const { variantId, productId } = await seedVariant(home.cookie, home.shop, 'H-1', 2, 5);
+      expect((await lowStock(home.cookie, home.shop)).meta.totalItems).toBe(1);
+      expect((await lowStock(home.cookie, home.otherShop)).items).toEqual([]);
+      expect((await movements(home.cookie, home.otherShop)).items).toEqual([]);
 
       const sibling = await receive(home.cookie, home.otherShop, variantId, { quantity: 1 });
       await expectError(sibling, 404, 'VARIANT_NOT_FOUND');
@@ -360,6 +376,21 @@ describe('Stock ledger', () => {
       await expectError(foreign, 403, 'FORBIDDEN');
       const anonymous = await request('', 'GET', `${home.shop}/stock/low`);
       expect(anonymous.status).toBe(401);
+    });
+
+    it('requires the commerce module', async () => {
+      const { cookie, shop, office, north } = await seedShop('off');
+      const { variantId } = await seedVariant(cookie, shop, 'M-1', 2);
+      const disabled = await harness.app.request(`${office(north.id)}/modules/commerce`, {
+        method: 'DELETE',
+        headers: { cookie, origin: harness.env.WEB_PUBLIC_ORIGIN },
+      });
+      expect(disabled.status).toBe(200);
+
+      const received = await receive(cookie, shop, variantId, { quantity: 1 });
+      await expectError(received, 403, 'MODULE_NOT_ENABLED');
+      const low = await request(cookie, 'GET', `${shop}/stock/low`);
+      await expectError(low, 403, 'MODULE_NOT_ENABLED');
     });
   });
 });
