@@ -1,0 +1,12 @@
+.git
+.tmp
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/.env
+**/.env.*
+**/test-results
+**/*.log
+apps/web
+apps/api/tests

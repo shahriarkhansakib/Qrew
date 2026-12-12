@@ -1,0 +1,40 @@
+# Render Blueprint for the API. Setup steps: docs/deployment.md.
+services:
+  - type: web
+    name: qrew-api
+    runtime: docker
+    region: singapore
+    plan: starter # pre-deploy commands need a paid plan
+    branch: main
+    autoDeployTrigger: checksPass
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    preDeployCommand: sh -c "cd /app/apps/api && node_modules/.bin/drizzle-kit migrate"
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_MIGRATION_URL
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: BETTER_AUTH_URL
+        sync: false
+      - key: WEB_PUBLIC_ORIGIN
+        sync: false
+      - key: API_INTERNAL_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: 587
+      - key: SMTP_FROM
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
