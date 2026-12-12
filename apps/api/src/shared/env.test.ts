@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { loadEnv, loadEnvFiles } from './env.js';
+
+const BASE = {
+  DATABASE_URL: 'postgresql://user:pass@localhost:5432/db',
+  BETTER_AUTH_SECRET: 'x'.repeat(32),
+  BETTER_AUTH_URL: 'https://shop.example.com/api/auth',
+  WEB_PUBLIC_ORIGIN: 'https://shop.example.com',
+  API_INTERNAL_URL: 'https://api.example.com',
+  GOOGLE_CLIENT_ID: 'id',
+  GOOGLE_CLIENT_SECRET: 'secret',
+};
+
+// Stubbing with '' also keeps a developer's `.env` from filling the value in.
+function load(values: Record<string, string>) {
+  const all = { ...BASE, SMTP_USER: '', SMTP_PASSWORD: '', ...values };
+  for (const [key, value] of Object.entries(all)) vi.stubEnv(key, value);
+  return loadEnv();
+}
+
+const MAIL = {
+  SMTP_HOST: 'smtp.example.com',
+  SMTP_FROM: 'no-reply@example.com',
+  SMTP_USER: 'mailer',
+  SMTP_PASSWORD: 'pw',
+};
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe('loadEnv mail settings', () => {
+  describe('happy', () => {
+    it('accepts production with a complete mail setup', () => {
+      const env = load({ NODE_ENV: 'production', ...MAIL });
+      expect(env.SMTP_HOST).toBe('smtp.example.com');
+    });
+  });
+
+  describe('edge', () => {
+    it('treats empty values as unset outside production', () => {
+      const env = load({ NODE_ENV: 'development' });
+      expect(env.SMTP_USER).toBeUndefined();
+      expect(env.SMTP_PASSWORD).toBeUndefined();
+    });
+
+    it('starts without Google credentials', () => {
+      const env = load({ GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '' });
+      expect(env.GOOGLE_CLIENT_ID).toBeUndefined();
+      expect(env.GOOGLE_CLIENT_SECRET).toBeUndefined();
+    });
+  });
+
+  describe('error', () => {
+    it('refuses production without an SMTP login', () => {
+      expect(() => load({ NODE_ENV: 'production' })).toThrow(/SMTP_USER is required/);
+    });
+
+    // `undefined` removes the variable; a developer's `.env` could refill it, so load it first.
+    it.each(['SMTP_HOST', 'SMTP_FROM'])('refuses production without %s', (key) => {
+      loadEnvFiles();
+      vi.stubEnv(key, undefined);
+      const { [key]: _omitted, ...rest } = MAIL as Record<string, string>;
+      expect(() => load({ NODE_ENV: 'production', ...rest })).toThrow(
+        new RegExp(`${key} is required`),
+      );
+    });
+
+    it.each([
+      ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
+      ['GOOGLE_CLIENT_SECRET', 'GOOGLE_CLIENT_ID'],
+    ])('refuses %s without %s', (set, missing) => {
+      expect(() => load({ [set]: 'value', [missing]: '' })).toThrow(
+        new RegExp(`${missing} is required`),
+      );
+    });
+
+    it('refuses a user without a password', () => {
+      expect(() => load({ NODE_ENV: 'development', SMTP_USER: 'mailer' })).toThrow(
+        /SMTP_PASSWORD is required/,
+      );
+    });
+  });
+});

@@ -8,7 +8,7 @@ import {
   createContainer,
 } from '../../src/composition/container.js';
 import { InMemoryEmailSpy } from '../../src/shared/email-port.js';
-import { type AppEnv, loadEnv } from '../../src/shared/env.js';
+import { type AppEnv, loadEnv, loadEnvFiles } from '../../src/shared/env.js';
 
 export interface TestHarness {
   readonly env: AppEnv;
@@ -23,6 +23,10 @@ export async function createTestHarness(
   overrides: Omit<ContainerOverrides, 'emailPort'> & { useSmtp?: boolean } = {},
 ): Promise<TestHarness> {
   process.env.NODE_ENV = 'test';
+  // The Google sign-in tests need the provider registered, whatever the developer's `.env` holds.
+  loadEnvFiles();
+  process.env.GOOGLE_CLIENT_ID ||= 'test-google-client-id';
+  process.env.GOOGLE_CLIENT_SECRET ||= 'test-google-client-secret';
   const env = loadEnv();
   const emailSpy = new InMemoryEmailSpy();
 

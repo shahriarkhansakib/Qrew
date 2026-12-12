@@ -1,0 +1,86 @@
+# Deploying the API
+
+The API runs as a Docker web service on [Render](https://render.com) (Singapore), with PostgreSQL on [Neon](https://neon.com) (`aws-ap-southeast-1`). [render.yaml](../render.yaml) describes the service; a push to `main` deploys after CI passes, and migrations run before the new version takes traffic.
+
+## Origins
+
+`WEB_PUBLIC_ORIGIN` is **the client app's domain**. It is the one origin the browser sees: cookies, CORS, CSRF checks and every emailed link use it. Better Auth's trusted origins are not a separate variable; they are `WEB_PUBLIC_ORIGIN` plus `API_INTERNAL_URL` (the API's own URL).
+
+The client app (wiring.qrew) proxies `/api/*` to the API, passing redirects and `Set-Cookie` through to the browser, and serves these pages (tracked in wiring.qrew#156). `apps/web` is not deployed.
+
+| Path | Reached from |
+| --- | --- |
+| `/reset-password` | Owner password setup and account password reset. Gets `?token=`, or `?error=INVALID_TOKEN` for a used or expired link |
+| `/forgot-password` | Requests a new link; pass `redirectTo: "/reset-password"` |
+| `/t/{slug}/reset-password` | Tenant member password reset email, with `?token=` |
+| `/t/{slug}/forgot-password` | Requests a new member link |
+| `/t/{slug}/invitations/accept` | Invitation email, with `?token=` |
+| `/login` | Ownership transfer email |
+| the `callbackURL` of email verification | Where `/api/auth/verify-email` redirects, with `?error=` on failure |
+
+The API sets no verification `callbackURL`: whoever calls sign-up, sign-in or `send-verification-email` chooses it, and it defaults to `/`. So the client app must serve `/` and any path it passes (`apps/web` passes `/dashboard`).
+
+## 1. Neon
+
+1. Create a project with PostgreSQL 18 in `aws-ap-southeast-1`; its default branch is production.
+2. Copy both connection strings, each ending in `sslmode=verify-full`: the **pooled** one (host contains `-pooler`) and the **direct** one.
+3. Set the history retention (point-in-time restore window) and add a daily snapshot schedule, as far as the plan allows.
+
+## 2. Render
+
+Create a Blueprint from this repository and fill in:
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | Neon pooled string |
+| `DATABASE_MIGRATION_URL` | Neon direct string |
+| `WEB_PUBLIC_ORIGIN` | `https://<client app domain>` |
+| `BETTER_AUTH_URL` | `https://<client app domain>/api/auth` |
+| `API_INTERNAL_URL` | the service's own URL, `https://<name>.onrender.com` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional: leave both empty to run without Google sign-in, and show no Google button in the client app. Otherwise a Google OAuth client with redirect URI `<BETTER_AUTH_URL>/callback/google` |
+| `SMTP_HOST`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD` | from the email provider; verify the sending domain there first |
+
+`BETTER_AUTH_SECRET` is generated. `SMTP_PORT` is 587 (STARTTLS); use 465 for implicit TLS. The API refuses to start in production unless all four `SMTP_HOST`, `SMTP_FROM`, `SMTP_USER` and `SMTP_PASSWORD` are set.
+
+Never run `drizzle-kit push` or `pnpm db:reset` against production.
+
+## 3. First admin and first shop
+
+1. Register a dedicated admin account, then open the link in the verification email:
+
+   ```bash
+   curl -X POST https://<client app domain>/api/auth/sign-up/email \
+     -H "Origin: https://<client app domain>" -H "Content-Type: application/json" \
+     -d '{"name":"<name>","email":"<admin-email>","password":"<password>"}'
+   ```
+
+2. In the Render shell (`/app/apps/api`):
+
+   ```bash
+   node --import tsx src/cli/bootstrap-super-admin.ts --email <admin-email>
+   ```
+
+3. Platform **API** access requires two-factor authentication in production, and no deployed page enrols it yet (`/api/auth/two-factor/*` does). The CLI commands here do not need it.
+4. Create the shop with `node --import tsx src/cli/onboard.ts` and the flags in [the CLI guide](../apps/api/src/cli/AGENTS.md). Add `--dry-run` first.
+
+## 4. Checks before real orders
+
+- [ ] `GET /api/health` answers `200` with `"database": "connected"`, both directly and through the client domain.
+- [ ] In a test office: sign in, create a product, create an order, cancel it. Then archive the test office (there is no office delete yet).
+- [ ] A `POST` with a foreign `Origin` answers `403`; an expired or missing session answers `401`.
+- [ ] The owner's setup email link sets a password, and that password signs in.
+- [ ] Invitation, password reset and verification emails arrive and their links open on the client domain.
+- [ ] Sign-in rate limits count each visitor separately through the proxy (**not yet verified**: the API takes the client address from `X-Forwarded-For`, which a direct caller can set).
+- [ ] Restore drill, below.
+
+### Restore drill
+
+1. Note the time, then in Neon create a branch from production as it was at that time (`restore-drill`).
+2. Connect to the branch's direct string and compare row counts of `orders`, `products` and `audit_logs` with production.
+3. Record the date and result on the deployment issue, then delete the scratch branch.
+
+## Operating notes
+
+- Logs are in Render. Database errors are logged without SQL or values, and `500` responses carry only a request id.
+- Render's health check queries the database, so the Neon compute does not suspend while the service runs; include that in the cost.
+- To roll back, redeploy the previous version in Render. Migrations are forward-only, so fix a bad one with a new migration.

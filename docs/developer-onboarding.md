@@ -52,7 +52,7 @@ Review `.env` carefully:
 - `API_INTERNAL_URL=http://localhost:8787`
 - `PORT=8787`
 - `SMTP_HOST=localhost`, `SMTP_PORT=10259`, `MAILPIT_API_URL=http://localhost:8029`
-- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`: placeholder values work for local email/password development; provide real Google OAuth credentials when testing live Google login.
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`: optional; leave both empty unless you are testing Google sign-in, which needs real Google OAuth credentials.
 
 ---
 

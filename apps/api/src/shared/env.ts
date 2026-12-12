@@ -16,7 +16,13 @@ export function loadEnvFiles(): void {
   dotenv.config({ quiet: true });
 }
 
-const EnvSchema = z.object({
+/** An empty `KEY=` line in an env file means unset. */
+const optionalValue = z.preprocess(
+  (value) => (value === '' ? undefined : value),
+  z.string().min(1).optional(),
+);
+
+const EnvShape = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(8787),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -25,13 +31,39 @@ const EnvSchema = z.object({
   BETTER_AUTH_URL: z.string().url(),
   WEB_PUBLIC_ORIGIN: z.string().url(),
   API_INTERNAL_URL: z.string().url(),
-  GOOGLE_CLIENT_ID: z.string().min(1),
-  GOOGLE_CLIENT_SECRET: z.string().min(1),
-  SMTP_HOST: z.string().min(1).default('localhost'),
+  // Google sign-in is offered only when both are set.
+  GOOGLE_CLIENT_ID: optionalValue,
+  GOOGLE_CLIENT_SECRET: optionalValue,
+  SMTP_HOST: z.string().min(1).optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(10259),
-  SMTP_FROM: z.string().email().default('no-reply@qrew.local'),
+  SMTP_FROM: z.string().email().optional(),
+  SMTP_USER: optionalValue,
+  SMTP_PASSWORD: optionalValue,
   MAILPIT_API_URL: z.string().url().optional(),
 });
+
+const EnvSchema = EnvShape.superRefine((env, ctx) => {
+  const required: (keyof typeof env)[] = [];
+  // A half-set pair is a mistake, not a choice to run without Google sign-in.
+  if (env.GOOGLE_CLIENT_ID || env.GOOGLE_CLIENT_SECRET) {
+    required.push('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET');
+  }
+  if (env.NODE_ENV === 'production') {
+    // The local mail catcher defaults would swallow every email without an error.
+    required.push('SMTP_HOST', 'SMTP_FROM', 'SMTP_USER', 'SMTP_PASSWORD');
+  } else if (env.SMTP_USER || env.SMTP_PASSWORD) {
+    required.push('SMTP_USER', 'SMTP_PASSWORD');
+  }
+  for (const key of required) {
+    if (!env[key]) {
+      ctx.addIssue({ code: 'custom', path: [key], message: `${key} is required` });
+    }
+  }
+}).transform((env) => ({
+  ...env,
+  SMTP_HOST: env.SMTP_HOST ?? 'localhost',
+  SMTP_FROM: env.SMTP_FROM ?? 'no-reply@qrew.local',
+}));
 
 export type AppEnv = z.infer<typeof EnvSchema>;
 
