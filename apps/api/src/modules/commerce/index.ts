@@ -20,6 +20,13 @@ export {
   UpdateProductUseCase,
   UpdateVariantUseCase,
 } from './application/products.js';
+export {
+  AdjustStockUseCase,
+  ListLowStockUseCase,
+  ListStockMovementsUseCase,
+  ReceiveStockUseCase,
+  type StockUseCaseDeps,
+} from './application/stock.js';
 export { StockService } from './application/stock-service.js';
 export type {
   FieldDefinitionRecord,
@@ -32,3 +39,4 @@ export { type CustomFieldValue, validateCustomFields } from './domain/custom-fie
 export { createProductRouter } from './http/product-routes.js';
 export { createRequireModule } from './http/require-module-middleware.js';
 export { createCommerceRouter } from './http/routes.js';
+export { createStockRouter } from './http/stock-routes.js';

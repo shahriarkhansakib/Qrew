@@ -71,6 +71,13 @@
       "when": 1797063646937,
       "tag": "0009_backfill_office_catalog_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797064948461,
+      "tag": "0010_backfill_office_stock_grants",
+      "breakpoints": true
     }
   ]
 }

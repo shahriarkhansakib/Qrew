@@ -1,6 +1,5 @@
-import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import {
-  ApiErrorSchema,
   CreateProductRequestSchema,
   CreateVariantRequestSchema,
   ListProductsQuerySchema,
@@ -14,16 +13,7 @@ import {
 import type { Context } from 'hono';
 import { ForbiddenError } from '../../../shared/errors.js';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
-import {
-  type ActorSessionResolverPort,
-  type AuthorizationEnginePort,
-  type AuthzEnvVariables,
-  asOfficeId,
-  asTenantId,
-  createAuthorizeActorMiddleware,
-  PERMISSIONS,
-  type Permission,
-} from '../../authz/index.js';
+import { type AuthzEnvVariables, PERMISSIONS, type Permission } from '../../authz/index.js';
 import type { OfficeDecision } from '../application/office-modules.js';
 import type {
   AddVariantUseCase,
@@ -36,33 +26,19 @@ import type {
   UpdateProductUseCase,
   UpdateVariantUseCase,
 } from '../application/products.js';
-import type { OfficeModuleRepositoryPort } from '../domain/commerce.js';
 import type { ProductRecord, VariantRecord } from '../domain/products.js';
-import { createRequireModule } from './require-module-middleware.js';
+import {
+  body,
+  type CommerceGuardDeps,
+  createCommerceGuard,
+  errors,
+  json,
+  OfficeParamsSchema,
+  PREFIX,
+  VariantParamsSchema,
+} from './commerce-route-helpers.js';
 
-const PREFIX = '/api/v1/tenants/{tenantId}/offices/{officeId}/commerce';
-
-const OfficeParamsSchema = z.object({ tenantId: UuidV7Schema, officeId: UuidV7Schema });
 const ProductParamsSchema = OfficeParamsSchema.extend({ productId: UuidV7Schema });
-const VariantParamsSchema = OfficeParamsSchema.extend({ variantId: UuidV7Schema });
-
-const json = <T extends z.ZodType>(schema: T, description: string) => ({
-  content: { 'application/json': { schema } },
-  description,
-});
-
-const body = <T extends z.ZodType>(schema: T) => ({
-  required: true,
-  content: { 'application/json': { schema } },
-});
-
-const errors = {
-  401: json(ApiErrorSchema, 'Unauthorized'),
-  403: json(ApiErrorSchema, 'Forbidden'),
-  404: json(ApiErrorSchema, 'Not found'),
-  409: json(ApiErrorSchema, 'Conflict'),
-  422: json(ApiErrorSchema, 'Validation error'),
-};
 
 const listProductsRoute = createRoute({
   method: 'get',
@@ -147,7 +123,11 @@ function toProductDto(record: ProductRecord) {
   };
 }
 
-function toVariantDto({ tenantId: _tenantId, officeId: _officeId, ...record }: VariantRecord) {
+export function toVariantDto({
+  tenantId: _tenantId,
+  officeId: _officeId,
+  ...record
+}: VariantRecord) {
   return {
     ...record,
     archivedAt: record.archivedAt?.toISOString() ?? null,
@@ -160,49 +140,22 @@ function toDetailDto({ product, variants }: ProductDetail) {
   return { ...toProductDto(product), variants: variants.map(toVariantDto) };
 }
 
-export function createProductRouter(deps: {
-  readonly actorSessionResolver: ActorSessionResolverPort;
-  readonly authorizationEngine: AuthorizationEnginePort;
-  readonly officeModuleRepo: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>;
-  readonly listProducts: ListProductsUseCase;
-  readonly getProduct: GetProductUseCase;
-  readonly createProduct: CreateProductUseCase;
-  readonly updateProduct: UpdateProductUseCase;
-  readonly archiveProduct: ArchiveProductUseCase;
-  readonly addVariant: AddVariantUseCase;
-  readonly updateVariant: UpdateVariantUseCase;
-  readonly archiveVariant: ArchiveVariantUseCase;
-}): OpenAPIHono<{ Variables: AuthzEnvVariables }> {
+export function createProductRouter(
+  deps: CommerceGuardDeps & {
+    readonly listProducts: ListProductsUseCase;
+    readonly getProduct: GetProductUseCase;
+    readonly createProduct: CreateProductUseCase;
+    readonly updateProduct: UpdateProductUseCase;
+    readonly archiveProduct: ArchiveProductUseCase;
+    readonly addVariant: AddVariantUseCase;
+    readonly updateVariant: UpdateVariantUseCase;
+    readonly archiveVariant: ArchiveVariantUseCase;
+  },
+): OpenAPIHono<{ Variables: AuthzEnvVariables }> {
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
-  const requireCommerce = createRequireModule(deps.officeModuleRepo)('commerce');
-
-  /** Office-scope permission, then module gate. Malformed ids fall through to a 422. */
-  const guard = (method: 'GET' | 'POST' | 'PATCH', path: string, permission: Permission) => {
-    router.on(
-      method,
-      `/api/v1/tenants/:tenantId/offices/:officeId/commerce${path}`,
-      async (c, next) => {
-        const parsed = OfficeParamsSchema.safeParse(c.req.param());
-        if (!parsed.success) return next();
-        const authorize = createAuthorizeActorMiddleware(
-          deps.authorizationEngine,
-          deps.actorSessionResolver,
-          () =>
-            ({
-              kind: 'office',
-              tenantId: asTenantId(parsed.data.tenantId),
-              officeId: asOfficeId(parsed.data.officeId),
-            }) as const,
-          permission,
-        );
-        return authorize(c, async () => {
-          await requireCommerce(c, next);
-        });
-      },
-    );
-  };
+  const guard = createCommerceGuard(router, deps);
 
   /** A further permission on the scope the guard already authorized. Throws 403. */
   const authorizeAlso = (c: Context<{ Variables: AuthzEnvVariables }>, permission: Permission) =>

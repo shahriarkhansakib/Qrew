@@ -14,6 +14,11 @@ Office-level commerce: which modules an office has, which custom fields its reco
 - [http/require-module-middleware.ts](http/require-module-middleware.ts): `createRequireModule(repo)('commerce')`, answering `403 MODULE_NOT_ENABLED`.
 - [domain/products.ts](domain/products.ts), [application/products.ts](application/products.ts): products and variants. Stock, SKU and price live on the variant.
 - [domain/stock.ts](domain/stock.ts), [application/stock-service.ts](application/stock-service.ts): `StockService.apply(tx, office, movement)`, the only writer of `stock_on_hand`.
+- [application/stock.ts](application/stock.ts): adjust, receive, movement history and low stock.
+- [http/stock-routes.ts](http/stock-routes.ts), under `.../commerce`:
+  - `POST /variants/{variantId}/stock/adjust` `{ delta, note }` (`office.commerce.stock.adjust`), `POST /variants/{variantId}/stock/receive` `{ quantity, note? }` (`stock.receive`); both answer `201` with the movement
+  - `GET /stock/movements?variantId&productId&reason&page&pageSize` (`stock.read_movements`), newest first
+  - `GET /stock/low?page&pageSize` (`stock.read`): active variants at or below `low_stock_threshold`, furthest below first
 - [http/product-routes.ts](http/product-routes.ts), under `.../commerce`:
   - `GET /products?page&pageSize&search&status`, `GET /products/{productId}` (`office.commerce.product.read`, which covers the variants; no route checks `variant.read`)
   - `POST /products` (`product.create` + `variant.create`), `PATCH /products/{productId}` (`product.update`), `POST /products/{productId}/archive` (`product.archive`)
@@ -22,17 +27,17 @@ Office-level commerce: which modules an office has, which custom fields its reco
 
 ## How
 
-- **Every commerce route** authorizes with `createAuthorizeActorMiddleware` at office scope, then mounts `requireModule('commerce')`, in that order. The routes above configure the office, so they do not require the module.
+- **Every commerce route** authorizes with `createAuthorizeActorMiddleware` at office scope, then mounts `requireModule('commerce')`, in that order; [http/commerce-route-helpers.ts](http/commerce-route-helpers.ts) does both. The routes above configure the office, so they do not require the module.
 - **Writing custom values:** pass the active definitions to `validateCustomFields`. Use `partial: false` on create and `partial: true` on update, store the result, and treat `null` as "remove this key". Do not validate on read.
 - **Scope:** every repository method takes `{ tenantId, officeId }`, so another office's id answers `404` (`FIELD_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND`). Composite FKs tie every table to its office, and variants and movements to a parent in the same office.
 - **Definitions:** `entity`, `key` and `type` are immutable. `select` and `multiselect` need options; other types take none. A key is unique among non-retired rows of an office and entity (`409 FIELD_KEY_TAKEN`). A retired definition cannot be edited (`409 FIELD_RETIRED`).
 - **Idempotency:** enabling, disabling and retiring twice succeed and write one audit event. Every change writes `audit_logs` in the same transaction.
 - **Catalog writes:** lock the product row first, then the variant, so a product always keeps an active variant (`409 LAST_ACTIVE_VARIANT`). Archived records reject changes (`409 RECORD_ARCHIVED`); archiving twice is a no-op. Archiving a product archives its variants.
 - **Variants:** `options` keys equal the product's `optionNames`; both are fixed after creation. SKUs are unique per office ignoring case (`409 SKU_TAKEN`) and `options` per product (`409 VARIANT_OPTIONS_TAKEN`), among active rows.
-- **Stock:** never set it in a catalog write. Call `StockService.apply` inside the same `UnitOfWork`; it answers `409 INSUFFICIENT_STOCK` rather than go below 0. Initial stock is an `opening` movement. `apply` does not look at `status`: a caller that must refuse archived variants checks first.
-- **Grants:** `tenant_owner` and `tenant_admin` hold all seven configuration keys and the product and variant keys. `office_manager` and `office_member` only read: `office.custom_field.read`, `office.commerce.product.read`, `office.commerce.variant.read`. `office.module.*` keys are tenant-scoped in the catalog, so custom office roles cannot hold them.
+- **Stock:** never set it in a catalog write. Call `StockService.apply` inside the same `UnitOfWork`; it answers `409 INSUFFICIENT_STOCK` rather than go below 0. Initial stock is an `opening` movement. `apply` does not look at `status`: a caller that must refuse archived variants checks first. Adjust and receive do: they lock the variant row, answer `409 RECORD_ARCHIVED`, and cap stock at `MAX_STOCK` (`422`). `apply` does not enforce the cap, so a caller that adds stock must.
+- **Grants:** `tenant_owner` and `tenant_admin` hold all seven configuration keys and the product, variant and stock keys. `office_manager` and `office_member` only read: `office.custom_field.read`, `office.commerce.product.read`, `office.commerce.variant.read`, `office.commerce.stock.read`, `office.commerce.stock.read_movements`. `office.module.*` keys are tenant-scoped in the catalog, so custom office roles cannot hold them.
 - **Access snapshot:** this module implements `OfficeModuleLookupPort` from `authz`, which fills `entitlements[].modules`.
-- **Tests:** `domain/custom-fields.test.ts`, and `office-modules-and-fields` and `products-and-variants` in `apps/api/tests/integration/`, grouped into `happy paths` / `edge cases` / `error cases`.
+- **Tests:** `domain/custom-fields.test.ts`, and `office-modules-and-fields`, `products-and-variants` and `stock-ledger` in `apps/api/tests/integration/`, grouped into `happy paths` / `edge cases` / `error cases`.
 
 ## Why
 

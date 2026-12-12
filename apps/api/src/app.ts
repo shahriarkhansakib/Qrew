@@ -14,7 +14,11 @@ import {
   createAccessSnapshotRouter,
   createAuthzRoleRouter,
 } from './modules/authz/index.js';
-import { createCommerceRouter, createProductRouter } from './modules/commerce/index.js';
+import {
+  createCommerceRouter,
+  createProductRouter,
+  createStockRouter,
+} from './modules/commerce/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import { createTenancyRouter } from './modules/tenancy/index.js';
 import { AppError } from './shared/errors.js';
@@ -276,6 +280,18 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       addVariant: container.addVariant,
       updateVariant: container.updateVariant,
       archiveVariant: container.archiveVariant,
+    }),
+  );
+  app.route(
+    '/',
+    createStockRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      adjustStock: container.adjustStock,
+      receiveStock: container.receiveStock,
+      listStockMovements: container.listStockMovements,
+      listLowStock: container.listLowStock,
     }),
   );
   app.route(

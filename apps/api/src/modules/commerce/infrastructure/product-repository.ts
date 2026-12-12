@@ -14,14 +14,13 @@ import type {
   VariantChanges,
   VariantRecord,
 } from '../domain/products.js';
-import type { NewStockMovement, StockLedgerPort } from '../domain/stock.js';
-import { products, productVariants, stockMovements } from './schema.js';
+import { products, productVariants } from './schema.js';
 
 function toProduct(row: typeof products.$inferSelect): ProductRecord {
   return { ...row, tenantId: asTenantId(row.tenantId), officeId: asOfficeId(row.officeId) };
 }
 
-function toVariant(row: typeof productVariants.$inferSelect): VariantRecord {
+export function toVariant(row: typeof productVariants.$inferSelect): VariantRecord {
   return { ...row, tenantId: asTenantId(row.tenantId), officeId: asOfficeId(row.officeId) };
 }
 
@@ -29,7 +28,7 @@ function productScope({ tenantId, officeId }: OfficeRef) {
   return and(eq(products.tenantId, tenantId), eq(products.officeId, officeId));
 }
 
-function variantScope({ tenantId, officeId }: OfficeRef) {
+export function variantScope({ tenantId, officeId }: OfficeRef) {
   return and(eq(productVariants.tenantId, tenantId), eq(productVariants.officeId, officeId));
 }
 
@@ -50,7 +49,7 @@ function asVariantConflict(error: unknown): unknown {
   return error;
 }
 
-export class DrizzleProductRepository implements ProductRepositoryPort, StockLedgerPort {
+export class DrizzleProductRepository implements ProductRepositoryPort {
   constructor(private readonly db: AppDatabase) {}
 
   async listProducts(office: OfficeRef, { page, pageSize, status, search }: ProductPageQuery) {
@@ -192,38 +191,5 @@ export class DrizzleProductRepository implements ProductRepositoryPort, StockLed
     } catch (error) {
       throw asVariantConflict(error);
     }
-  }
-
-  async addToStock(
-    office: OfficeRef,
-    variantId: string,
-    delta: number,
-    tx: TransactionContext,
-  ): Promise<number | null> {
-    const [row] = await resolveDbExecutor(this.db, tx)
-      .update(productVariants)
-      .set({
-        stockOnHand: sql`${productVariants.stockOnHand} + ${delta}`,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          variantScope(office),
-          eq(productVariants.id, variantId),
-          sql`${productVariants.stockOnHand} + ${delta} >= 0`,
-        ),
-      )
-      .returning({ stockOnHand: productVariants.stockOnHand });
-    return row?.stockOnHand ?? null;
-  }
-
-  async insertMovement(
-    office: OfficeRef,
-    movement: NewStockMovement & { readonly stockAfter: number },
-    tx: TransactionContext,
-  ): Promise<void> {
-    await resolveDbExecutor(this.db, tx)
-      .insert(stockMovements)
-      .values({ ...movement, tenantId: office.tenantId, officeId: office.officeId });
   }
 }
