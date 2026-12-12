@@ -24,6 +24,7 @@ import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import { createTenancyRouter } from './modules/tenancy/index.js';
 import { AppError } from './shared/errors.js';
 import { openApiDefaultHook } from './shared/openapi.js';
+import { rejectNulCharacters } from './shared/reject-nul-characters.js';
 
 const healthRoute = createRoute({
   method: 'get',
@@ -94,6 +95,8 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       'http_request',
     );
   });
+
+  app.use('/api/*', rejectNulCharacters);
 
   app.onError((err, c) => {
     const reqId = c.get('requestId') ?? 'unknown';
