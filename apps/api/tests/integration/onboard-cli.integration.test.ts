@@ -112,7 +112,13 @@ describe('Onboarding CLI', () => {
 
       const [mail] = harness.emailSpy.sent;
       expect(mail?.to).toBe('rahim@example.test');
-      const token = mail?.text.match(/reset-password\/([^?\s]+)/)?.[1];
+      const link = new URL(mail?.text.match(/https?:\/\/\S+/)?.[0] ?? '');
+      const opened = await harness.app.request(`${link.pathname}${link.search}`);
+      const landing = new URL(opened.headers.get('location') ?? '');
+      expect(`${landing.origin}${landing.pathname}`).toBe(
+        `${harness.env.WEB_PUBLIC_ORIGIN}/reset-password`,
+      );
+      const token = landing.searchParams.get('token');
       expect(
         (await post('/api/auth/reset-password', { token, newPassword: PASSWORD })).status,
       ).toBe(200);
