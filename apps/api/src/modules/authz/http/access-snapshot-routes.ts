@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { AccessSnapshotDtoSchema, ApiErrorSchema } from '@qrew/contracts';
+import { AccessSnapshotDtoSchema, ApiErrorSchema, SlugSchema } from '@qrew/contracts';
 import { NotFoundError } from '../../../shared/errors.js';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
 import { createRequireAuthMiddleware, type SessionResolverPort } from '../../authn/index.js';
@@ -30,12 +30,13 @@ const getTenantAccessRoute = createRoute({
   path: '/api/v1/t/{tenantSlug}/me/access',
   tags: ['Tenant Portal'],
   summary: 'Access snapshot of the signed-in actor inside one tenant',
-  request: { params: z.object({ tenantSlug: z.string().min(1) }) },
+  request: { params: z.object({ tenantSlug: SlugSchema }) },
   responses: {
     200: snapshotResponse,
     401: errorResponse('Authentication required'),
     403: errorResponse('Forbidden'),
     404: errorResponse('Not found'),
+    422: errorResponse('Malformed tenant slug'),
   },
 });
 

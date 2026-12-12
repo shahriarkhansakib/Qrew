@@ -1,5 +1,5 @@
 import { AccessSnapshotDtoSchema } from '@qrew/contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import {
   type ActorPrincipal,
@@ -448,6 +448,33 @@ describe('Access snapshot (GET /api/v1/me/access)', () => {
         404,
         'TENANT_NOT_FOUND',
       ]);
+    });
+
+    it('answers 422 for a malformed tenant slug without looking the tenant up', async () => {
+      const { roles, tenant } = await seedTenant('alpha');
+      const membershipId = await addMember({
+        tenantId: tenant.id,
+        email: 'member@alpha.test',
+        roleId: roles.tenant_admin,
+      });
+      const cookie = await memberCookie(tenant.id, membershipId);
+      const lookup = vi.spyOn(harness.container.tenancyRepo, 'findTenantBySlug');
+
+      try {
+        for (const slug of ['Alpha', 'al_pha', 'a', '-alpha', 'alpha-', 'x'.repeat(64)]) {
+          for (const headers of [{}, { cookie }] as Record<string, string>[]) {
+            const res = await harness.app.request(`/api/v1/t/${slug}/me/access`, { headers });
+            const body = (await res.json()) as {
+              error: { code: string; details?: { field: string }[] };
+            };
+            expect([res.status, body.error.code], slug).toEqual([422, 'VALIDATION_ERROR']);
+            expect(body.error.details?.map((d) => d.field)).toContain('tenantSlug');
+          }
+        }
+        expect(lookup).not.toHaveBeenCalled();
+      } finally {
+        lookup.mockRestore();
+      }
     });
   });
 });
