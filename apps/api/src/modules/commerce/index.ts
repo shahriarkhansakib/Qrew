@@ -18,6 +18,14 @@ export {
   ListOfficeModulesUseCase,
 } from './application/office-modules.js';
 export {
+  CancelOrderUseCase,
+  CreateOrderUseCase,
+  GetOrderUseCase,
+  ListOrdersUseCase,
+  type OrderUseCaseDeps,
+  UpdateOrderStatusUseCase,
+} from './application/orders.js';
+export {
   AddVariantUseCase,
   ArchiveProductUseCase,
   ArchiveVariantUseCase,
@@ -45,6 +53,7 @@ export type {
 } from './domain/commerce.js';
 export { type CustomFieldValue, validateCustomFields } from './domain/custom-fields.js';
 export { createCustomerRouter } from './http/customer-routes.js';
+export { createOrderRouter } from './http/order-routes.js';
 export { createProductRouter } from './http/product-routes.js';
 export { createRequireModule } from './http/require-module-middleware.js';
 export { createCommerceRouter } from './http/routes.js';

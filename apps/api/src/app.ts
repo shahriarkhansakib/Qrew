@@ -18,6 +18,7 @@ import {
 import {
   createCommerceRouter,
   createCustomerRouter,
+  createOrderRouter,
   createProductRouter,
   createStockRouter,
 } from './modules/commerce/index.js';
@@ -73,7 +74,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     '/api/*',
     cors({
       origin: [container.env.WEB_PUBLIC_ORIGIN],
-      allowHeaders: ['Content-Type', 'Authorization', 'X-Qrew-RSC-Prefetch'],
+      allowHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Qrew-RSC-Prefetch'],
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       credentials: true,
     }),
@@ -311,6 +312,19 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       createCustomer: container.createCustomer,
       updateCustomer: container.updateCustomer,
       archiveCustomer: container.archiveCustomer,
+    }),
+  );
+  app.route(
+    '/',
+    createOrderRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      listOrders: container.listOrders,
+      getOrder: container.getOrder,
+      createOrder: container.createOrder,
+      updateOrderStatus: container.updateOrderStatus,
+      cancelOrder: container.cancelOrder,
     }),
   );
   app.route(

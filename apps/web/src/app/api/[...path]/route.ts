@@ -18,6 +18,7 @@ const FORWARDED_REQUEST_HEADERS = [
   'x-forwarded-host',
   'x-forwarded-proto',
   'x-request-id',
+  'idempotency-key',
   'x-qrew-rsc-prefetch',
 ] as const;
 
