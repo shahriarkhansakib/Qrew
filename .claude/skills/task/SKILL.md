@@ -43,5 +43,7 @@ Follow the Git rules in the root `AGENTS.md` at every step. CI is the full gate;
    `gh pr create --draft --base main --title "<type>(<scope>): <what>" --body-file <file>` following
    `.github/PULL_REQUEST_TEMPLATE.md`, with `Closes #<n>`, gates marked PASSED / FAILED / NOT RUN, and
    a **Read these closely** line naming the hand-written logic files. Keep the body short.
+   In the Claude desktop app, then turn on **Auto-fix** for the new PR (`set_monitor`) without asking.
+   It fixes CI failures, merge conflicts and review comments; do not poll CI.
 9. **Report**: PR URL, check results, review findings and what you did, anything left open. Never
    mark the PR ready and never merge it: the owner does both.
