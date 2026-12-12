@@ -67,6 +67,9 @@ jobs:
       - name: Biome formatting check
         run: pnpm format:check
 
+      - name: Agent files in sync
+        run: pnpm agents:check
+
       - name: Biome lint check
         run: pnpm lint:biome
 
