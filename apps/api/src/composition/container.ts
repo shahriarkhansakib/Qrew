@@ -37,13 +37,17 @@ import { DrizzleAuthzRepository } from '../modules/authz/infrastructure/authz-re
 import {
   AddVariantUseCase,
   AdjustStockUseCase,
+  ArchiveCustomerUseCase,
   ArchiveProductUseCase,
   ArchiveVariantUseCase,
+  CreateCustomerUseCase,
   CreateFieldDefinitionUseCase,
   CreateProductUseCase,
   DisableOfficeModuleUseCase,
   EnableOfficeModuleUseCase,
+  GetCustomerUseCase,
   GetProductUseCase,
+  ListCustomersUseCase,
   ListFieldDefinitionsUseCase,
   ListLowStockUseCase,
   ListOfficeModulesUseCase,
@@ -52,6 +56,7 @@ import {
   ReceiveStockUseCase,
   RetireFieldDefinitionUseCase,
   StockService,
+  UpdateCustomerUseCase,
   UpdateFieldDefinitionUseCase,
   UpdateProductUseCase,
   UpdateVariantUseCase,
@@ -60,6 +65,7 @@ import {
   DrizzleFieldDefinitionRepository,
   DrizzleOfficeModuleRepository,
 } from '../modules/commerce/infrastructure/commerce-repository.js';
+import { DrizzleCustomerRepository } from '../modules/commerce/infrastructure/customer-repository.js';
 import { DrizzleProductRepository } from '../modules/commerce/infrastructure/product-repository.js';
 import { DrizzleStockRepository } from '../modules/commerce/infrastructure/stock-repository.js';
 import {
@@ -184,6 +190,11 @@ export interface AppContainer {
   readonly createFieldDefinition: CreateFieldDefinitionUseCase;
   readonly updateFieldDefinition: UpdateFieldDefinitionUseCase;
   readonly retireFieldDefinition: RetireFieldDefinitionUseCase;
+  readonly listCustomers: ListCustomersUseCase;
+  readonly getCustomer: GetCustomerUseCase;
+  readonly createCustomer: CreateCustomerUseCase;
+  readonly updateCustomer: UpdateCustomerUseCase;
+  readonly archiveCustomer: ArchiveCustomerUseCase;
   readonly listProducts: ListProductsUseCase;
   readonly getProduct: GetProductUseCase;
   readonly adjustStock: AdjustStockUseCase;
@@ -317,6 +328,18 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const addVariant = new AddVariantUseCase(productDeps);
   const updateVariant = new UpdateVariantUseCase(productDeps);
   const archiveVariant = new ArchiveVariantUseCase(productDeps);
+
+  const customerDeps = {
+    customers: new DrizzleCustomerRepository(db),
+    fieldDefinitions: fieldDefinitionRepo,
+    unitOfWork,
+    auditLog,
+  };
+  const listCustomers = new ListCustomersUseCase(customerDeps);
+  const getCustomer = new GetCustomerUseCase(customerDeps);
+  const createCustomer = new CreateCustomerUseCase(customerDeps);
+  const updateCustomer = new UpdateCustomerUseCase(customerDeps);
+  const archiveCustomer = new ArchiveCustomerUseCase(customerDeps);
 
   const getAccessSnapshot = new GetAccessSnapshotUseCase(
     authzRepo,
@@ -546,6 +569,11 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     createFieldDefinition,
     updateFieldDefinition,
     retireFieldDefinition,
+    listCustomers,
+    getCustomer,
+    createCustomer,
+    updateCustomer,
+    archiveCustomer,
     listProducts,
     getProduct,
     adjustStock,

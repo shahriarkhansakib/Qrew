@@ -1,4 +1,12 @@
 export {
+  ArchiveCustomerUseCase,
+  CreateCustomerUseCase,
+  type CustomerUseCaseDeps,
+  GetCustomerUseCase,
+  ListCustomersUseCase,
+  UpdateCustomerUseCase,
+} from './application/customers.js';
+export {
   CreateFieldDefinitionUseCase,
   ListFieldDefinitionsUseCase,
   RetireFieldDefinitionUseCase,
@@ -36,6 +44,7 @@ export type {
   OfficeRef,
 } from './domain/commerce.js';
 export { type CustomFieldValue, validateCustomFields } from './domain/custom-fields.js';
+export { createCustomerRouter } from './http/customer-routes.js';
 export { createProductRouter } from './http/product-routes.js';
 export { createRequireModule } from './http/require-module-middleware.js';
 export { createCommerceRouter } from './http/routes.js';

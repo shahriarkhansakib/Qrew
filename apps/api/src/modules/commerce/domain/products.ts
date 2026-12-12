@@ -2,9 +2,7 @@ import type { CatalogStatus } from '@qrew/contracts';
 import { type ErrorDetail, NotFoundError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type { OfficeRef } from './commerce.js';
-import type { CustomFieldValue } from './custom-fields.js';
-
-export type CustomFieldValues = Record<string, CustomFieldValue>;
+import type { CustomFieldValues } from './custom-fields.js';
 
 export interface ProductRecord extends OfficeRef {
   readonly id: string;
@@ -134,20 +132,4 @@ export function checkVariantOptions(
       .filter((name) => !Object.hasOwn(options, name))
       .map((name) => ({ field: field(name), message: 'A value is required', code: 'required' })),
   ];
-}
-
-/** Applies validated custom values on top of the stored ones; `null` removes the key. */
-export function mergeCustomFields(
-  stored: Readonly<CustomFieldValues>,
-  changes: Readonly<Record<string, CustomFieldValue | null>>,
-): CustomFieldValues {
-  const merged = new Map(Object.entries(stored));
-  for (const [key, value] of Object.entries(changes)) {
-    if (value === null) {
-      merged.delete(key);
-    } else {
-      merged.set(key, value);
-    }
-  }
-  return Object.fromEntries(merged);
 }
