@@ -1,4 +1,5 @@
 import { ApiErrorSchema } from '@qrew/contracts';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { asUserId } from '../../src/modules/authn/index.js';
@@ -8,7 +9,6 @@ import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/t
 const PASSWORD = 'Password#2026!';
 /** Stands for personal data: it must reach PostgreSQL but never the log. */
 const PII = 'rahim-01711000000';
-const NUL = '\u0000';
 
 describe('Database errors in logs', () => {
   let harness: TestHarness;
@@ -84,6 +84,20 @@ describe('Database errors in logs', () => {
     return entries[0];
   }
 
+  /** Makes any query on `table` fail, with its values as params, however valid the request is. */
+  async function withoutTable<T>(table: string, run: () => T | Promise<T>): Promise<T> {
+    const { db } = harness.container;
+    const hidden = `${table}_hidden`;
+    await db.execute(sql`ALTER TABLE ${sql.identifier(table)} RENAME TO ${sql.identifier(hidden)}`);
+    try {
+      return await run();
+    } finally {
+      await db.execute(
+        sql`ALTER TABLE ${sql.identifier(hidden)} RENAME TO ${sql.identifier(table)}`,
+      );
+    }
+  }
+
   async function expectSafeFailure(res: Response) {
     expect(res.status).toBe(500);
     const { error } = ApiErrorSchema.parse(await res.json());
@@ -96,44 +110,47 @@ describe('Database errors in logs', () => {
     expect(entry.requestId).toBe(error.requestId);
     expect(entry.err.type).toBe('DrizzleQueryError');
     expect(entry.err.stack).toMatch(/^\s+at /);
-    // invalid byte sequence for encoding "UTF8"
-    expect(entry.err.cause.code).toBe('22021');
+    // undefined_table
+    expect(entry.err.cause.code).toBe('42P01');
   }
 
   it('logs a failed write without its values', async () => {
     const { app, headers, products } = await seedShop();
-    const res = await app.request(products, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        name: `${PII}${NUL}`,
-        variants: [{ sku: 'SKU-1', priceMinor: 100 }],
+    const res = await withoutTable('products', () =>
+      app.request(products, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: PII, variants: [{ sku: 'SKU-1', priceMinor: 100 }] }),
       }),
-    });
+    );
     await expectSafeFailure(res);
   });
 
   it('logs a failed search without the search text', async () => {
     const { app, headers, products } = await seedShop();
-    const res = await app.request(`${products}?search=${PII}%00`, { headers });
+    const res = await withoutTable('products', () =>
+      app.request(`${products}?search=${PII}`, { headers }),
+    );
     await expectSafeFailure(res);
   });
 
   it('logs a failed auth request without its values, and nothing to the console', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const app = createApp({ ...harness.container, logger });
-    const res = await app.request('/api/auth/reset-password', {
-      method: 'POST',
-      headers: { origin: harness.env.WEB_PUBLIC_ORIGIN, 'content-type': 'application/json' },
-      body: JSON.stringify({ token: `${PII}${NUL}`, newPassword: PASSWORD }),
-    });
+    const res = await withoutTable('verification', () =>
+      app.request('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { origin: harness.env.WEB_PUBLIC_ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify({ token: PII, newPassword: PASSWORD }),
+      }),
+    );
 
     expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
     expect({ status: res.status, body: await res.text() }).toEqual({ status: 500, body: '' });
     const entry = loggedError('unhandled_auth_error');
     expect(entry.requestId).toEqual(expect.any(String));
-    expect(entry.err.cause.code).toBe('22021');
+    expect(entry.err.cause.code).toBe('42P01');
   });
 
   it('keeps the constraint of a violation and drops its detail', async () => {
