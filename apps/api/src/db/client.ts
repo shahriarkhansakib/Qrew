@@ -9,13 +9,18 @@ import * as schema from './schema.js';
 export type AppDatabase = NodePgDatabase<typeof schema>;
 export type DbExecutor = AppDatabase | Parameters<Parameters<AppDatabase['transaction']>[0]>[0];
 
-export function createDatabase(databaseUrl: string): { pool: Pool; db: AppDatabase } {
+export function createDatabase(
+  databaseUrl: string,
+  onIdleError: (error: Error) => void = () => {},
+): { pool: Pool; db: AppDatabase } {
   const pool = new Pool({
     connectionString: databaseUrl,
     max: 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
   });
+  // Without a listener, a server-side disconnect of an idle client ends the process.
+  pool.on('error', onIdleError);
 
   const db = drizzle(pool, { schema });
   return { pool, db };

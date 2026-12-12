@@ -118,7 +118,11 @@ import {
 } from '../modules/tenancy/index.js';
 import { CompositeActorSessionResolver } from '../modules/tenancy/infrastructure/member-session.js';
 import { DrizzleTenancyRepository } from '../modules/tenancy/infrastructure/tenancy-repository.js';
-import { type EmailOutboundPort, SmtpEmailAdapter } from '../shared/email-port.js';
+import {
+  type EmailOutboundPort,
+  SmtpEmailAdapter,
+  smtpConfigFromEnv,
+} from '../shared/email-port.js';
 import type { AppEnv } from '../shared/env.js';
 import { type AppLogger, createLogger } from '../shared/logger.js';
 
@@ -224,17 +228,15 @@ export interface AppContainer {
 
 export function createContainer(env: AppEnv, overrides: ContainerOverrides = {}): AppContainer {
   const logger = createLogger(env);
-  const { pool, db } = createDatabase(env.DATABASE_URL);
+  const { pool, db } = createDatabase(env.DATABASE_URL, (error) => {
+    // Code and type only: pg can attach the whole client, connection settings included.
+    const { code } = error as { code?: string };
+    logger.error({ type: error.name, code }, 'database_idle_connection_lost');
+  });
   const unitOfWork = new DrizzleUnitOfWork(db);
   const auditLog = new DrizzleAuditRepository(db);
 
-  const emailPort =
-    overrides.emailPort ??
-    new SmtpEmailAdapter({
-      host: env.SMTP_HOST,
-      port: env.SMTP_PORT,
-      from: env.SMTP_FROM,
-    });
+  const emailPort = overrides.emailPort ?? new SmtpEmailAdapter(smtpConfigFromEnv(env));
 
   const auth = createBetterAuth({
     db,
