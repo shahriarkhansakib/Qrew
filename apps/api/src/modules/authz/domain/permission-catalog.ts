@@ -9,6 +9,9 @@ export interface PermissionCatalogEntry {
   readonly isActive: boolean;
 }
 
+/** Bump when a key is added (minor), removed or renamed (major). */
+export const PERMISSION_CATALOG_VERSION = '1.0.0';
+
 const LEGACY_FOUNDATION_PERMISSIONS: readonly PermissionCatalogEntry[] = [
   {
     catalogCode: 'SYS_000001',

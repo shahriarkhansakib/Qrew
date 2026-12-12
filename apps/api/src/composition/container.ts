@@ -24,6 +24,7 @@ import {
   type AuthzRepositoryPort,
   CreateCustomRoleUseCase,
   DeleteCustomRoleUseCase,
+  GetAccessSnapshotUseCase,
   ListOfficeAuditLogsUseCase,
   ListOfficeRolesUseCase,
   ListPermissionsUseCase,
@@ -107,6 +108,7 @@ export interface AppContainer {
   readonly listPlatformTenants: ListPlatformTenantsUseCase;
   readonly updatePlatformTenantStatus: UpdatePlatformTenantStatusUseCase;
   readonly updatePlatformSecuritySettings: UpdatePlatformSecuritySettingsUseCase;
+  readonly getAccessSnapshot: GetAccessSnapshotUseCase;
   readonly listPermissions: ListPermissionsUseCase;
   readonly listTenantRoles: ListTenantRolesUseCase;
   readonly listOfficeRoles: ListOfficeRolesUseCase;
@@ -218,6 +220,11 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     defaultRequirePlatformMfa,
   );
 
+  const getAccessSnapshot = new GetAccessSnapshotUseCase(
+    authzRepo,
+    tenancyRepo,
+    authorizationEngine,
+  );
   const listPermissions = new ListPermissionsUseCase(authzRepo);
   const listTenantRoles = new ListTenantRolesUseCase(authzRepo);
   const listOfficeRoles = new ListOfficeRolesUseCase(authzRepo, tenancyRepo);
@@ -392,6 +399,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     listPlatformTenants,
     updatePlatformTenantStatus,
     updatePlatformSecuritySettings,
+    getAccessSnapshot,
     listPermissions,
     listTenantRoles,
     listOfficeRoles,
