@@ -36,6 +36,7 @@ import {
 import { DrizzleAuthzRepository } from '../modules/authz/infrastructure/authz-repository.js';
 import {
   AddVariantUseCase,
+  AdjustStockUseCase,
   ArchiveProductUseCase,
   ArchiveVariantUseCase,
   CreateFieldDefinitionUseCase,
@@ -44,8 +45,11 @@ import {
   EnableOfficeModuleUseCase,
   GetProductUseCase,
   ListFieldDefinitionsUseCase,
+  ListLowStockUseCase,
   ListOfficeModulesUseCase,
   ListProductsUseCase,
+  ListStockMovementsUseCase,
+  ReceiveStockUseCase,
   RetireFieldDefinitionUseCase,
   StockService,
   UpdateFieldDefinitionUseCase,
@@ -57,6 +61,7 @@ import {
   DrizzleOfficeModuleRepository,
 } from '../modules/commerce/infrastructure/commerce-repository.js';
 import { DrizzleProductRepository } from '../modules/commerce/infrastructure/product-repository.js';
+import { DrizzleStockRepository } from '../modules/commerce/infrastructure/stock-repository.js';
 import {
   BootstrapSuperAdminUseCase,
   ListPlatformAdminsUseCase,
@@ -181,6 +186,10 @@ export interface AppContainer {
   readonly retireFieldDefinition: RetireFieldDefinitionUseCase;
   readonly listProducts: ListProductsUseCase;
   readonly getProduct: GetProductUseCase;
+  readonly adjustStock: AdjustStockUseCase;
+  readonly receiveStock: ReceiveStockUseCase;
+  readonly listStockMovements: ListStockMovementsUseCase;
+  readonly listLowStock: ListLowStockUseCase;
   readonly createProduct: CreateProductUseCase;
   readonly updateProduct: UpdateProductUseCase;
   readonly archiveProduct: ArchiveProductUseCase;
@@ -286,13 +295,20 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   );
 
   const productRepo = new DrizzleProductRepository(db);
+  const stockRepo = new DrizzleStockRepository(db);
+  const stockService = new StockService(stockRepo);
   const productDeps = {
     products: productRepo,
     fieldDefinitions: fieldDefinitionRepo,
-    stock: new StockService(productRepo),
+    stock: stockService,
     unitOfWork,
     auditLog,
   };
+  const stockDeps = { ...productDeps, ledger: stockRepo };
+  const adjustStock = new AdjustStockUseCase(stockDeps);
+  const receiveStock = new ReceiveStockUseCase(stockDeps);
+  const listStockMovements = new ListStockMovementsUseCase(stockDeps);
+  const listLowStock = new ListLowStockUseCase(stockDeps);
   const listProducts = new ListProductsUseCase(productDeps);
   const getProduct = new GetProductUseCase(productDeps);
   const createProduct = new CreateProductUseCase(productDeps);
@@ -532,6 +548,10 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     retireFieldDefinition,
     listProducts,
     getProduct,
+    adjustStock,
+    receiveStock,
+    listStockMovements,
+    listLowStock,
     createProduct,
     updateProduct,
     archiveProduct,
