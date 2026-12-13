@@ -113,7 +113,10 @@ describe('loadEnv email transport', () => {
   describe('error', () => {
     it('refuses Brevo without an API key or sender', () => {
       expect(() => load({ EMAIL_TRANSPORT: 'brevo' })).toThrow(/BREVO_API_KEY/);
-      expect(() => load({ EMAIL_TRANSPORT: 'brevo', BREVO_API_KEY: 'k' })).toThrow(/SMTP_FROM/);
+      // Stub SMTP_FROM empty: CI and developer shells may already set it.
+      expect(() => load({ EMAIL_TRANSPORT: 'brevo', BREVO_API_KEY: 'k', SMTP_FROM: '' })).toThrow(
+        /SMTP_FROM/,
+      );
     });
 
     it('refuses an unknown transport', () => {
