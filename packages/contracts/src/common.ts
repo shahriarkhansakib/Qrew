@@ -34,6 +34,14 @@ export const HealthResponseSchema = z.object({
 
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
+/** Liveness: the process answers. Never touches the database. */
+export const LivenessResponseSchema = z.object({
+  status: z.literal('ok'),
+  timestamp: z.string(),
+});
+
+export type LivenessResponse = z.infer<typeof LivenessResponseSchema>;
+
 export const PaginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
