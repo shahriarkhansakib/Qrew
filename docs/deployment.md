@@ -40,9 +40,12 @@ Create a Blueprint from this repository and fill in:
 | `BETTER_AUTH_URL` | `https://<client app domain>/api/auth` |
 | `API_INTERNAL_URL` | the service's own URL, `https://<name>.onrender.com` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional: leave both empty to run without Google sign-in, and show no Google button in the client app. Otherwise a Google OAuth client with redirect URI `<BETTER_AUTH_URL>/callback/google` |
-| `SMTP_HOST`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASSWORD` | from the email provider; verify the sending domain there first |
+| `EMAIL_TRANSPORT` | `brevo` (set by `render.yaml`): **Render Free blocks outbound SMTP on ports 25, 465 and 587**, so email goes over Brevo's HTTPS API |
+| `BREVO_API_KEY` | Brevo → SMTP & API → API keys. The sender address (`SMTP_FROM`) must be a verified sender in Brevo |
+| `SMTP_FROM` | the sender address, for every transport |
+| `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` | only for `EMAIL_TRANSPORT=smtp` (paid plans); verify the sending domain at the provider first |
 
-`BETTER_AUTH_SECRET` is generated. `SMTP_PORT` is 587 (STARTTLS); use 465 for implicit TLS. The API refuses to start in production unless all four `SMTP_HOST`, `SMTP_FROM`, `SMTP_USER` and `SMTP_PASSWORD` are set.
+`BETTER_AUTH_SECRET` is generated. With `EMAIL_TRANSPORT=smtp`, `SMTP_PORT` is 587 (STARTTLS; 465 for implicit TLS) and the API refuses to start in production unless `SMTP_HOST`, `SMTP_FROM`, `SMTP_USER` and `SMTP_PASSWORD` are set. With `brevo`, it refuses to start without `BREVO_API_KEY` and `SMTP_FROM`. Every send gives up after 10 seconds, so a blocked or slow mail server can't hold a request open.
 
 Never run `drizzle-kit push` or `pnpm db:reset` against production.
 
