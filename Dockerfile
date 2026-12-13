@@ -17,4 +17,5 @@ COPY apps/api apps/api
 ENV NODE_ENV=production
 WORKDIR /app/apps/api
 USER node
-CMD ["node", "--import", "tsx", "src/server.ts"]
+# Free plan has no pre-deploy step: apply pending migrations (forward-only, idempotent) on start.
+CMD ["sh", "-c", "node_modules/.bin/drizzle-kit migrate && exec node --import tsx src/server.ts"]
