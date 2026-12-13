@@ -1,6 +1,8 @@
 # Deploying the API
 
-The API runs as a Docker web service on [Render](https://render.com) (Singapore), with PostgreSQL on [Neon](https://neon.com) (`aws-ap-southeast-1`). [render.yaml](../render.yaml) describes the service; a push to `main` deploys after CI passes, and migrations run before the new version takes traffic.
+The API runs as a Docker web service on [Render](https://render.com) (Singapore), with PostgreSQL on [Neon](https://neon.com) (`aws-ap-southeast-1`). [render.yaml](../render.yaml) describes the service; a push to `main` deploys after CI passes.
+
+**Current plan: Render Free.** Migrations run when the container starts (`drizzle-kit migrate`, then the server), because Free has no pre-deploy step. Free also has no shell, sleeps after 15 idle minutes (about a minute to wake) and may restart at any time. On a paid plan, set `preDeployCommand: sh -c "cd /app/apps/api && node_modules/.bin/drizzle-kit migrate"` in `render.yaml` and change the Dockerfile `CMD` back to the plain server start.
 
 ## Origins
 
@@ -44,9 +46,15 @@ Create a Blueprint from this repository and fill in:
 
 Never run `drizzle-kit push` or `pnpm db:reset` against production.
 
-## 3. First admin and first shop
+## 3. Keep the free service awake
 
-1. Register a dedicated admin account, then open the link in the verification email:
+A sleeping Free service answers the first request after 15 idle minutes slowly or with Render's loading page, which the client app cannot parse. Ping liveness every 5 minutes with a free uptime monitor (for example UptimeRobot): `https://<service>.onrender.com/api/health/live`. One always-on Free service fits Render's monthly Free instance hours. `/api/health/live` never queries PostgreSQL, so the Neon Free database still sleeps when idle.
+
+## 4. First admin and first shop (from your computer)
+
+Free has no Render shell, so run the CLIs locally against production:
+
+1. Register the admin account, then open the link in the verification email:
 
    ```bash
    curl -X POST https://<client app domain>/api/auth/sign-up/email \
@@ -54,16 +62,22 @@ Never run `drizzle-kit push` or `pnpm db:reset` against production.
      -d '{"name":"<name>","email":"<admin-email>","password":"<password>"}'
    ```
 
-2. In the Render shell (`/app/apps/api`):
+2. Create `.env.production.local` in the repo root (ignored by Git) with the **same values as Render**, including `NODE_ENV=production` and the `BETTER_AUTH_SECRET` copied from Render. Use the Neon **direct** string for `DATABASE_URL`.
+3. In Git Bash, load it into this terminal only, run the command, then close the terminal:
 
    ```bash
+   set -a; source .env.production.local; set +a
+   cd apps/api
    node --import tsx src/cli/bootstrap-super-admin.ts --email <admin-email>
+   node --import tsx src/cli/onboard.ts --dry-run <flags>   # then without --dry-run
    ```
 
-3. Platform **API** access requires two-factor authentication in production, and no deployed page enrols it yet (`/api/auth/two-factor/*` does). The CLI commands here do not need it.
-4. Create the shop with `node --import tsx src/cli/onboard.ts` and the flags in [the CLI guide](../apps/api/src/cli/AGENTS.md). Add `--dry-run` first.
+   Variables set in the shell win over the root `.env`, so these commands hit production. Never run `pnpm db:reset`, `pnpm db:migrate` or tests in that terminal.
 
-## 4. Checks before real orders
+4. Platform **API** access requires two-factor authentication in production, and no deployed page enrols it yet (`/api/auth/two-factor/*` does). The CLI commands here do not need it.
+5. Create the shop with `onboard.ts` and the flags in [the CLI guide](../apps/api/src/cli/AGENTS.md). Add `--dry-run` first.
+
+## 5. Checks before real orders
 
 - [ ] `GET /api/health/live` answers `200`, and `GET /api/health` answers `200` with `"database": "connected"`, both directly and through the client domain.
 - [ ] In a test office: sign in, create a product, create an order, cancel it. Then archive the test office (there is no office delete yet).

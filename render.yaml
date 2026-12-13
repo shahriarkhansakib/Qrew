@@ -4,12 +4,13 @@ services:
     name: qrew-api
     runtime: docker
     region: singapore
-    plan: starter # pre-deploy commands need a paid plan
+    # Free for now: sleeps after 15 idle minutes, no pre-deploy, no shell. On a paid plan, restore
+    # `preDeployCommand` (see docs/deployment.md) and the plain server start in the Dockerfile.
+    plan: free
     branch: main
     autoDeployTrigger: checksPass
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    preDeployCommand: sh -c "cd /app/apps/api && node_modules/.bin/drizzle-kit migrate"
     # Liveness only: a DB ping here would keep a Neon Free database awake 24/7.
     healthCheckPath: /api/health/live
     envVars:
