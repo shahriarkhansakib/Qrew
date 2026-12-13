@@ -65,7 +65,7 @@ Never run `drizzle-kit push` or `pnpm db:reset` against production.
 
 ## 4. Checks before real orders
 
-- [ ] `GET /api/health` answers `200` with `"database": "connected"`, both directly and through the client domain.
+- [ ] `GET /api/health/live` answers `200`, and `GET /api/health` answers `200` with `"database": "connected"`, both directly and through the client domain.
 - [ ] In a test office: sign in, create a product, create an order, cancel it. Then archive the test office (there is no office delete yet).
 - [ ] A `POST` with a foreign `Origin` answers `403`; an expired or missing session answers `401`.
 - [ ] The owner's setup email link sets a password, and that password signs in.
@@ -82,5 +82,6 @@ Never run `drizzle-kit push` or `pnpm db:reset` against production.
 ## Operating notes
 
 - Logs are in Render. Database errors are logged without SQL or values, and `500` responses carry only a request id.
-- Render's health check queries the database, so the Neon compute does not suspend while the service runs; include that in the cost.
+- Render's health check calls `/api/health/live`, which never queries the database, so a Neon Free database can still sleep after 5 idle minutes (the first request after that waits about a second while it wakes). Use `/api/health` (it runs `SELECT 1`) to check the database by hand.
+- Neon Free gives 100 CU-hours per project per month. Cap the compute at 0.25 CU (Neon → Branches → production → Compute → Edit) so a busy month cannot burn through it, and move to the Launch plan before real order volume grows.
 - To roll back, redeploy the previous version in Render. Migrations are forward-only, so fix a bad one with a new migration.

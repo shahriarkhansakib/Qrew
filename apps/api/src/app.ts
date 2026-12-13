@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
-import { HealthResponseSchema } from '@qrew/contracts';
+import { HealthResponseSchema, LivenessResponseSchema } from '@qrew/contracts';
 import { Scalar } from '@scalar/hono-api-reference';
 import { sql } from 'drizzle-orm';
 import { bodyLimit } from 'hono/body-limit';
@@ -30,6 +30,24 @@ import { rejectNulCharacters } from './shared/reject-nul-characters.js';
 
 /** Larger than any JSON payload the API accepts. */
 const MAX_BODY_BYTES = 1024 * 1024;
+
+/**
+ * Liveness for the platform health check. It must not query PostgreSQL: on Neon's Free plan the
+ * database sleeps after 5 idle minutes, and a database ping every few seconds would keep it awake
+ * around the clock and use up the monthly compute allowance. `/api/health` still checks the database.
+ */
+const livenessRoute = createRoute({
+  method: 'get',
+  path: '/api/health/live',
+  tags: ['System'],
+  summary: 'Check that the API process answers (no database query)',
+  responses: {
+    200: {
+      content: { 'application/json': { schema: LivenessResponseSchema } },
+      description: 'Process alive',
+    },
+  },
+});
 
 const healthRoute = createRoute({
   method: 'get',
@@ -183,6 +201,10 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       404,
     );
   });
+
+  app.openapi(livenessRoute, (c) =>
+    c.json({ status: 'ok' as const, timestamp: new Date().toISOString() }, 200),
+  );
 
   app.openapi(healthRoute, async (c) => {
     let dbConnected = false;

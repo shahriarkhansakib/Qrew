@@ -10,7 +10,8 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     preDeployCommand: sh -c "cd /app/apps/api && node_modules/.bin/drizzle-kit migrate"
-    healthCheckPath: /api/health
+    # Liveness only: a DB ping here would keep a Neon Free database awake 24/7.
+    healthCheckPath: /api/health/live
     envVars:
       - key: DATABASE_URL
         sync: false
