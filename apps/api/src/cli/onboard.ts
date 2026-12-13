@@ -1,5 +1,5 @@
 import { createContainer } from '../composition/container.js';
-import { SmtpEmailAdapter, smtpConfigFromEnv } from '../shared/email-port.js';
+import { createEmailPort } from '../shared/email-port.js';
 import { loadEnv } from '../shared/env.js';
 import { AppError } from '../shared/errors.js';
 import { isDatabaseError, serializeError } from '../shared/log-serializers.js';
@@ -14,14 +14,14 @@ const MESSAGES = {
 
 async function main(): Promise<void> {
   const env = loadEnv();
-  const smtp = new SmtpEmailAdapter(smtpConfigFromEnv(env));
+  const mailer = createEmailPort(env);
   let emailFailed = false;
   const container = createContainer(env, {
     enableRateLimit: false,
     emailPort: {
       sendEmail: async (message) => {
         try {
-          await smtp.sendEmail(message);
+          await mailer.sendEmail(message);
         } catch (error) {
           emailFailed = true;
           throw error;

@@ -13,7 +13,14 @@ const BASE = {
 
 // Stubbing with '' also keeps a developer's `.env` from filling the value in.
 function load(values: Record<string, string>) {
-  const all = { ...BASE, SMTP_USER: '', SMTP_PASSWORD: '', ...values };
+  const all = {
+    ...BASE,
+    SMTP_USER: '',
+    SMTP_PASSWORD: '',
+    EMAIL_TRANSPORT: '',
+    BREVO_API_KEY: '',
+    ...values,
+  };
   for (const [key, value] of Object.entries(all)) vi.stubEnv(key, value);
   return loadEnv();
 }
@@ -79,6 +86,38 @@ describe('loadEnv mail settings', () => {
       expect(() => load({ NODE_ENV: 'development', SMTP_USER: 'mailer' })).toThrow(
         /SMTP_PASSWORD is required/,
       );
+    });
+  });
+});
+
+describe('loadEnv email transport', () => {
+  describe('happy', () => {
+    it('accepts production on Brevo without SMTP credentials', () => {
+      const env = load({
+        NODE_ENV: 'production',
+        EMAIL_TRANSPORT: 'brevo',
+        BREVO_API_KEY: 'xkeysib-test',
+        SMTP_FROM: 'qrew.app.noreply@gmail.com',
+      });
+      expect(env.EMAIL_TRANSPORT).toBe('brevo');
+      expect(env.EMAIL_FROM_NAME).toBe('Qrew');
+    });
+  });
+
+  describe('edge', () => {
+    it('defaults to SMTP when EMAIL_TRANSPORT is empty', () => {
+      expect(load({}).EMAIL_TRANSPORT).toBe('smtp');
+    });
+  });
+
+  describe('error', () => {
+    it('refuses Brevo without an API key or sender', () => {
+      expect(() => load({ EMAIL_TRANSPORT: 'brevo' })).toThrow(/BREVO_API_KEY/);
+      expect(() => load({ EMAIL_TRANSPORT: 'brevo', BREVO_API_KEY: 'k' })).toThrow(/SMTP_FROM/);
+    });
+
+    it('refuses an unknown transport', () => {
+      expect(() => load({ EMAIL_TRANSPORT: 'sendmail' })).toThrow(/EMAIL_TRANSPORT/);
     });
   });
 });

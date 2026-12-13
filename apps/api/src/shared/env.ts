@@ -34,6 +34,17 @@ const EnvShape = z.object({
   // Google sign-in is offered only when both are set.
   GOOGLE_CLIENT_ID: optionalValue,
   GOOGLE_CLIENT_SECRET: optionalValue,
+  /**
+   * How email leaves the API. `smtp` (default, Mailpit locally) or `brevo` (HTTPS API on port 443,
+   * for hosts that block outbound SMTP such as Render's free plan). `SMTP_FROM` is the sender
+   * address for every transport.
+   */
+  EMAIL_TRANSPORT: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.enum(['smtp', 'brevo']).default('smtp'),
+  ),
+  EMAIL_FROM_NAME: z.string().min(1).default('Qrew'),
+  BREVO_API_KEY: optionalValue,
   SMTP_HOST: z.string().min(1).optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(10259),
   SMTP_FROM: z.string().email().optional(),
@@ -48,7 +59,10 @@ const EnvSchema = EnvShape.superRefine((env, ctx) => {
   if (env.GOOGLE_CLIENT_ID || env.GOOGLE_CLIENT_SECRET) {
     required.push('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET');
   }
-  if (env.NODE_ENV === 'production') {
+  if (env.EMAIL_TRANSPORT === 'brevo') {
+    // Any environment: choosing Brevo without a key or sender would drop every email.
+    required.push('BREVO_API_KEY', 'SMTP_FROM');
+  } else if (env.NODE_ENV === 'production') {
     // The local mail catcher defaults would swallow every email without an error.
     required.push('SMTP_HOST', 'SMTP_FROM', 'SMTP_USER', 'SMTP_PASSWORD');
   } else if (env.SMTP_USER || env.SMTP_PASSWORD) {

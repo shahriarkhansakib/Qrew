@@ -118,11 +118,7 @@ import {
 } from '../modules/tenancy/index.js';
 import { CompositeActorSessionResolver } from '../modules/tenancy/infrastructure/member-session.js';
 import { DrizzleTenancyRepository } from '../modules/tenancy/infrastructure/tenancy-repository.js';
-import {
-  type EmailOutboundPort,
-  SmtpEmailAdapter,
-  smtpConfigFromEnv,
-} from '../shared/email-port.js';
+import { createEmailPort, type EmailOutboundPort } from '../shared/email-port.js';
 import type { AppEnv } from '../shared/env.js';
 import { type AppLogger, createLogger } from '../shared/logger.js';
 
@@ -236,7 +232,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const unitOfWork = new DrizzleUnitOfWork(db);
   const auditLog = new DrizzleAuditRepository(db);
 
-  const emailPort = overrides.emailPort ?? new SmtpEmailAdapter(smtpConfigFromEnv(env));
+  const emailPort = overrides.emailPort ?? createEmailPort(env);
 
   const auth = createBetterAuth({
     db,

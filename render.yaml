@@ -30,6 +30,12 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_SECRET
         sync: false
+      # Render Free blocks outbound SMTP (ports 25/465/587), so production sends over Brevo's
+      # HTTPS API. Switch back to `smtp` on a paid plan if preferred.
+      - key: EMAIL_TRANSPORT
+        value: brevo
+      - key: BREVO_API_KEY
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
