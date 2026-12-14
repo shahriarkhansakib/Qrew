@@ -13,8 +13,12 @@ This folder implements the thin Hono HTTP inbound adapters and CSRF/authenticati
 ## What Is Done Here
 
 - [auth-routes.ts](auth-routes.ts):
-  - `createAuthRouter(auth, sessionResolver, logger)` mounts Better Auth's `auth.handler(c.req.raw)` for `GET` and `POST` across `/api/auth/*`. Unexpected errors reject (`onAPIError.throw`); the router logs them as `unhandled_auth_error` and answers an empty `500`.
+  - `createAuthRouter(auth, sessionResolver, logger, clientIp)` mounts Better Auth's `auth.handler` for `GET` and `POST` across `/api/auth/*`, passing the request with headers from [client-ip.ts](client-ip.ts). Unexpected errors reject (`onAPIError.throw`); the router logs them as `unhandled_auth_error` and answers an empty `500`.
   - Registers OpenAPI route `GET /api/v1/me` (using `@qrew/contracts` `SessionResponseDtoSchema` and `ApiErrorSchema`) protected by `createRequireAuthMiddleware`, returning `{ authenticated: true, user }` without leaking password hashes, 2FA secrets, or backup codes.
+- [client-ip.ts](client-ip.ts) & [client-ip.test.ts](client-ip.test.ts):
+  - **What:** `withClientIp(headers, { trustedProxyHops, proxySharedSecret })` writes the client address to the internal `x-qrew-client-ip` header, the only one Better Auth rate-limits by; a caller's copy of it, and the proxy secret, are removed.
+  - **How:** the address is the `TRUSTED_PROXY_HOPS`-th `X-Forwarded-For` entry from the right, only for requests carrying `PROXY_SHARED_SECRET` in `x-qrew-proxy-secret`. Otherwise (either unset, wrong secret, short chain) there is none and limits fall back to one shared bucket per path.
+  - **Why:** proxies append to `X-Forwarded-For`, and the API's public URL lets a direct caller write the rest of it ([deployment guide](../../../../../docs/deployment.md#client-ip-and-rate-limits)). `describeForwarding` logs header names and the chain length only.
 - [auth-middleware.ts](auth-middleware.ts):
   - `createRequireAuthMiddleware(sessionResolver, options?)` resolves `AuthenticatedIdentity` via `SessionResolverPort.requireIdentity(c.req.raw.headers, options)` and stores it in Hono context (`c.set('identity', identity)`).
 - [csrf-middleware.ts](csrf-middleware.ts) & [csrf-middleware.test.ts](csrf-middleware.test.ts):
