@@ -93,6 +93,22 @@ async function insertVariantWithStock(
   return (await deps.products.findVariant(decision.scope, created.id, tx)) ?? created;
 }
 
+/** Names the row of a create request that clashed: `variants.2.sku`, not just `sku`. */
+function atVariant(error: unknown, index: number, sku: string): unknown {
+  const conflict =
+    error instanceof ConflictError
+      ? {
+          SKU_TAKEN: ['sku', `An active variant of this office already uses the SKU ${sku}`],
+          VARIANT_OPTIONS_TAKEN: ['options', `SKU ${sku} repeats the options of another variant`],
+        }[error.code]
+      : undefined;
+  if (!(error instanceof ConflictError) || !conflict) {
+    return error;
+  }
+  const [key, message = error.message] = conflict;
+  return new ConflictError(error.code, message, [{ field: `variants.${index}.${key}`, message }]);
+}
+
 /** Locks the product, so writes to it and to its variants happen one at a time. */
 async function lockProduct(
   deps: ProductUseCaseDeps,
@@ -196,10 +212,14 @@ export class CreateProductUseCase {
         tx,
       );
       const createdVariants: VariantRecord[] = [];
-      for (const { variant, fields } of variants) {
-        createdVariants.push(
-          await insertVariantWithStock(this.deps, decision, created.id, variant, fields, tx),
-        );
+      for (const [index, { variant, fields }] of variants.entries()) {
+        try {
+          createdVariants.push(
+            await insertVariantWithStock(this.deps, decision, created.id, variant, fields, tx),
+          );
+        } catch (error) {
+          throw atVariant(error, index, variant.sku);
+        }
       }
       await recordAudit(
         this.deps.auditLog,

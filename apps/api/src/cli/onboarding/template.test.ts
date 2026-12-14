@@ -33,6 +33,7 @@ describe('Onboarding templates', () => {
         'Store Manager',
         'Order Staff',
         'Inventory Staff',
+        'Staff',
       ]);
       expect(template.fields.map((f) => `${f.entity}.${f.key}:${f.type}`)).toEqual([
         'product.category:select',
@@ -51,6 +52,8 @@ describe('Onboarding templates', () => {
             entry.key.startsWith('office.crm.contact.') ||
             entry.key === 'office.custom_field.read'),
       ).map((entry) => entry.key);
+      // Without it the member sees no office to open.
+      expected.push('office:read');
 
       expect([...(manager?.permissions ?? [])].sort()).toEqual(expected.sort());
     });
