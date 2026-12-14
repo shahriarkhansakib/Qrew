@@ -328,6 +328,46 @@ describe('Storefront API', () => {
       expect(page.items.map((item) => item.images)).toEqual([expected]);
     });
 
+    it('hides the image of an archived variant and keeps the product image', async () => {
+      const { cookie, shop, site } = await seedShop();
+      const created = await admin(cookie, 'POST', `${shop}/products`, {
+        name: 'Mug',
+        optionNames: ['Color'],
+        variants: ['Red', 'Blue'].map((color) => ({
+          sku: `MUG-${color}`,
+          options: { Color: color },
+          priceMinor: 100,
+        })),
+      });
+      const product = ProductDetailDtoSchema.parse(await created.json());
+      const [red] = product.variants;
+      const images = `${shop}/products/${product.id}/images`;
+      const urls: string[] = [];
+      for (const extra of [{}, { variantId: red?.id }]) {
+        const upload = await admin(cookie, 'POST', `${images}/upload-url`, {
+          contentType: 'image/webp',
+          bytes: 1024,
+        });
+        const { storageKey } = ImageUploadDtoSchema.parse(await upload.json());
+        harness.objectStorage.put(storageKey, { contentType: 'image/webp', bytes: 1024 });
+        const res = await admin(cookie, 'POST', images, { storageKey, ...extra });
+        urls.push(ProductImageDtoSchema.parse(await res.json()).url);
+      }
+
+      const archived = await admin(cookie, 'POST', `${shop}/variants/${red?.id}/archive`);
+      expect(archived.status).toBe(200);
+
+      const expected = [{ url: urls[0], alt: null, variantId: null }];
+      const detail = await store(site.publishableKey, `/catalog/products/${product.id}`);
+      expect(StorefrontProductDtoSchema.parse(await detail.json()).images).toEqual(expected);
+      const listed = await store(site.publishableKey, '/catalog/products');
+      const page = StorefrontProductListDtoSchema.parse(await listed.json());
+      expect(page.items.map((item) => item.images)).toEqual([expected]);
+      // Admin still shows both.
+      const own = await admin(cookie, 'GET', `${shop}/products/${product.id}`);
+      expect(ProductDetailDtoSchema.parse(await own.json()).images).toHaveLength(2);
+    });
+
     it('places a web order, reserves stock, and replays it without a second token', async () => {
       const { cookie, shop, site } = await seedShop();
       const { variantId, productId } = await createProduct(cookie, shop, 'Shirt', 3);

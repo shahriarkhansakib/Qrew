@@ -121,12 +121,15 @@ function toStorefrontProduct(
       fields[key] = value;
     }
   }
+  // An image of a variant that is not listed, such as an archived one, is not published.
+  const listed = new Set(product.variants.map((variant) => variant.id));
+  const shown = images.filter(({ variantId }) => variantId === null || listed.has(variantId));
   return {
     id: product.id,
     name: product.name,
     fields,
     optionNames: [...product.optionNames],
-    images: images.map(({ url, alt, variantId }) => ({ url, alt, variantId })),
+    images: shown.map(({ url, alt, variantId }) => ({ url, alt, variantId })),
     variants: product.variants.map((variant) => ({
       id: variant.id,
       options: variant.options,
