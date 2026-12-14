@@ -20,6 +20,7 @@ import {
   createCustomerRouter,
   createOrderRouter,
   createProductRouter,
+  createSettingsRouter,
   createStockRouter,
 } from './modules/commerce/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
@@ -353,6 +354,15 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       createOrder: container.createOrder,
       updateOrderStatus: container.updateOrderStatus,
       cancelOrder: container.cancelOrder,
+    }),
+  );
+  app.route(
+    '/',
+    createSettingsRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      getOfficeSettings: container.getOfficeSettings,
     }),
   );
   app.route(

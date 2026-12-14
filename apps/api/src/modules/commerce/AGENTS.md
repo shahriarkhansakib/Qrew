@@ -19,6 +19,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
   - `POST /variants/{variantId}/stock/adjust` `{ delta, note }` (`office.commerce.stock.adjust`), `POST /variants/{variantId}/stock/receive` `{ quantity, note? }` (`stock.receive`); both answer `201` with the movement
   - `GET /stock/movements?variantId&productId&reason&page&pageSize` (`stock.read_movements`), newest first
   - `GET /stock/low?page&pageSize` (`stock.read`): active variants at or below `low_stock_threshold`, furthest below first
+- [application/office-settings.ts](application/office-settings.ts), [http/settings-routes.ts](http/settings-routes.ts): `GET .../commerce/settings` answers `{ currency }` (`office.commerce.product.read`, which every system and onboarding-template office role holds); `404 OFFICE_SETTINGS_NOT_FOUND` without a settings row.
 - [http/product-routes.ts](http/product-routes.ts), under `.../commerce`:
   - `GET /products?page&pageSize&search&status`, `GET /products/{productId}` (`office.commerce.product.read`, which covers the variants; no route checks `variant.read`)
   - `POST /products` (`product.create` + `variant.create`), `PATCH /products/{productId}` (`product.update`), `POST /products/{productId}/archive` (`product.archive`)
@@ -49,7 +50,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 - **Order rules:** the client sends variant ids, quantities, discount and delivery fee, never prices. The same variant twice is one line. Items are snapshots and never read the catalog again. Status moves `pending -> confirmed -> shipped -> delivered`; cancel only from `pending` or `confirmed`, returning stock (`409 ORDER_INVALID_TRANSITION` otherwise; `409 STOCK_LIMIT_EXCEEDED` if the return would pass `MAX_STOCK`). Currency comes from the office's `office_settings` row, else `DEFAULT_CURRENCY`. `POST /tenants/{tenantId}/offices` takes an optional `currency`; without it the office copies that of the tenant's oldest office that has one (`OfficeCurrencyPort`, declared by `modules/tenancy`).
 - **Grants:** `tenant_owner` and `tenant_admin` hold all seven configuration keys and the product, variant, stock and contact (`office.crm.contact.read`, `create`, `update`, `archive`) keys, plus `office.commerce.order.read`, `create`, `update`, `cancel`. `office_manager` and `office_member` only read: `office.custom_field.read`, `office.commerce.product.read`, `office.commerce.variant.read`, `office.commerce.stock.read`, `office.commerce.stock.read_movements`, `office.crm.contact.read`, `office.commerce.order.read`. `office.module.*` keys are tenant-scoped in the catalog, so custom office roles cannot hold them.
 - **Access snapshot:** this module implements `OfficeModuleLookupPort` from `authz`, which fills `entitlements[].modules`.
-- **Tests:** `domain/custom-fields.test.ts`, `domain/orders.test.ts`, and `office-modules-and-fields`, `products-and-variants`, `stock-ledger`, `customers` and `orders` in `apps/api/tests/integration/`, grouped into `happy paths` / `edge cases` / `error cases`.
+- **Tests:** `domain/custom-fields.test.ts`, `domain/orders.test.ts`, and `office-modules-and-fields`, `products-and-variants`, `stock-ledger`, `customers`, `orders` and `office-settings` in `apps/api/tests/integration/`, grouped into `happy paths` / `edge cases` / `error cases`.
 
 ## Why
 
