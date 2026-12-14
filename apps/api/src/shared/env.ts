@@ -33,7 +33,7 @@ const EnvShape = z.object({
   API_INTERNAL_URL: z.string().url(),
   /**
    * Which `x-forwarded-for` entry, counted from the right, is the client; auth rate limits are
-   * per that address. `PROXY_SHARED_SECRET` limits this to requests from the client app's proxy.
+   * per that address. Read only on requests carrying `PROXY_SHARED_SECRET` from the client app's proxy.
    */
   TRUSTED_PROXY_HOPS: z.preprocess(
     (value) => (value === '' ? undefined : value),
@@ -41,7 +41,7 @@ const EnvShape = z.object({
   ),
   PROXY_SHARED_SECRET: z.preprocess(
     (value) => (value === '' ? undefined : value),
-    z.string().min(16, 'PROXY_SHARED_SECRET must be at least 16 characters').optional(),
+    z.string().trim().min(16, 'PROXY_SHARED_SECRET must be at least 16 characters').optional(),
   ),
   // Google sign-in is offered only when both are set.
   GOOGLE_CLIENT_ID: optionalValue,

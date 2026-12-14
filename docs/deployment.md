@@ -24,14 +24,14 @@ The API sets no verification `callbackURL`: whoever calls sign-up, sign-in or `s
 
 ## Client IP and rate limits
 
-Auth rate limits count per client IP. The API sits behind the client app's proxy and Render, so the address is read from `X-Forwarded-For`. Until both variables below are set up, limits are shared by everyone or can be dodged by direct callers.
+Auth rate limits count per client IP. The API sits behind the client app's proxy and Render, so the address is read from `X-Forwarded-For`, and only on requests that prove they came through that proxy. Until the steps below are done, all visitors share one limit per path.
 
-1. Deploy, then sign in once through the client domain. The logs show `auth_forwarding_headers` with the request's header names and `forwardedForEntries`, the number of `X-Forwarded-For` addresses (no values). It is logged once per process, for the first auth request, while `TRUSTED_PROXY_HOPS` is unset.
-2. Set `TRUSTED_PROXY_HOPS` to the position of the visitor's address counted from the right. If the visitor sends no `X-Forwarded-For` of their own and every proxy appends one entry, this equals `forwardedForEntries`.
-3. Generate a secret (16 characters or more), set it as `PROXY_SHARED_SECRET` in Render, and have the client app's proxy send it to the API as the `X-Qrew-Proxy-Secret` request header, replacing any value from the browser. A proxy that only rewrites cannot add headers; use middleware or a route handler there. Set the client app first: with the secret in Render and no header arriving, all visitors share one bucket.
+1. Generate a secret (16 characters or more). Have the client app's proxy send it to the API as the `X-Qrew-Proxy-Secret` request header, replacing any value from the browser, and keep passing on the platform's `X-Forwarded-For`. A proxy that only rewrites cannot add headers; use middleware or a route handler there.
+2. Deploy, then sign in once through the client domain. The logs show `auth_forwarding_headers` with a `requestId`, the request's header names and `forwardedForEntries`, the number of `X-Forwarded-For` addresses (no values). It is logged once per process, for the first auth request, while `TRUSTED_PROXY_HOPS` is unset: check that the line is your own sign-in and not a bot's (restart the service to log again).
+3. In Render, set `PROXY_SHARED_SECRET` to the secret and `TRUSTED_PROXY_HOPS` to the position of the visitor's address counted from the right. If the visitor sends no `X-Forwarded-For` of their own and every proxy appends one entry, this equals `forwardedForEntries`.
 4. Check: ten wrong sign-ins from one network answer `429`, while another network can still sign in.
 
-The Render URL is public. With the secret set, a direct caller has no client address: all direct callers share one bucket per path, whatever `X-Forwarded-For` they send. **Without the secret**, a direct caller can put addresses in `X-Forwarded-For` and get a fresh bucket for each.
+The Render URL is public. A direct caller does not know the secret, so all direct callers share one limit per path, whatever `X-Forwarded-For` they send.
 
 ## 1. Neon
 

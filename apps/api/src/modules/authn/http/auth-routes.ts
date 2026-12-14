@@ -49,7 +49,10 @@ export function createAuthRouter(
   router.on(['POST', 'GET'], '/api/auth/*', async (c) => {
     if (describeNextRequest) {
       describeNextRequest = false;
-      logger.info(describeForwarding(c.req.raw.headers), 'auth_forwarding_headers');
+      logger.info(
+        { requestId: c.get('requestId'), ...describeForwarding(c.req.raw.headers) },
+        'auth_forwarding_headers',
+      );
     }
     try {
       const headers = withClientIp(c.req.raw.headers, clientIp);

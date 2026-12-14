@@ -21,6 +21,8 @@ export function createLogger(
         'req.headers.authorization',
         'headers.cookie',
         'headers.authorization',
+        'req.headers["x-qrew-proxy-secret"]',
+        'headers["x-qrew-proxy-secret"]',
         '*.password',
         '*.passwordHash',
         '*.token',

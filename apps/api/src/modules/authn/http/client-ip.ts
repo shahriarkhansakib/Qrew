@@ -8,7 +8,7 @@ export const PROXY_SECRET_HEADER = 'x-qrew-proxy-secret';
 export interface ClientIpConfig {
   /** `x-forwarded-for` entry, counted from the right, that holds the client. Unset trusts none. */
   readonly trustedProxyHops?: number;
-  /** When set, only requests carrying it get a client address. */
+  /** Only requests carrying it get a client address. Unset trusts none. */
   readonly proxySharedSecret?: string;
 }
 
@@ -26,11 +26,9 @@ function forwardedChain(headers: Headers): string[] {
 /** Proxies append to `x-forwarded-for`, so only entries counted from the right can be trusted. */
 function resolveClientIp(headers: Headers, config: ClientIpConfig): string | undefined {
   const { trustedProxyHops, proxySharedSecret } = config;
-  if (!trustedProxyHops) return undefined;
-  if (
-    proxySharedSecret &&
-    !timingSafeEqual(digest(headers.get(PROXY_SECRET_HEADER) ?? ''), digest(proxySharedSecret))
-  ) {
+  // Without the secret a direct caller could write the entry at that position.
+  if (!trustedProxyHops || !proxySharedSecret) return undefined;
+  if (!timingSafeEqual(digest(headers.get(PROXY_SECRET_HEADER) ?? ''), digest(proxySharedSecret))) {
     return undefined;
   }
   return forwardedChain(headers).at(-trustedProxyHops);
