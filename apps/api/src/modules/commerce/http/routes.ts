@@ -13,6 +13,7 @@ import { openApiDefaultHook } from '../../../shared/openapi.js';
 import {
   type ActorSessionResolverPort,
   type AuthorizationEnginePort,
+  type AuthzEnvVariables,
   asOfficeId,
   asTenantId,
   createAuthorizeActorMiddleware,
@@ -160,6 +161,40 @@ function toFieldDto(record: FieldDefinitionRecord) {
   };
 }
 
+/** Reading follows the entity, so the list route has its own guard and variables. */
+function createFieldListRouter(deps: {
+  readonly actorSessionResolver: ActorSessionResolverPort;
+  readonly authorizationEngine: AuthorizationEnginePort;
+  readonly listFieldDefinitions: ListFieldDefinitionsUseCase;
+}): OpenAPIHono<{ Variables: FieldReadEnvVariables }> {
+  const router = new OpenAPIHono<{ Variables: FieldReadEnvVariables }>({
+    defaultHook: openApiDefaultHook,
+  });
+
+  router.on('GET', '/api/v1/tenants/:tenantId/offices/:officeId/field-definitions', (c, next) => {
+    const parsed = OfficeParamsSchema.safeParse(c.req.param());
+    if (!parsed.success) return next();
+    return createAuthorizeFieldRead(
+      deps.authorizationEngine,
+      deps.actorSessionResolver,
+      parsed.data,
+    )(c, next);
+  });
+
+  router.openapi(listFieldsRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeDecision;
+    const { entity } = c.req.valid('query');
+    const records = await deps.listFieldDefinitions.execute({
+      decision,
+      entity,
+      readableEntities: c.get('readableFieldEntities'),
+    });
+    return c.json(records.map(toFieldDto), 200);
+  });
+
+  return router;
+}
+
 export function createCommerceRouter(deps: {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
@@ -170,8 +205,8 @@ export function createCommerceRouter(deps: {
   readonly createFieldDefinition: CreateFieldDefinitionUseCase;
   readonly updateFieldDefinition: UpdateFieldDefinitionUseCase;
   readonly retireFieldDefinition: RetireFieldDefinitionUseCase;
-}): OpenAPIHono<{ Variables: FieldReadEnvVariables }> {
-  const router = new OpenAPIHono<{ Variables: FieldReadEnvVariables }>({
+}): OpenAPIHono<{ Variables: AuthzEnvVariables }> {
+  const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
 
@@ -201,16 +236,6 @@ export function createCommerceRouter(deps: {
   guard('GET', '/modules', PERMISSIONS.OFFICE_MODULE_READ);
   guard('PUT', '/modules/:moduleKey', PERMISSIONS.OFFICE_MODULE_ENABLE);
   guard('DELETE', '/modules/:moduleKey', PERMISSIONS.OFFICE_MODULE_DISABLE);
-  // Reading follows the entity, so this route has its own guard.
-  router.on('GET', '/api/v1/tenants/:tenantId/offices/:officeId/field-definitions', (c, next) => {
-    const parsed = OfficeParamsSchema.safeParse(c.req.param());
-    if (!parsed.success) return next();
-    return createAuthorizeFieldRead(
-      deps.authorizationEngine,
-      deps.actorSessionResolver,
-      parsed.data,
-    )(c, next);
-  });
   guard('POST', '/field-definitions', PERMISSIONS.OFFICE_CUSTOM_FIELD_CREATE);
   guard('PATCH', '/field-definitions/:fieldId', PERMISSIONS.OFFICE_CUSTOM_FIELD_UPDATE);
   guard('POST', '/field-definitions/:fieldId/retire', PERMISSIONS.OFFICE_CUSTOM_FIELD_RETIRE);
@@ -235,16 +260,7 @@ export function createCommerceRouter(deps: {
     return c.json({ disabled: true as const }, 200);
   });
 
-  router.openapi(listFieldsRoute, async (c) => {
-    const decision = c.get('authzDecision') as OfficeDecision;
-    const { entity } = c.req.valid('query');
-    const records = await deps.listFieldDefinitions.execute({
-      decision,
-      entity,
-      readableEntities: c.get('readableFieldEntities'),
-    });
-    return c.json(records.map(toFieldDto), 200);
-  });
+  router.route('/', createFieldListRouter(deps));
 
   router.openapi(createFieldRoute, async (c) => {
     const decision = c.get('authzDecision') as OfficeDecision;
