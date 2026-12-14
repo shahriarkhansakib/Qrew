@@ -1,14 +1,14 @@
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
-import { ConflictError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import { asOfficeId, asTenantId } from '../../authz/index.js';
 import type { OfficeRef } from '../domain/commerce.js';
-import type {
-  NewProductImage,
-  ProductImageChanges,
-  ProductImageRecord,
-  ProductImageRepositoryPort,
+import {
+  imageAlreadyAdded,
+  type NewProductImage,
+  type ProductImageChanges,
+  type ProductImageRecord,
+  type ProductImageRepositoryPort,
 } from '../domain/product-images.js';
 import { productImages } from './schema.js';
 
@@ -49,7 +49,7 @@ export class DrizzleProductImageRepository implements ProductImageRepositoryPort
       .onConflictDoNothing({ target: productImages.storageKey })
       .returning();
     if (!row) {
-      throw new ConflictError('IMAGE_ALREADY_ADDED', 'This upload has already been confirmed');
+      throw imageAlreadyAdded();
     }
     return toImage(row);
   }

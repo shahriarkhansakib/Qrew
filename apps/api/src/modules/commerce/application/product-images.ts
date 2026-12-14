@@ -12,6 +12,7 @@ import type { ObjectStoragePort } from '../../../shared/object-storage-port.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import {
   contentTypeOfKey,
+  imageAlreadyAdded,
   imageNotFound,
   imageRejected,
   imageStorageKey,
@@ -173,6 +174,10 @@ export class ConfirmProductImageUseCase {
         await assertVariantOf(this.deps, decision, product, image.variantId, tx);
       }
       const existing = await this.deps.images.listByProducts(decision.scope, [product.id], tx);
+      // A retry of a stored confirm says so, even at the image limit.
+      if (existing.some((other) => other.storageKey === image.storageKey)) {
+        throw imageAlreadyAdded();
+      }
       assertBelowLimit(existing);
       const { tenantId, officeId } = decision.scope;
       const created = await this.deps.images.insert(
@@ -247,10 +252,12 @@ export class UpdateProductImageUseCase {
     return this.deps.unitOfWork.execute(async (tx) => {
       const product = await findActiveProduct(this.deps, input, tx);
       const existing = await this.deps.images.listByProducts(decision.scope, [product.id], tx);
-      if (!existing.some((image) => image.id === imageId)) {
+      const current = existing.find((image) => image.id === imageId);
+      if (!current) {
         throw imageNotFound();
       }
-      if (changes.variantId) {
+      // Resending the stored variant is not a move, even if that variant is archived by now.
+      if (changes.variantId && changes.variantId !== current.variantId) {
         await assertVariantOf(this.deps, decision, product, changes.variantId, tx);
       }
       const updated = await this.deps.images.update(decision.scope, imageId, changes, tx);

@@ -9,7 +9,7 @@ import {
   ProductListDtoSchema,
 } from '@qrew/contracts';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asTenantId } from '../../src/modules/authz/index.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
@@ -73,10 +73,10 @@ describe('Product images', () => {
   }
 
   /** Offices North and South with commerce enabled, a signed-in owner and one North product. */
-  async function seedShop() {
+  async function seedShop(slug = 'acme') {
     const { authzRepo, tenancyRepo, userDirectory, passwordHasher } = harness.container;
     const roles = await authzRepo.ensureSystemRolesSeeded();
-    const tenant = await tenancyRepo.insertTenant({ name: 'acme', slug: 'acme' });
+    const tenant = await tenancyRepo.insertTenant({ name: slug, slug });
     const [north, south] = await Promise.all(
       ['north', 'south'].map((office) =>
         tenancyRepo.insertOffice({ tenantId: tenant.id, name: office, slug: office }),
@@ -84,7 +84,7 @@ describe('Product images', () => {
     );
     if (!north || !south) throw new Error('offices were not seeded');
 
-    const email = 'owner@acme.test';
+    const email = `owner@${slug}.test`;
     const user = await userDirectory.provisionVerifiedCredentialUser({
       email,
       name: 'Owner',
@@ -284,6 +284,49 @@ describe('Product images', () => {
       await expectError(confirm, 409, 'IMAGE_LIMIT_REACHED');
     });
 
+    it('lets only one of two concurrent confirms take the last place', async () => {
+      const shop = await seedShop();
+      for (let index = 0; index < 19; index += 1) {
+        await addImage(shop);
+      }
+      const uploads = [await uploadUrl(shop), await uploadUrl(shop)];
+      for (const { storageKey } of uploads) {
+        harness.objectStorage.put(storageKey, { contentType: 'image/jpeg', bytes: MB });
+      }
+      const results = await Promise.all(
+        uploads.map(({ storageKey }) => request(shop.cookie, 'POST', shop.images, { storageKey })),
+      );
+      expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
+      const positions = (await readProduct(shop)).images.map((image) => image.position);
+      expect(positions).toEqual([...Array(20).keys()]);
+    });
+
+    it('still edits an image whose variant was archived', async () => {
+      const shop = await seedShop();
+      const [variant] = shop.product.variants;
+      const { image } = await addImage(shop, { variantId: variant?.id });
+      const archive = `${shop.shop}/variants/${variant?.id}/archive`;
+      expect((await request(shop.cookie, 'POST', archive)).status).toBe(200);
+      const patch = await request(shop.cookie, 'PATCH', `${shop.images}/${image.id}`, {
+        alt: 'Side',
+        variantId: variant?.id,
+      });
+      expect(patch.status).toBe(200);
+      expect((await readProduct(shop)).images).toEqual([{ ...image, alt: 'Side' }]);
+    });
+
+    it('succeeds on delete when the file cannot be removed', async () => {
+      const shop = await seedShop();
+      const { image } = await addImage(shop);
+      const failing = vi
+        .spyOn(harness.objectStorage, 'delete')
+        .mockRejectedValueOnce(new Error('storage is down'));
+      const res = await request(shop.cookie, 'DELETE', `${shop.images}/${image.id}`);
+      expect(res.status).toBe(204);
+      expect((await readProduct(shop)).images).toEqual([]);
+      failing.mockRestore();
+    });
+
     it('archives the images with the product and keeps the files', async () => {
       const shop = await seedShop();
       const { storageKey, image } = await addImage(shop);
@@ -396,6 +439,45 @@ describe('Product images', () => {
         422,
         'IMAGE_ORDER_INVALID',
       );
+    });
+
+    it("rejects a variant of another product and another tenant's images", async () => {
+      const shop = await seedShop();
+      const { storageKey, image } = await addImage(shop);
+      const cap = await createProduct(shop.cookie, shop.shop, {
+        name: 'Cap',
+        variants: [{ sku: 'CAP', priceMinor: 100 }],
+      });
+      const variantId = cap.variants[0]?.id;
+      const spare = await uploadUrl(shop);
+      harness.objectStorage.put(spare.storageKey, { contentType: 'image/jpeg', bytes: MB });
+      const moves: [Method, string, Record<string, unknown>][] = [
+        ['POST', `${shop.images}/upload-url`, { contentType: 'image/jpeg', bytes: MB, variantId }],
+        ['POST', shop.images, { storageKey: spare.storageKey, variantId }],
+        ['PATCH', `${shop.images}/${image.id}`, { variantId }],
+      ];
+      for (const [method, path, body] of moves) {
+        const res = await request(shop.cookie, method, path, body);
+        await expectError(res, 404, 'VARIANT_NOT_FOUND');
+      }
+
+      const rival = await seedShop('rival');
+      await expectError(
+        await request(rival.cookie, 'POST', rival.images, { storageKey }),
+        422,
+        'IMAGE_KEY_INVALID',
+      );
+      await expectError(
+        await request(rival.cookie, 'DELETE', `${rival.images}/${image.id}`),
+        404,
+        'IMAGE_NOT_FOUND',
+      );
+      // Their session does not reach this tenant at all.
+      const reach = await request(rival.cookie, 'PATCH', `${shop.images}/${image.id}`, {
+        alt: 'x',
+      });
+      expect(reach.status).toBe(403);
+      expect(harness.objectStorage.objects.has(storageKey)).toBe(true);
     });
 
     it('refuses a member who cannot update products', async () => {

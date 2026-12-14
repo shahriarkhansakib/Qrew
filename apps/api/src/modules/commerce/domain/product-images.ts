@@ -1,5 +1,5 @@
 import type { ImageContentType } from '@qrew/contracts';
-import { AppError, NotFoundError } from '../../../shared/errors.js';
+import { AppError, ConflictError, NotFoundError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type { OfficeRef } from './commerce.js';
 
@@ -94,6 +94,10 @@ export function contentTypeOfKey(
   const extension = FILE_NAME.exec(key.slice(prefix.length))?.[1];
   const match = Object.entries(EXTENSIONS).find(([, value]) => value === extension);
   return (match?.[0] as ImageContentType | undefined) ?? null;
+}
+
+export function imageAlreadyAdded(): ConflictError {
+  return new ConflictError('IMAGE_ALREADY_ADDED', 'This upload has already been confirmed');
 }
 
 export function imageNotFound(): NotFoundError {

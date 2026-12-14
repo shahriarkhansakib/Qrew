@@ -152,7 +152,7 @@ export const productVariants = pgTable(
   ],
 );
 
-/** Metadata of files held in object storage. Archived with their product, never dropped by it. */
+/** Metadata of files held in object storage. Archiving a product archives these rows. */
 export const productImages = pgTable(
   'product_images',
   {
