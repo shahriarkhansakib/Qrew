@@ -10,7 +10,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 - [infrastructure/](infrastructure/): `office_modules`, `field_definitions` and `office_settings` (currency; written by [onboarding](../../cli/AGENTS.md) and office creation, never updated) schema and repositories.
 - [http/routes.ts](http/routes.ts), under `/api/v1/tenants/{tenantId}/offices/{officeId}`:
   - `GET /modules` (`office.module.read`), `PUT` / `DELETE /modules/{moduleKey}` (`office.module.enable` / `disable`)
-  - `GET /field-definitions?entity=` (`office.custom_field.read`), `POST /field-definitions` (`create`), `PATCH /field-definitions/{fieldId}` (`update`), `POST /field-definitions/{fieldId}/retire` (`retire`)
+  - `GET /field-definitions?entity=` (`office.custom_field.read`, or the entity's own read key; see How), `POST /field-definitions` (`create`), `PATCH /field-definitions/{fieldId}` (`update`), `POST /field-definitions/{fieldId}/retire` (`retire`)
 - [http/require-module-middleware.ts](http/require-module-middleware.ts): `createRequireModule(repo)('commerce')`, answering `403 MODULE_NOT_ENABLED`.
 - [domain/products.ts](domain/products.ts), [application/products.ts](application/products.ts): products and variants. Stock, SKU and price live on the variant.
 - [domain/stock.ts](domain/stock.ts), [application/stock-service.ts](application/stock-service.ts): `StockService.apply(tx, office, movement)`, the only writer of `stock_on_hand`.
@@ -38,6 +38,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 ## How
 
 - **Every commerce route** authorizes with `createAuthorizeActorMiddleware` at office scope, then mounts `requireModule('commerce')`, in that order; [http/commerce-route-helpers.ts](http/commerce-route-helpers.ts) does both. The routes above configure the office, so they do not require the module.
+- **Reading field definitions:** [http/require-field-read-middleware.ts](http/require-field-read-middleware.ts). `office.custom_field.read` opens every entity; otherwise `product` needs `office.commerce.product.read`, `variant` `office.commerce.variant.read` and `customer` `office.crm.contact.read`. Without `entity` the list holds only the readable entities. `403` when none is readable. Create, update and retire need `office.custom_field.*`.
 - **Writing custom values:** pass the active definitions to `validateCustomFields`. Use `partial: false` on create and `partial: true` on update, store the result, and treat `null` as "remove this key". Do not validate on read.
 - **Scope:** every repository method takes `{ tenantId, officeId }`, so another office's id answers `404` (`FIELD_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND`, `CUSTOMER_NOT_FOUND`). Composite FKs tie every table to its office, and variants and movements to a parent in the same office.
 - **Definitions:** `entity`, `key` and `type` are immutable. `select` and `multiselect` need options; other types take none. A key is unique among non-retired rows of an office and entity (`409 FIELD_KEY_TAKEN`). A retired definition cannot be edited (`409 FIELD_RETIRED`).
@@ -55,6 +56,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 ## Why
 
 - **No currency change:** stored prices carry no currency, so changing it would relabel them without converting.
+- **Field read follows the entity:** a definition describes the form, not shop data, so staff who may read a record can read its fields.
 - **Rows, not defaults:** onboarding (#17) and a later field editor write the same tables, so changing a shop needs no deploy.
 - **Retire instead of delete:** stored record values stay readable, and the key can be reused in a new row.
 - **New rules apply to new writes only:** making a field required or removing an option must not break reads of older records.
