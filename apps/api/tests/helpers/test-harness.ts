@@ -9,11 +9,14 @@ import {
 } from '../../src/composition/container.js';
 import { InMemoryEmailSpy } from '../../src/shared/email-port.js';
 import { type AppEnv, loadEnv, loadEnvFiles } from '../../src/shared/env.js';
+import { InMemoryObjectStorage } from '../../src/shared/object-storage-port.js';
 
 export interface TestHarness {
   readonly env: AppEnv;
   readonly container: AppContainer;
   readonly emailSpy: InMemoryEmailSpy;
+  /** Unused when the harness is created with `objectStorage: null`. */
+  readonly objectStorage: InMemoryObjectStorage;
   readonly app: ReturnType<typeof createApp>;
   resetDatabase(): Promise<void>;
   close(): Promise<void>;
@@ -29,10 +32,13 @@ export async function createTestHarness(
   process.env.GOOGLE_CLIENT_SECRET ||= 'test-google-client-secret';
   const env = loadEnv();
   const emailSpy = new InMemoryEmailSpy();
+  const objectStorage = new InMemoryObjectStorage();
 
   const container = createContainer(env, {
     emailPort: overrides.useSmtp ? undefined : emailSpy,
     enableRateLimit: overrides.enableRateLimit,
+    // Never the developer's real bucket, whatever `.env` holds.
+    objectStorage: overrides.objectStorage === null ? null : objectStorage,
     turnstile: overrides.turnstile,
   });
 
@@ -54,6 +60,7 @@ export async function createTestHarness(
         "orders",
         "storefront_channels",
         "stock_movements",
+        "product_images",
         "product_variants",
         "products",
         "field_definitions",
@@ -83,6 +90,7 @@ export async function createTestHarness(
     env,
     container,
     emailSpy,
+    objectStorage,
     app,
     resetDatabase,
     close: async () => {

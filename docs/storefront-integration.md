@@ -31,7 +31,7 @@ Send `X-Qrew-Storefront-Key` on every request.
 | `GET /catalog/products/{productId}` | one product |
 | `POST /checkout` with an `Idempotency-Key` header | `201` with `orderNumber`, `status`, `totalMinor`, `currency` |
 
-Prices are integers in **minor units** (`25000` is ৳250.00). `available` says whether a variant can be ordered; stock counts are never sent. `images` is empty until product images ship.
+Prices are integers in **minor units** (`25000` is ৳250.00). `available` says whether a variant can be ordered; stock counts are never sent. `images` is in the shop's chosen order and empty for a product without images; a `variantId` marks an image of one variant.
 
 **Idempotency:** make one key per order attempt (`crypto.randomUUID()`) and reuse it when retrying the same cart and details. A retry returns the same order. Changing anything needs a new key.
 

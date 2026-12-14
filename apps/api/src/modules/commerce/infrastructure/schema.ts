@@ -154,6 +154,46 @@ export const productVariants = pgTable(
   ],
 );
 
+/** Metadata of files held in object storage. Archiving a product archives these rows. */
+export const productImages = pgTable(
+  'product_images',
+  {
+    id: uuid('id').primaryKey().$defaultFn(generateId),
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').notNull(),
+    productId: uuid('product_id').notNull(),
+    /** Set for an image of one variant; the use cases keep it within the same product. */
+    variantId: uuid('variant_id'),
+    storageKey: text('storage_key').notNull(),
+    contentType: text('content_type', {
+      enum: ['image/jpeg', 'image/png', 'image/webp'],
+    }).notNull(),
+    bytes: integer('bytes').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+    alt: text('alt'),
+    position: integer('position').notNull(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'product_images_product_fk',
+      columns: [t.tenantId, t.officeId, t.productId],
+      foreignColumns: [products.tenantId, products.officeId, products.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'product_images_variant_fk',
+      columns: [t.tenantId, t.officeId, t.variantId],
+      foreignColumns: [productVariants.tenantId, productVariants.officeId, productVariants.id],
+    }).onDelete('cascade'),
+    unique('product_images_storage_key_uq').on(t.storageKey),
+    index('product_images_product_idx').on(t.tenantId, t.officeId, t.productId, t.position),
+    check('product_images_bytes_check', sql`${t.bytes} > 0`),
+  ],
+);
+
 /** Append-only ledger: every change of `stock_on_hand` has a row here. */
 export const stockMovements = pgTable(
   'stock_movements',

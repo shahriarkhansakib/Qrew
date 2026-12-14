@@ -20,6 +20,7 @@ import {
   createCommerceRouter,
   createCustomerRouter,
   createOrderRouter,
+  createProductImageRouter,
   createProductRouter,
   createSettingsRouter,
   createStockRouter,
@@ -351,6 +352,19 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       addVariant: container.addVariant,
       updateVariant: container.updateVariant,
       archiveVariant: container.archiveVariant,
+    }),
+  );
+  app.route(
+    '/',
+    createProductImageRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      requestImageUpload: container.requestImageUpload,
+      confirmProductImage: container.confirmProductImage,
+      reorderProductImages: container.reorderProductImages,
+      updateProductImage: container.updateProductImage,
+      deleteProductImage: container.deleteProductImage,
     }),
   );
   app.route(

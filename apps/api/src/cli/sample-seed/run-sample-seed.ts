@@ -135,8 +135,8 @@ async function findVariantId(
     decision,
     query: { page: 1, pageSize: 100, status: 'active', search: sku },
   });
-  for (const { id } of items) {
-    const { variants } = await container.getProduct.execute({ decision, productId: id });
+  for (const { product } of items) {
+    const { variants } = await container.getProduct.execute({ decision, productId: product.id });
     // The search matches part of a SKU, so compare the whole of it.
     const match = variants.find(
       (variant) => variant.status === 'active' && variant.sku.toLowerCase() === sku.toLowerCase(),

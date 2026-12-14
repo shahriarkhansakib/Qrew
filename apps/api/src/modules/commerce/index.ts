@@ -29,6 +29,14 @@ export {
   UpdateOrderStatusUseCase,
 } from './application/orders.js';
 export {
+  ConfirmProductImageUseCase,
+  DeleteProductImageUseCase,
+  type ProductImageUseCaseDeps,
+  ReorderProductImagesUseCase,
+  RequestImageUploadUseCase,
+  UpdateProductImageUseCase,
+} from './application/product-images.js';
+export {
   AddVariantUseCase,
   ArchiveProductUseCase,
   ArchiveVariantUseCase,
@@ -79,6 +87,7 @@ export type {
 } from './domain/storefront.js';
 export { createCustomerRouter } from './http/customer-routes.js';
 export { createOrderRouter } from './http/order-routes.js';
+export { createProductImageRouter } from './http/product-image-routes.js';
 export { createProductRouter } from './http/product-routes.js';
 export { createRequireModule } from './http/require-module-middleware.js';
 export { createCommerceRouter } from './http/routes.js';

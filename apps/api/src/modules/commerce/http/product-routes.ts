@@ -15,6 +15,7 @@ import { ForbiddenError } from '../../../shared/errors.js';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
 import { type AuthzEnvVariables, PERMISSIONS, type Permission } from '../../authz/index.js';
 import type { OfficeDecision } from '../application/office-modules.js';
+import type { ImageView } from '../application/product-image-views.js';
 import type {
   AddVariantUseCase,
   ArchiveProductUseCase,
@@ -112,9 +113,10 @@ const archiveVariantRoute = createRoute({
   responses: { 200: json(ProductVariantDtoSchema, 'Variant archived'), ...errors },
 });
 
-function toProductDto(record: ProductRecord) {
+function toProductDto(record: ProductRecord, images: readonly ImageView[]) {
   return {
     ...record,
+    images: [...images],
     optionNames: [...record.optionNames],
     imageKeys: [...record.imageKeys],
     archivedAt: record.archivedAt?.toISOString() ?? null,
@@ -136,8 +138,8 @@ export function toVariantDto({
   };
 }
 
-function toDetailDto({ product, variants }: ProductDetail) {
-  return { ...toProductDto(product), variants: variants.map(toVariantDto) };
+function toDetailDto({ product, variants, images }: ProductDetail) {
+  return { ...toProductDto(product, images), variants: variants.map(toVariantDto) };
 }
 
 export function createProductRouter(
@@ -180,7 +182,7 @@ export function createProductRouter(
     const { items, totalItems } = await deps.listProducts.execute({ decision, query });
     return c.json(
       {
-        items: items.map(toProductDto),
+        items: items.map(({ product, images }) => toProductDto(product, images)),
         meta: {
           page: query.page,
           pageSize: query.pageSize,

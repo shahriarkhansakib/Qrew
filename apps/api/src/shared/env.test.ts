@@ -171,3 +171,38 @@ describe('loadEnv provisioning flags', () => {
     );
   });
 });
+
+describe('loadEnv image storage', () => {
+  const unset = {
+    R2_ACCOUNT_ID: '',
+    R2_ACCESS_KEY_ID: '',
+    R2_SECRET_ACCESS_KEY: '',
+    R2_BUCKET: '',
+    R2_PUBLIC_BASE_URL: '',
+  };
+  const complete = {
+    R2_ACCOUNT_ID: 'account',
+    R2_ACCESS_KEY_ID: 'key-id',
+    R2_SECRET_ACCESS_KEY: 'secret',
+    R2_BUCKET: 'bucket',
+    R2_PUBLIC_BASE_URL: 'https://img.example.com',
+  };
+
+  describe('happy', () => {
+    it('accepts a complete R2 setup', () => {
+      expect(load(complete).R2_BUCKET).toBe('bucket');
+    });
+  });
+
+  describe('edge', () => {
+    it('starts without R2', () => {
+      expect(load(unset).R2_BUCKET).toBeUndefined();
+    });
+  });
+
+  describe('error', () => {
+    it.each(Object.keys(complete))('refuses a setup missing %s', (key) => {
+      expect(() => load({ ...complete, [key]: '' })).toThrow(new RegExp(`${key} is required`));
+    });
+  });
+});

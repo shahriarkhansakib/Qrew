@@ -14,6 +14,7 @@ import {
   type ErrorDetail,
   ForbiddenError,
 } from '../../../shared/errors.js';
+import type { ObjectStoragePort } from '../../../shared/object-storage-port.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type {
   FieldDefinitionRecord,
@@ -23,6 +24,7 @@ import type {
 } from '../domain/commerce.js';
 import type { CustomerRepositoryPort } from '../domain/customers.js';
 import { DEFAULT_CURRENCY } from '../domain/orders.js';
+import type { ProductImageRepositoryPort } from '../domain/product-images.js';
 import { productNotFound } from '../domain/products.js';
 import {
   type CatalogueProduct,
@@ -35,6 +37,7 @@ import {
   type TurnstileVerifierPort,
 } from '../domain/storefront.js';
 import { type CreateOrderUseCase, orderActorMetadata, type StorefrontActor } from './orders.js';
+import { type ImageView, imagesByProduct, productImageViews } from './product-image-views.js';
 
 export interface StorefrontUseCaseDeps {
   readonly channels: StorefrontChannelRepositoryPort;
@@ -47,6 +50,9 @@ export interface StorefrontUseCaseDeps {
   readonly createOrder: CreateOrderUseCase;
   readonly turnstile: TurnstileVerifierPort;
   readonly auditLog: AuditLogPort;
+  readonly images: ProductImageRepositoryPort;
+  /** `null` when object storage is not configured. */
+  readonly storage: ObjectStoragePort | null;
 }
 
 /** A request that passed the key and origin checks. Its channel is its whole scope. */
@@ -106,6 +112,7 @@ function toStorefrontProduct(
   product: CatalogueProduct,
   definitions: readonly FieldDefinitionRecord[],
   currency: string,
+  images: readonly ImageView[] = [],
 ): StorefrontProductDto {
   const fields: StorefrontProductDto['fields'] = {};
   for (const { key } of definitions) {
@@ -114,13 +121,15 @@ function toStorefrontProduct(
       fields[key] = value;
     }
   }
+  // An image of a variant that is not listed, such as an archived one, is not published.
+  const listed = new Set(product.variants.map((variant) => variant.id));
+  const shown = images.filter(({ variantId }) => variantId === null || listed.has(variantId));
   return {
     id: product.id,
     name: product.name,
     fields,
     optionNames: [...product.optionNames],
-    // Filled once products have images (#53).
-    images: [],
+    images: shown.map(({ url, alt, variantId }) => ({ url, alt, variantId })),
     variants: product.variants.map((variant) => ({
       id: variant.id,
       options: variant.options,
@@ -166,8 +175,12 @@ export class ListStorefrontProductsUseCase {
     });
     const page = found.slice(0, query.limit);
     const currency = await currencyOf(this.deps, context);
+    const ids = page.map((product) => product.id);
+    const images = await imagesByProduct(this.deps, context.channel, ids);
     return {
-      items: page.map((product) => toStorefrontProduct(product, definitions, currency)),
+      items: page.map((product) =>
+        toStorefrontProduct(product, definitions, currency, images.get(product.id)),
+      ),
       nextCursor: found.length > query.limit ? (page.at(-1)?.id ?? null) : null,
     };
   }
@@ -185,6 +198,7 @@ export class GetStorefrontProductUseCase {
       product,
       await publicDefinitions(this.deps, context),
       await currencyOf(this.deps, context),
+      await productImageViews(this.deps, context.channel, product.id),
     );
   }
 }
