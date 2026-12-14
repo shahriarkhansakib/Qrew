@@ -57,8 +57,14 @@ export class ListFieldDefinitionsUseCase {
   async execute(input: {
     readonly decision: OfficeDecision;
     readonly entity?: CustomFieldEntity;
+    /** Narrows the result to what the actor may read. Omit for every entity. */
+    readonly readableEntities?: readonly CustomFieldEntity[];
   }): Promise<readonly FieldDefinitionRecord[]> {
-    return this.fields.listActive(input.decision.scope, input.entity);
+    const { decision, entity, readableEntities } = input;
+    const records = await this.fields.listActive(decision.scope, entity);
+    return readableEntities
+      ? records.filter((record) => readableEntities.includes(record.entity))
+      : records;
   }
 }
 
