@@ -40,6 +40,7 @@ import {
   ArchiveCustomerUseCase,
   ArchiveProductUseCase,
   ArchiveVariantUseCase,
+  AuthenticateStorefrontUseCase,
   CancelOrderUseCase,
   ConfirmProductImageUseCase,
   CreateCustomerUseCase,
@@ -53,6 +54,8 @@ import {
   GetOfficeSettingsUseCase,
   GetOrderUseCase,
   GetProductUseCase,
+  GetStorefrontCatalogUseCase,
+  GetStorefrontProductUseCase,
   ListCustomersUseCase,
   ListFieldDefinitionsUseCase,
   ListLowStockUseCase,
@@ -60,11 +63,16 @@ import {
   ListOrdersUseCase,
   ListProductsUseCase,
   ListStockMovementsUseCase,
+  ListStorefrontProductsUseCase,
+  ManageStorefrontChannelsUseCase,
   ReceiveStockUseCase,
   ReorderProductImagesUseCase,
   RequestImageUploadUseCase,
   RetireFieldDefinitionUseCase,
   StockService,
+  type StoreDirectoryPort,
+  StorefrontCheckoutUseCase,
+  type TurnstileVerifierPort,
   UpdateCustomerUseCase,
   UpdateFieldDefinitionUseCase,
   UpdateOrderStatusUseCase,
@@ -82,6 +90,11 @@ import { DrizzleOrderRepository } from '../modules/commerce/infrastructure/order
 import { DrizzleProductImageRepository } from '../modules/commerce/infrastructure/product-image-repository.js';
 import { DrizzleProductRepository } from '../modules/commerce/infrastructure/product-repository.js';
 import { DrizzleStockRepository } from '../modules/commerce/infrastructure/stock-repository.js';
+import {
+  DrizzleStorefrontCatalogue,
+  DrizzleStorefrontChannelRepository,
+} from '../modules/commerce/infrastructure/storefront-repository.js';
+import { CloudflareTurnstileVerifier } from '../modules/commerce/infrastructure/turnstile-verifier.js';
 import {
   BootstrapSuperAdminUseCase,
   ListPlatformAdminsUseCase,
@@ -136,6 +149,7 @@ export interface ContainerOverrides {
   readonly objectStorage?: ObjectStoragePort | null;
   readonly enableRateLimit?: boolean;
   readonly defaultRequirePlatformMfa?: boolean;
+  readonly turnstile?: TurnstileVerifierPort;
 }
 
 export interface AppContainer {
@@ -235,6 +249,12 @@ export interface AppContainer {
   readonly addVariant: AddVariantUseCase;
   readonly updateVariant: UpdateVariantUseCase;
   readonly archiveVariant: ArchiveVariantUseCase;
+  readonly authenticateStorefront: AuthenticateStorefrontUseCase;
+  readonly getStorefrontCatalog: GetStorefrontCatalogUseCase;
+  readonly listStorefrontProducts: ListStorefrontProductsUseCase;
+  readonly getStorefrontProduct: GetStorefrontProductUseCase;
+  readonly storefrontCheckout: StorefrontCheckoutUseCase;
+  readonly manageStorefrontChannels: ManageStorefrontChannelsUseCase;
   close(): Promise<void>;
 }
 
@@ -396,6 +416,48 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const createCustomer = new CreateCustomerUseCase(customerDeps);
   const updateCustomer = new UpdateCustomerUseCase(customerDeps);
   const archiveCustomer = new ArchiveCustomerUseCase(customerDeps);
+
+  const storeDirectory: StoreDirectoryPort = {
+    async findActiveStore(tenantId, officeId) {
+      const tenant = await tenancyRepo.findTenantById(tenantId);
+      const office = await tenancyRepo.findOfficeById(tenantId, officeId);
+      return tenant?.status === 'active' && office?.status === 'active'
+        ? { name: tenant.name }
+        : null;
+    },
+  };
+  const storefrontChannelRepo = new DrizzleStorefrontChannelRepository(db);
+  const storefrontDeps = {
+    images: productImageRepo,
+    storage: objectStorage,
+    channels: storefrontChannelRepo,
+    catalogue: new DrizzleStorefrontCatalogue(db),
+    stores: storeDirectory,
+    modules: officeModuleRepo,
+    fieldDefinitions: fieldDefinitionRepo,
+    officeSettings: officeSettingsRepo,
+    customers: customerRepo,
+    createOrder,
+    turnstile:
+      overrides.turnstile ??
+      new CloudflareTurnstileVerifier({
+        secretKey: env.TURNSTILE_SECRET_KEY,
+        required: env.NODE_ENV === 'production',
+        logger,
+      }),
+    auditLog,
+  };
+  const authenticateStorefront = new AuthenticateStorefrontUseCase(storefrontDeps);
+  const getStorefrontCatalog = new GetStorefrontCatalogUseCase(storefrontDeps);
+  const listStorefrontProducts = new ListStorefrontProductsUseCase(storefrontDeps);
+  const getStorefrontProduct = new GetStorefrontProductUseCase(storefrontDeps);
+  const storefrontCheckout = new StorefrontCheckoutUseCase(storefrontDeps);
+  const manageStorefrontChannels = new ManageStorefrontChannelsUseCase({
+    channels: storefrontChannelRepo,
+    modules: officeModuleRepo,
+    unitOfWork,
+    auditLog,
+  });
 
   const getAccessSnapshot = new GetAccessSnapshotUseCase(
     authzRepo,
@@ -664,6 +726,12 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     reorderProductImages,
     updateProductImage,
     deleteProductImage,
+    authenticateStorefront,
+    getStorefrontCatalog,
+    listStorefrontProducts,
+    getStorefrontProduct,
+    storefrontCheckout,
+    manageStorefrontChannels,
     close: async () => {
       await pool.end();
     },

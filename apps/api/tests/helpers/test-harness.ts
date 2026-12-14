@@ -39,6 +39,7 @@ export async function createTestHarness(
     enableRateLimit: overrides.enableRateLimit,
     // Never the developer's real bucket, whatever `.env` holds.
     objectStorage: overrides.objectStorage === null ? null : objectStorage,
+    turnstile: overrides.turnstile,
   });
 
   const migrationsFolder = path.resolve(import.meta.dirname, '../../drizzle');
@@ -57,6 +58,7 @@ export async function createTestHarness(
         "order_counters",
         "order_items",
         "orders",
+        "storefront_channels",
         "stock_movements",
         "product_images",
         "product_variants",

@@ -66,6 +66,8 @@ export const fieldDefinitions = pgTable(
     required: boolean('required').notNull().default(false),
     options: jsonb('options').$type<string[]>().notNull().default([]),
     sortOrder: integer('sort_order').notNull().default(0),
+    /** Whether the Storefront API may show this field's values to anyone. */
+    isPublic: boolean('is_public').notNull().default(false),
     retiredAt: timestamp('retired_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -260,6 +262,35 @@ export const customers = pgTable(
   ],
 );
 
+/** One office's website. Disabled, never deleted, so its orders keep their origin. */
+export const storefrontChannels = pgTable(
+  'storefront_channels',
+  {
+    id: uuid('id').primaryKey().$defaultFn(generateId),
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').notNull(),
+    name: text('name').notNull(),
+    /** Public by design: every visitor of the website can read it. */
+    publishableKey: text('publishable_key').notNull(),
+    /** Exact origins, such as `https://shop.example.com`. */
+    allowedOrigins: text('allowed_origins').array().notNull().default([]),
+    status: text('status', { enum: ['active', 'disabled'] })
+      .notNull()
+      .default('active'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'storefront_channels_tenant_office_fk',
+      columns: [t.tenantId, t.officeId],
+      foreignColumns: [offices.tenantId, offices.id],
+    }).onDelete('cascade'),
+    unique('storefront_channels_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
+    unique('storefront_channels_publishable_key_uq').on(t.publishableKey),
+  ],
+);
+
 export const orders = pgTable(
   'orders',
   {
@@ -285,6 +316,10 @@ export const orders = pgTable(
     currency: text('currency').notNull(),
     /** Tenant membership id. No FK, so the order outlives a removed member. */
     createdBy: uuid('created_by'),
+    source: text('source', { enum: ['admin', 'web'] })
+      .notNull()
+      .default('admin'),
+    storefrontChannelId: uuid('storefront_channel_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
@@ -300,6 +335,15 @@ export const orders = pgTable(
       name: 'orders_customer_fk',
       columns: [t.tenantId, t.officeId, t.customerId],
       foreignColumns: [customers.tenantId, customers.officeId, customers.id],
+    }),
+    foreignKey({
+      name: 'orders_storefront_channel_fk',
+      columns: [t.tenantId, t.officeId, t.storefrontChannelId],
+      foreignColumns: [
+        storefrontChannels.tenantId,
+        storefrontChannels.officeId,
+        storefrontChannels.id,
+      ],
     }),
     unique('orders_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
     uniqueIndex('orders_office_number_uq').on(t.officeId, t.number),

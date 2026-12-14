@@ -76,6 +76,17 @@ The browser uploads straight to R2 with a URL the API signs, and both the admin 
 
 Files stay in the bucket when a product is archived. Uploads that were never confirmed also stay; nothing removes them.
 
+## Storefront API
+
+Shop websites call `/api/storefront/v1` on the Render URL directly ([integration guide](storefront-integration.md)). It has its own CORS (the origins of each channel), and its rate limits live in the API process's memory: correct for the single instance, reset by a restart, and not shared if a second instance is added.
+
+| Variable | Value |
+| --- | --- |
+| `TURNSTILE_SECRET_KEY` | Secret of a Cloudflare Turnstile widget that lists every shop website's hostname. **Without it, every production checkout answers `400 TURNSTILE_FAILED`** |
+| `STOREFRONT_TRUSTED_PROXY_HOPS` | `1` (set by `render.yaml`): the `X-Forwarded-For` entry, counted from the right, that holds the shopper. Separate from `TRUSTED_PROXY_HOPS`, because these requests do not pass the client app's proxy |
+
+After the first deploy, check the hop count. The first storefront request of each process logs `storefront_forwarding_headers` with `forwardedForEntries`; if only the platform appends to `X-Forwarded-For`, that is the value to set. Then send 61 checkouts in a minute from one network (the 61st answers `429`), then one from another network. If that one answers `429` too, shoppers are sharing an address: raise `STOREFRONT_TRUSTED_PROXY_HOPS`.
+
 ## 1. Neon
 
 1. Create a project with PostgreSQL 18 in `aws-ap-southeast-1`; its default branch is production.

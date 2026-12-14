@@ -1,6 +1,6 @@
 # `modules/commerce` — Agent Guide
 
-Office-level commerce: which modules an office has, which custom fields its records carry (both rows, never code defaults), and its products, variants, product images, stock ledger, customers and orders.
+Office-level commerce: which modules an office has, which custom fields its records carry (both rows, never code defaults), and its products, variants, product images, stock ledger, customers, orders and the public Storefront API.
 
 ## What
 
@@ -10,7 +10,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 - [infrastructure/](infrastructure/): `office_modules`, `field_definitions` and `office_settings` (currency; written by [onboarding](../../cli/AGENTS.md) and office creation, never updated) schema and repositories.
 - [http/routes.ts](http/routes.ts), under `/api/v1/tenants/{tenantId}/offices/{officeId}`:
   - `GET /modules` (`office.module.read`), `PUT` / `DELETE /modules/{moduleKey}` (`office.module.enable` / `disable`)
-  - `GET /field-definitions?entity=` (`office.custom_field.read`), `POST /field-definitions` (`create`), `PATCH /field-definitions/{fieldId}` (`update`), `POST /field-definitions/{fieldId}/retire` (`retire`)
+  - `GET /field-definitions?entity=` (`office.custom_field.read`, or the entity's own read key; see How), `POST /field-definitions` (`create`), `PATCH /field-definitions/{fieldId}` (`update`), `POST /field-definitions/{fieldId}/retire` (`retire`)
 - [http/require-module-middleware.ts](http/require-module-middleware.ts): `createRequireModule(repo)('commerce')`, answering `403 MODULE_NOT_ENABLED`.
 - [domain/products.ts](domain/products.ts), [application/products.ts](application/products.ts): products and variants. Stock, SKU and price live on the variant.
 - [domain/stock.ts](domain/stock.ts), [application/stock-service.ts](application/stock-service.ts): `StockService.apply(tx, office, movement)`, the only writer of `stock_on_hand`.
@@ -38,11 +38,16 @@ Office-level commerce: which modules an office has, which custom fields its reco
   - `GET /orders?status&customerId&from&to&search&page&pageSize`, `GET /orders/{orderId}` (`office.commerce.order.read`)
   - `POST /orders` with an `Idempotency-Key` header (`order.create`)
   - `POST /orders/{orderId}/status` `{ status }` (`order.update`), `POST /orders/{orderId}/cancel` `{ reason }` (`order.cancel`)
+- [domain/storefront.ts](domain/storefront.ts), [application/storefront.ts](application/storefront.ts): the public catalogue and guest checkout. [application/storefront-channels.ts](application/storefront-channels.ts): `storefront_channels` (one office and its website origins), managed by [the CLI](../../cli/AGENTS.md) only.
+- [http/storefront-routes.ts](http/storefront-routes.ts), under `/api/storefront/v1` ([integration guide](../../../../../docs/storefront-integration.md)):
+  - `GET /catalog`, `GET /catalog/products?category&q&cursor&limit`, `GET /catalog/products/{productId}`
+  - `POST /checkout` with an `Idempotency-Key` header
 - Everything public is re-exported from [index.ts](index.ts) only.
 
 ## How
 
-- **Every commerce route** authorizes with `createAuthorizeActorMiddleware` at office scope, then mounts `requireModule('commerce')`, in that order; [http/commerce-route-helpers.ts](http/commerce-route-helpers.ts) does both. The routes above configure the office, so they do not require the module.
+- **Every `/api/v1` commerce route** authorizes with `createAuthorizeActorMiddleware` at office scope, then mounts `requireModule('commerce')`, in that order; [http/commerce-route-helpers.ts](http/commerce-route-helpers.ts) does both. The routes above configure the office, so they do not require the module.
+- **Reading field definitions:** [http/require-field-read-middleware.ts](http/require-field-read-middleware.ts). `office.custom_field.read` opens every entity; otherwise `product` needs `office.commerce.product.read`, `variant` `office.commerce.variant.read` and `customer` `office.crm.contact.read`. Without `entity` the list holds only the readable entities. `403` when none is readable. Create, update and retire need `office.custom_field.*`.
 - **Writing custom values:** pass the active definitions to `validateCustomFields`. Use `partial: false` on create and `partial: true` on update, store the result, and treat `null` as "remove this key". Do not validate on read.
 - **Scope:** every repository method takes `{ tenantId, officeId }`, so another office's id answers `404` (`FIELD_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND`, `CUSTOMER_NOT_FOUND`). Composite FKs tie every table to its office, and variants and movements to a parent in the same office.
 - **Definitions:** `entity`, `key` and `type` are immutable. `select` and `multiselect` need options; other types take none. A key is unique among non-retired rows of an office and entity (`409 FIELD_KEY_TAKEN`). A retired definition cannot be edited (`409 FIELD_RETIRED`).
@@ -55,13 +60,20 @@ Office-level commerce: which modules an office has, which custom fields its reco
 - **Creating an order:** one transaction takes the idempotency key, locks the customer, then the variants in id order, takes the office's next number, writes the order and calls `StockService.apply` per line. A repeat of the key with the same body returns the stored response; a different body is `409 IDEMPOTENCY_KEY_REUSED`. A failed create stores nothing, so the key can be retried.
 - **Order rules:** the client sends variant ids, quantities, discount and delivery fee, never prices. The same variant twice is one line. Items are snapshots and never read the catalog again. Status moves `pending -> confirmed -> shipped -> delivered`; cancel only from `pending` or `confirmed`, returning stock (`409 ORDER_INVALID_TRANSITION` otherwise; `409 STOCK_LIMIT_EXCEEDED` if the return would pass `MAX_STOCK`). Currency comes from the office's `office_settings` row, else `DEFAULT_CURRENCY`. `POST /tenants/{tenantId}/offices` takes an optional `currency`; without it the office copies that of the tenant's oldest office that has one (`OfficeCurrencyPort`, declared by `modules/tenancy`).
 - **Grants:** `tenant_owner` and `tenant_admin` hold all seven configuration keys and the product, variant, stock and contact (`office.crm.contact.read`, `create`, `update`, `archive`) keys, plus `office.commerce.order.read`, `create`, `update`, `cancel`. `office_manager` and `office_member` only read: `office.custom_field.read`, `office.commerce.product.read`, `office.commerce.variant.read`, `office.commerce.stock.read`, `office.commerce.stock.read_movements`, `office.crm.contact.read`, `office.commerce.order.read`. `office.module.*` keys are tenant-scoped in the catalog, so custom office roles cannot hold them.
+- **Storefront access:** no cookie, session or `authz` permission. `AuthenticateStorefrontUseCase` is the only check: an active channel key (`401 STOREFRONT_KEY_INVALID`, also for a suspended tenant or archived office), an `Origin` in its list (`403 STOREFRONT_ORIGIN_FORBIDDEN`), then the commerce module. The channel's office is the only scope; nothing in a request can name another. CORS is the router's own; `app.ts` keeps the admin CORS off these paths.
+- **Public data:** DTOs are built field by field. Only active products and variants, and only product fields whose definition has `is_public` (set by the onboarding template; no API sets it yet). Never stock counts, SKUs or thresholds: checkout stock errors are rewritten to name the variant id only.
+- **Web orders:** checkout goes through `CreateOrderUseCase.executeForStorefront`, with a `StorefrontActor` in place of an authorization decision, `source = 'web'` and the channel id. Idempotency keys are stored as `web {channelId} {key}`; admin keys hold no space. A replay is answered before Turnstile. The customer is found by phone (with or without `88`) or created, in the order's transaction, and an existing record is not changed; the order carries the name the shopper typed. Delivery fee and discount are 0. At most 20 of one variant per order.
+- **Abuse controls:** Turnstile (required in production), a 32 KB checkout body, and fixed-window rate limits per client IP and per key, held in memory.
 - **Access snapshot:** this module implements `OfficeModuleLookupPort` from `authz`, which fills `entitlements[].modules`.
-- **Tests:** `domain/custom-fields.test.ts`, `domain/orders.test.ts`, and `office-modules-and-fields`, `products-and-variants`, `stock-ledger`, `customers`, `orders`, `office-settings` and `product-images` in `apps/api/tests/integration/`, grouped into `happy paths` / `edge cases` / `error cases`.
+- **Tests:** `domain/custom-fields.test.ts`, `domain/orders.test.ts`, and `office-modules-and-fields`, `products-and-variants`, `stock-ledger`, `customers`, `orders`, `office-settings`, `product-images` and `storefront` in `apps/api/tests/integration/`, plus `domain/storefront.test.ts`, grouped into `happy paths` / `edge cases` / `error cases`.
 
 ## Why
 
 - **Direct uploads:** file bytes never pass through the API, which runs on a small instance with a 1 MB body limit.
+- **A storefront is one office:** the office that sells and fulfils, so a shopper never picks one.
+- **The publishable key is stored in clear:** every visitor of the website can read it, so hashing it would protect nothing.
 - **No currency change:** stored prices carry no currency, so changing it would relabel them without converting.
+- **Field read follows the entity:** a definition describes the form, not shop data, so staff who may read a record can read its fields.
 - **Rows, not defaults:** onboarding (#17) and a later field editor write the same tables, so changing a shop needs no deploy.
 - **Retire instead of delete:** stored record values stay readable, and the key can be reused in a new row.
 - **New rules apply to new writes only:** making a field required or removing an option must not break reads of older records.

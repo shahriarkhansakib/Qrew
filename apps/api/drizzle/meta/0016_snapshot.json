@@ -1,5 +1,5 @@
 {
-  "id": "dbc8bb3f-a0b9-4fa8-9fed-a1737f69e95b",
+  "id": "2eefaf5e-0670-45a7-b0e7-5e68f7e5e1ac",
   "prevId": "6e9d501c-303c-4e15-828e-a4485a21d2d7",
   "version": "7",
   "dialect": "postgresql",
@@ -1457,6 +1457,13 @@
           "notNull": true,
           "default": 0
         },
+        "is_public": {
+          "name": "is_public",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "retired_at": {
           "name": "retired_at",
           "type": "timestamp with time zone",
@@ -2083,6 +2090,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'admin'"
+        },
+        "storefront_channel_id": {
+          "name": "storefront_channel_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2252,6 +2272,23 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "orders_storefront_channel_fk": {
+          "name": "orders_storefront_channel_fk",
+          "tableFrom": "orders",
+          "tableTo": "storefront_channels",
+          "columnsFrom": [
+            "tenant_id",
+            "office_id",
+            "storefront_channel_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "office_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2271,193 +2308,6 @@
         "orders_amounts_check": {
           "name": "orders_amounts_check",
           "value": "\"orders\".\"discount_minor\" >= 0 AND \"orders\".\"delivery_fee_minor\" >= 0 AND \"orders\".\"discount_minor\" <= \"orders\".\"subtotal_minor\" AND \"orders\".\"total_minor\" = \"orders\".\"subtotal_minor\" - \"orders\".\"discount_minor\" + \"orders\".\"delivery_fee_minor\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.product_images": {
-      "name": "product_images",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "office_id": {
-          "name": "office_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "product_id": {
-          "name": "product_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "variant_id": {
-          "name": "variant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "storage_key": {
-          "name": "storage_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content_type": {
-          "name": "content_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bytes": {
-          "name": "bytes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "width": {
-          "name": "width",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "height": {
-          "name": "height",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "alt": {
-          "name": "alt",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "product_images_product_idx": {
-          "name": "product_images_product_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "office_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "product_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "position",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "product_images_product_fk": {
-          "name": "product_images_product_fk",
-          "tableFrom": "product_images",
-          "tableTo": "products",
-          "columnsFrom": [
-            "tenant_id",
-            "office_id",
-            "product_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "office_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "product_images_variant_fk": {
-          "name": "product_images_variant_fk",
-          "tableFrom": "product_images",
-          "tableTo": "product_variants",
-          "columnsFrom": [
-            "tenant_id",
-            "office_id",
-            "variant_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "office_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "product_images_storage_key_uq": {
-          "name": "product_images_storage_key_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "storage_key"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "product_images_bytes_check": {
-          "name": "product_images_bytes_check",
-          "value": "\"product_images\".\"bytes\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -2962,6 +2812,110 @@
           "value": "\"stock_movements\".\"stock_after\" >= 0"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.storefront_channels": {
+      "name": "storefront_channels",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "office_id": {
+          "name": "office_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "publishable_key": {
+          "name": "publishable_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "allowed_origins": {
+          "name": "allowed_origins",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "storefront_channels_tenant_office_fk": {
+          "name": "storefront_channels_tenant_office_fk",
+          "tableFrom": "storefront_channels",
+          "tableTo": "offices",
+          "columnsFrom": [
+            "tenant_id",
+            "office_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "storefront_channels_tenant_office_id_uq": {
+          "name": "storefront_channels_tenant_office_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "office_id",
+            "id"
+          ]
+        },
+        "storefront_channels_publishable_key_uq": {
+          "name": "storefront_channels_publishable_key_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "publishable_key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.office_assignment_roles": {
