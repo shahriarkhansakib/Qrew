@@ -401,7 +401,13 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const listOfficeAuditLogs = new ListOfficeAuditLogsUseCase(authzRepo, userDirectory);
   const listPlatformAuditLogs = new ListPlatformAuditLogsUseCase(authzRepo, userDirectory);
 
-  const createTenant = new CreateTenantUseCase(tenancyRepo, authzRepo, unitOfWork, auditLog);
+  const createTenant = new CreateTenantUseCase(
+    tenancyRepo,
+    authzRepo,
+    unitOfWork,
+    auditLog,
+    env.SELF_SERVICE_TENANTS_ENABLED,
+  );
   const listUserTenants = new ListUserTenantsUseCase(tenancyRepo, authzRepo);
   const createOffice = new CreateOfficeUseCase(
     tenancyRepo,

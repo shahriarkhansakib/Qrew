@@ -19,6 +19,8 @@ function load(values: Record<string, string>) {
     SMTP_PASSWORD: '',
     EMAIL_TRANSPORT: '',
     BREVO_API_KEY: '',
+    PUBLIC_SIGN_UP_ENABLED: '',
+    SELF_SERVICE_TENANTS_ENABLED: '',
     ...values,
   };
   for (const [key, value] of Object.entries(all)) vi.stubEnv(key, value);
@@ -122,5 +124,50 @@ describe('loadEnv email transport', () => {
     it('refuses an unknown transport', () => {
       expect(() => load({ EMAIL_TRANSPORT: 'sendmail' })).toThrow(/EMAIL_TRANSPORT/);
     });
+  });
+});
+
+describe('loadEnv provisioning flags', () => {
+  const flags = (values: Record<string, string>) => {
+    const env = load({ ...MAIL, ...values });
+    return [env.PUBLIC_SIGN_UP_ENABLED, env.SELF_SERVICE_TENANTS_ENABLED];
+  };
+
+  describe('happy', () => {
+    it('turns both off in production by default', () => {
+      expect(flags({ NODE_ENV: 'production' })).toEqual([false, false]);
+    });
+
+    it.each(['development', 'test'])('turns both on in %s by default', (NODE_ENV) => {
+      expect(flags({ NODE_ENV })).toEqual([true, true]);
+    });
+  });
+
+  describe('edge', () => {
+    it('lets an explicit value override the default', () => {
+      expect(
+        flags({
+          NODE_ENV: 'production',
+          PUBLIC_SIGN_UP_ENABLED: 'true',
+          SELF_SERVICE_TENANTS_ENABLED: 'true',
+        }),
+      ).toEqual([true, true]);
+      expect(
+        flags({
+          NODE_ENV: 'development',
+          PUBLIC_SIGN_UP_ENABLED: 'false',
+          SELF_SERVICE_TENANTS_ENABLED: 'false',
+        }),
+      ).toEqual([false, false]);
+    });
+  });
+
+  describe('error', () => {
+    it.each(['PUBLIC_SIGN_UP_ENABLED', 'SELF_SERVICE_TENANTS_ENABLED'])(
+      'refuses a %s value other than true or false',
+      (key) => {
+        expect(() => load({ [key]: 'no' })).toThrow(new RegExp(key));
+      },
+    );
   });
 });
