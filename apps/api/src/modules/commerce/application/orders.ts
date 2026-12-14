@@ -177,10 +177,12 @@ function replayed(earlier: StoredResponse, requestHash: string): OrderDetailDto 
     );
   }
   // A response stored before orders had a source was a staff order.
+  const stored = earlier.responseBody as Omit<OrderDetailDto, 'source' | 'storefrontChannelId'> &
+    Partial<Pick<OrderDetailDto, 'source' | 'storefrontChannelId'>>;
   return {
-    source: 'admin',
-    storefrontChannelId: null,
-    ...(earlier.responseBody as OrderDetailDto),
+    ...stored,
+    source: stored.source ?? 'admin',
+    storefrontChannelId: stored.storefrontChannelId ?? null,
   };
 }
 
