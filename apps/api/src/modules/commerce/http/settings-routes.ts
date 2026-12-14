@@ -29,7 +29,7 @@ export function createSettingsRouter(
     defaultHook: openApiDefaultHook,
   });
 
-  // Every office role that works with commerce records can read the catalog.
+  // All system and onboarding-template office roles hold this; a custom role may not.
   createCommerceGuard(router, deps)('GET', '/settings', PERMISSIONS.OFFICE_COMMERCE_PRODUCT_READ);
 
   router.openapi(getOfficeSettingsRoute, async (c) => {

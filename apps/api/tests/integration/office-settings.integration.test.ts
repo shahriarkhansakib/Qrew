@@ -1,5 +1,6 @@
 import { ApiErrorSchema, CommerceOfficeSettingsDtoSchema } from '@qrew/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import template from '../../src/cli/templates/ecommerce-basic.json' with { type: 'json' };
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asTenantId, type Permission } from '../../src/modules/authz/index.js';
 import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
@@ -152,11 +153,9 @@ describe('Office commerce settings', () => {
 
     it('answers order staff of the office', async () => {
       const s = await seedShop('staff');
-      const member = await seedMember(s, 'order-staff', [
-        'office.commerce.order.read',
-        'office.commerce.order.create',
-        'office.commerce.product.read',
-      ]);
+      const orderStaff = template.roles.find((role) => role.key === 'order-staff');
+      if (!orderStaff) throw new Error('the template has no order-staff role');
+      const member = await seedMember(s, orderStaff.key, orderStaff.permissions as Permission[]);
 
       await expectCurrency(member, settingsPath(s.tenant.id, s.north.id), 'BDT');
     });
