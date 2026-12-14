@@ -167,30 +167,28 @@ describe('Provisioning flags', () => {
         const { socialProviders } = await harness.container.auth.$context;
         const google = socialProviders.find((provider) => provider.id === 'google');
         if (!google) throw new Error('Google provider is not registered');
-        // Stands in for Google: the token is genuine and belongs to someone with no account.
-        const verify = vi.spyOn(google, 'verifyIdToken').mockResolvedValue(true);
-        const profile = vi.spyOn(google, 'getUserInfo').mockResolvedValue({
-          user: {
-            id: 'google-stranger',
-            email: 'stranger@example.test',
-            name: 'Stranger',
-            emailVerified: true,
-          },
-          data: {},
-        });
+        // Only the signature check is replaced: the token stands for a genuine Google user.
+        const original = google.idToken;
+        google.idToken = { verify: async () => true };
+        const claims = {
+          sub: 'google-stranger',
+          email: 'stranger@example.test',
+          email_verified: true,
+          name: 'Stranger',
+        };
+        const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
         try {
           const res = await post(harness, '/api/auth/sign-in/social', {
             provider: 'google',
-            idToken: { token: 'stub' },
+            idToken: { token: `${part({ alg: 'RS256' })}.${part(claims)}.signature` },
             requestSignUp: true,
           });
 
           expect(res.status).toBe(401);
-          expect(profile).toHaveBeenCalled();
+          expect(await res.json()).toMatchObject({ code: 'OAUTH_LINK_ERROR' });
           expect(await count(harness, 'user')).toBe(0);
         } finally {
-          verify.mockRestore();
-          profile.mockRestore();
+          google.idToken = original;
         }
       });
 
