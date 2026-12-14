@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import type { AppContainer } from '../../composition/container.js';
 import { DrizzleAuditRepository, DrizzleUnitOfWork } from '../../db/client.js';
+import { withResetPasswordEmailFormatter } from '../../modules/authn/infrastructure/better-auth.js';
 import {
   DrizzleFieldDefinitionRepository,
   DrizzleOfficeModuleRepository,
@@ -12,6 +13,7 @@ import {
   type OnboardShopResult,
   OnboardShopUseCase,
 } from './onboard-shop.js';
+import { buildOwnerSetupEmail } from './setup-email.js';
 import { loadTemplate, type OnboardingTemplate } from './template.js';
 
 export interface OnboardOutput extends OnboardShopResult {
@@ -114,18 +116,26 @@ export async function runOnboard(
     return { ...result, setupEmail: 'not_needed' };
   }
 
-  return { ...result, setupEmail: await sendSetupEmail(input.data.ownerEmail, deps) };
+  return {
+    ...result,
+    setupEmail: await sendSetupEmail(input.data.ownerEmail, input.data.tenantName, deps),
+  };
 }
 
 /** Runs after the commit: the shop stands even if mail is down, and "Forgot password" resends. */
 async function sendSetupEmail(
   email: string,
+  shopName: string,
   { container, emailFailed }: RunOnboardDeps,
 ): Promise<'sent' | 'failed'> {
   try {
-    await container.auth.api.requestPasswordReset({
-      body: { email, redirectTo: `${container.env.WEB_PUBLIC_ORIGIN}/reset-password` },
-    });
+    await withResetPasswordEmailFormatter(
+      ({ url }) => buildOwnerSetupEmail(shopName, url),
+      () =>
+        container.auth.api.requestPasswordReset({
+          body: { email, redirectTo: `${container.env.WEB_PUBLIC_ORIGIN}/reset-password` },
+        }),
+    );
   } catch (error) {
     container.logger.error({ err: error }, 'Owner setup email could not be requested');
     return 'failed';

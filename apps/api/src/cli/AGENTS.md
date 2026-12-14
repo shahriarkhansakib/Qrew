@@ -11,14 +11,14 @@ Operator commands that run against the database directly: onboarding, super admi
   pnpm --filter @qrew/api onboard --tenant-name "Rahim Traders" --tenant-slug rahim-traders --office-name "Main Shop" --office-slug main-shop --currency BDT --owner-email owner@example.com --owner-name Rahim --template ecommerce-basic [--dry-run]
   ```
 
-- [onboarding/](onboarding/): `run-onboard.ts` (flags and wiring), `onboard-shop.ts` (the use case), `template.ts` (Zod schema and loader).
+- [onboarding/](onboarding/): `run-onboard.ts` (flags and wiring), `onboard-shop.ts` (the use case), `setup-email.ts` (new-owner setup email template), `template.ts` (Zod schema and loader).
 - [templates/](templates/): one JSON file per template, `{ modules[], roles[{ key, name, scope, permissions[] }], fields[{ entity, key, label, type, required, options }] }`.
 
 ## How
 
 - **All or nothing:** flags and the whole template are validated first, then one `UnitOfWork` writes the tenant, owner, office, currency, modules, roles, fields and audit events.
 - **Re-run:** the same tenant slug, owner and office slug answers `already_exists` and writes nothing. Any other use of a taken tenant slug fails.
-- **Owner:** a new account gets a random password nobody sees, then a password-setup email after the commit (`setupEmail: failed` means they use "Forgot password"; the link lasts an hour). An existing verified account is reused. An unverified account or a platform administrator is refused.
+- **Owner:** a new account gets a random password nobody sees, then a `"Set up your Qrew account"` email naming the shop after the commit (`withResetPasswordEmailFormatter` scopes the template around `requestPasswordReset`; `setupEmail: failed` means they use "Forgot password"; the link lasts an hour). An existing verified account is reused. An unverified account or a platform administrator is refused.
 - **Templates:** list permission keys one by one; a key that is unknown, inactive or not allowed for the role's scope fails. A new catalog key is not added to existing templates.
 - **Tests:** `onboarding/template.test.ts` and `apps/api/tests/integration/onboard-cli.integration.test.ts`.
 
