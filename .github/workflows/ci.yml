@@ -60,6 +60,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Mark workspace as a safe Git directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - name: Decide whether E2E runs
         id: e2e
         run: |
@@ -70,7 +73,6 @@ jobs:
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
           outside=$(echo "$changed" | grep -vE '^(apps/api/src/modules/commerce/|apps/api/src/composition/container\.ts$|apps/api/src/cli/|packages/contracts/src/(commerce[^/]*|index)\.ts$|apps/api/tests/|apps/api/drizzle/|docs/|\.agents/|\.claude/|.*\.md$|render\.yaml$|\.env\.example$)' || true)
           if [ -n "$outside" ]; then
