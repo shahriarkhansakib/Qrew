@@ -48,6 +48,7 @@ import {
   DisableOfficeModuleUseCase,
   EnableOfficeModuleUseCase,
   GetCustomerUseCase,
+  GetOfficeSettingsUseCase,
   GetOrderUseCase,
   GetProductUseCase,
   ListCustomersUseCase,
@@ -197,6 +198,7 @@ export interface AppContainer {
   readonly createFieldDefinition: CreateFieldDefinitionUseCase;
   readonly updateFieldDefinition: UpdateFieldDefinitionUseCase;
   readonly retireFieldDefinition: RetireFieldDefinitionUseCase;
+  readonly getOfficeSettings: GetOfficeSettingsUseCase;
   readonly listCustomers: ListCustomersUseCase;
   readonly getCustomer: GetCustomerUseCase;
   readonly createCustomer: CreateCustomerUseCase;
@@ -363,6 +365,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   };
+  const getOfficeSettings = new GetOfficeSettingsUseCase(officeSettingsRepo);
   const listCustomers = new ListCustomersUseCase(customerDeps);
   const getCustomer = new GetCustomerUseCase(customerDeps);
   const createCustomer = new CreateCustomerUseCase(customerDeps);
@@ -608,6 +611,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     createFieldDefinition,
     updateFieldDefinition,
     retireFieldDefinition,
+    getOfficeSettings,
     listCustomers,
     getCustomer,
     createCustomer,

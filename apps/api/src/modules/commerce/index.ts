@@ -17,6 +17,7 @@ export {
   EnableOfficeModuleUseCase,
   ListOfficeModulesUseCase,
 } from './application/office-modules.js';
+export { GetOfficeSettingsUseCase } from './application/office-settings.js';
 export {
   CancelOrderUseCase,
   CreateOrderUseCase,
@@ -62,4 +63,5 @@ export { createOrderRouter } from './http/order-routes.js';
 export { createProductRouter } from './http/product-routes.js';
 export { createRequireModule } from './http/require-module-middleware.js';
 export { createCommerceRouter } from './http/routes.js';
+export { createSettingsRouter } from './http/settings-routes.js';
 export { createStockRouter } from './http/stock-routes.js';

@@ -12,6 +12,12 @@ export const OfficeModuleDtoSchema = z.object({
 });
 export type OfficeModuleDto = z.infer<typeof OfficeModuleDtoSchema>;
 
+export const CommerceOfficeSettingsDtoSchema = z.object({
+  /** ISO 4217 code of the office's money. Set when the office is created, never changed. */
+  currency: z.string().regex(/^[A-Z]{3}$/),
+});
+export type CommerceOfficeSettingsDto = z.infer<typeof CommerceOfficeSettingsDtoSchema>;
+
 export const CustomFieldEntitySchema = z.enum(['product', 'variant', 'customer']);
 export type CustomFieldEntity = z.infer<typeof CustomFieldEntitySchema>;
 
