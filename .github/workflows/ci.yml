@@ -19,6 +19,9 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
       options: --ipc=host
+    defaults:
+      run:
+        shell: bash
 
     services:
       postgres:
