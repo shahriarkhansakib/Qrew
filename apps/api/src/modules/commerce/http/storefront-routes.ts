@@ -13,6 +13,7 @@ import {
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { PayloadTooLargeError, RateLimitError } from '../../../shared/errors.js';
+import type { AppLogger } from '../../../shared/logger.js';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
 import type {
   AuthenticateStorefrontUseCase,
@@ -99,9 +100,11 @@ export function createStorefrontRouter(deps: {
   readonly getStorefrontProduct: GetStorefrontProductUseCase;
   readonly storefrontCheckout: StorefrontCheckoutUseCase;
   readonly trustedProxyHops: number;
+  readonly logger: Pick<AppLogger, 'info'>;
 }): OpenAPIHono<StorefrontEnv> {
   const router = new OpenAPIHono<StorefrontEnv>({ defaultHook: openApiDefaultHook });
   const limiter = new FixedWindowRateLimiter();
+  let forwardingLogged = false;
 
   const limit = (c: Context, scope: keyof typeof LIMITS, by: 'ip' | 'key', value: string) => {
     const wait = limiter.hit(`${scope}:${by}:${value}`, LIMITS[scope][by], WINDOW_MS);
@@ -121,6 +124,14 @@ export function createStorefrontRouter(deps: {
     const clientIp = clientIpOf(c.req.raw.headers, deps.trustedProxyHops);
     const scope = c.req.path === CHECKOUT_PATH ? 'checkout' : 'catalogue';
     c.header('Vary', 'Origin');
+    // Once per process, to check `STOREFRONT_TRUSTED_PROXY_HOPS`. A count, no addresses.
+    if (!forwardingLogged && c.req.method !== 'OPTIONS') {
+      forwardingLogged = true;
+      const forwardedForEntries = (c.req.header('x-forwarded-for') ?? '')
+        .split(',')
+        .filter((entry) => entry.trim()).length;
+      deps.logger.info({ forwardedForEntries }, 'storefront_forwarding_headers');
+    }
     const isKnownOrigin = async () =>
       origin !== undefined && (await deps.authenticateStorefront.isOriginAllowed(origin));
 
@@ -155,7 +166,11 @@ export function createStorefrontRouter(deps: {
     }
     // `execute` accepted it, so it is one of the channel's origins.
     allow(c, origin as string);
-    limit(c, scope, 'key', context.channel.id);
+    // Checkout counts against the key only after Turnstile, so a script holding the public key
+    // cannot use up every shopper's allowance.
+    if (scope === 'catalogue') {
+      limit(c, scope, 'key', context.channel.id);
+    }
     c.set('storefront', context);
     c.set('clientIp', clientIp);
     await next();
@@ -195,6 +210,7 @@ export function createStorefrontRouter(deps: {
       idempotencyKey: c.req.valid('header')['idempotency-key'],
       request: c.req.valid('json'),
       clientIp: c.get('clientIp'),
+      admit: () => limit(c, 'checkout', 'key', c.get('storefront').channel.id),
     });
     return c.json(order, 201);
   });

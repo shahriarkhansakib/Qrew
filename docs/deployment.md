@@ -53,7 +53,7 @@ Shop websites call `/api/storefront/v1` on the Render URL directly ([integration
 | `TURNSTILE_SECRET_KEY` | Secret of a Cloudflare Turnstile widget that lists every shop website's hostname. **Without it, every production checkout answers `400 TURNSTILE_FAILED`** |
 | `STOREFRONT_TRUSTED_PROXY_HOPS` | `1` (set by `render.yaml`): the `X-Forwarded-For` entry, counted from the right, that holds the shopper. Separate from `TRUSTED_PROXY_HOPS`, because these requests do not pass the client app's proxy |
 
-After the first deploy, check the hop count: send 11 checkouts in a minute from one network (the 11th answers `429`), then one from another network. If that one answers `429` too, shoppers are sharing an address: raise `STOREFRONT_TRUSTED_PROXY_HOPS`.
+After the first deploy, check the hop count. The first storefront request of each process logs `storefront_forwarding_headers` with `forwardedForEntries`; if only the platform appends to `X-Forwarded-For`, that is the value to set. Then send 11 checkouts in a minute from one network (the 11th answers `429`), then one from another network. If that one answers `429` too, shoppers are sharing an address: raise `STOREFRONT_TRUSTED_PROXY_HOPS`.
 
 ## 1. Neon
 

@@ -37,6 +37,8 @@ Prices are integers in **minor units** (`25000` is ৳250.00). `available` says 
 
 **Turnstile:** a token works once. After any failed checkout, reset the widget and send the new token.
 
+**Quantity:** at most 20 of one variant per order.
+
 **Delivery fee:** web orders have none yet, so `totalMinor` is the sum of the lines. Say on the site how delivery is charged.
 
 ## 3. Client
@@ -73,7 +75,7 @@ export interface CheckoutInput {
   address: string;
   district: string;
   note?: string;
-  /** 1 to 50 lines. */
+  /** 1 to 50 lines, at most 20 of one variant. */
   lines: { variantId: string; quantity: number }[];
   turnstileToken: string;
 }
@@ -162,6 +164,7 @@ Every error is `{ "error": { "code", "message", "details"?, "requestId" } }`.
 | 403 | `MODULE_NOT_ENABLED` | The store is not selling |
 | 400 | `TURNSTILE_FAILED` | Human check failed, missing or already used |
 | 404 | `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND` | Not sold by this store: refresh the cart |
+| 400 | `MALFORMED_REQUEST` | The body is not valid JSON |
 | 409 | `INSUFFICIENT_STOCK` | `details` names each short line (`lines.0.quantity`) and variant |
 | 409 | `RECORD_ARCHIVED` | A variant in the cart is no longer sold |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | The key was used for a different cart |
@@ -169,4 +172,4 @@ Every error is `{ "error": { "code", "message", "details"?, "requestId" } }`.
 | 422 | `VALIDATION_ERROR` | `details` names the fields. Phones are Bangladesh mobiles (`01XXXXXXXXX`, `+880…`) |
 | 429 | `RATE_LIMITED` | Wait `Retry-After` seconds |
 
-**Limits per minute:** 10 checkouts and 300 catalogue requests per visitor address; 120 checkouts and 1200 catalogue requests per key.
+**Limits per minute:** 10 checkouts and 300 catalogue requests per visitor address; 120 checkouts that passed the human check and 1200 catalogue requests per key.

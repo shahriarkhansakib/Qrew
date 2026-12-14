@@ -445,6 +445,84 @@ describe('Storefront API', () => {
     });
   });
 
+  describe('concurrency and tenants', () => {
+    async function stockOf(cookie: string, shop: string, productId: string) {
+      const res = await admin(cookie, 'GET', `${shop}/products/${productId}`);
+      return ProductDetailDtoSchema.parse(await res.json()).variants[0]?.stockOnHand;
+    }
+
+    it('sells the last unit once', async () => {
+      const { cookie, shop, site } = await seedShop();
+      const { variantId, productId } = await createProduct(cookie, shop, 'Last', 1);
+      const results = await Promise.all(
+        ['01712345678', '01812345678'].map((phone) =>
+          checkout(site.publishableKey, order(variantId, 1, phone)),
+        ),
+      );
+      expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
+      expect(await stockOf(cookie, shop, productId)).toBe(0);
+      expect(await count('orders')).toBe(1);
+    });
+
+    it('makes one customer for two orders from one new phone', async () => {
+      const { cookie, shop, site } = await seedShop();
+      const first = await createProduct(cookie, shop, 'One', 5);
+      const second = await createProduct(cookie, shop, 'Two', 5);
+      const results = await Promise.all(
+        [first, second].map(({ variantId }) => checkout(site.publishableKey, order(variantId))),
+      );
+      expect(results.map((res) => res.status)).toEqual([201, 201]);
+      expect(await count('customers')).toBe(1);
+    });
+
+    it('places one order for parallel requests with one key', async () => {
+      const { cookie, shop, site } = await seedShop();
+      const { variantId, productId } = await createProduct(cookie, shop, 'Once', 5);
+      const results = await Promise.all(
+        [1, 2].map(() => checkout(site.publishableKey, order(variantId), 'double-click')),
+      );
+      expect(results.map((res) => res.status)).toEqual([201, 201]);
+      const [first, second] = await Promise.all(results.map((res) => res.json()));
+      expect(first).toEqual(second);
+      expect(await stockOf(cookie, shop, productId)).toBe(4);
+    });
+
+    it('keeps one tenant’s products and customers out of another’s website', async () => {
+      const { cookie, shop, site } = await seedShop();
+      const { variantId } = await createProduct(cookie, shop, 'Mine', 5);
+      expect((await checkout(site.publishableKey, order(variantId))).status).toBe(201);
+
+      const { tenancyRepo, officeModuleRepo } = harness.container;
+      const tenant = await tenancyRepo.insertTenant({ name: 'Other', slug: 'other-shop' });
+      const tenantId = asTenantId(tenant.id);
+      const office = await tenancyRepo.insertOffice({ tenantId, name: 'main', slug: 'main' });
+      await officeModuleRepo.enableModule({
+        tenantId,
+        officeId: asOfficeId(office.id),
+        moduleKey: 'commerce',
+        enabledBy: null,
+      });
+      const { channels } = await cli(
+        'create',
+        '--tenant-slug',
+        'other-shop',
+        '--office-slug',
+        'main',
+        '--name',
+        'Other website',
+        '--origin',
+        ORIGIN,
+      );
+      const other = channels[0]?.publishableKey as string;
+
+      const listed = await store(other, '/catalog/products');
+      expect(await listed.json()).toEqual({ items: [], nextCursor: null });
+      await expectError(await checkout(other, order(variantId)), 404, 'VARIANT_NOT_FOUND');
+      expect(await count('customers')).toBe(1);
+      expect(await count('orders')).toBe(1);
+    });
+  });
+
   describe('error cases', () => {
     it('refuses bad keys, foreign origins and disabled channels', async () => {
       const { site, branchSite } = await seedShop();
@@ -510,6 +588,14 @@ describe('Storefront API', () => {
       ]);
       const invalid = [
         order(variantId, 0),
+        order(variantId, 21),
+        {
+          ...good,
+          lines: [
+            { variantId, quantity: 11 },
+            { variantId, quantity: 10 },
+          ],
+        },
         { ...good, lines: Array.from({ length: 51 }, () => ({ variantId, quantity: 1 })) },
         order(variantId, 1, '12345'),
         { ...good, discountMinor: 100 },
@@ -559,6 +645,22 @@ describe('Storefront API', () => {
       await expectError(limited, 429, 'RATE_LIMITED');
       // The catalogue has its own, larger allowance.
       expect((await store(site.publishableKey, '/catalog')).status).toBe(200);
+    });
+
+    it('answers a broken body with 400, not an internal error', async () => {
+      const { site } = await seedShop();
+      const res = await harness.app.request(`${BASE}/checkout`, {
+        method: 'POST',
+        headers: {
+          origin: ORIGIN,
+          'x-forwarded-for': ip,
+          'x-qrew-storefront-key': site.publishableKey,
+          'content-type': 'application/json',
+          'idempotency-key': 'broken',
+        },
+        body: '{"lines":',
+      });
+      await expectError(res, 400, 'MALFORMED_REQUEST');
     });
 
     it('refuses bad CLI input', async () => {

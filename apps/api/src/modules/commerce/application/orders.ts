@@ -176,7 +176,12 @@ function replayed(earlier: StoredResponse, requestHash: string): OrderDetailDto 
       'This Idempotency-Key was already used for a different request',
     );
   }
-  return earlier.responseBody as OrderDetailDto;
+  // A response stored before orders had a source was a staff order.
+  return {
+    source: 'admin',
+    storefrontChannelId: null,
+    ...(earlier.responseBody as OrderDetailDto),
+  };
 }
 
 export class CreateOrderUseCase {

@@ -213,6 +213,8 @@ export class StorefrontCheckoutUseCase {
     readonly idempotencyKey: string;
     readonly request: StorefrontCheckoutRequest;
     readonly clientIp: string | undefined;
+    /** Runs for a new order once a person is confirmed; throws to refuse it. */
+    readonly admit: () => void;
   }): Promise<StorefrontCheckoutDto> {
     const { context, request, clientIp } = input;
     const { channel } = context;
@@ -228,6 +230,7 @@ export class StorefrontCheckoutUseCase {
       if (!(await this.deps.turnstile.verify(turnstileToken, clientIp))) {
         throw new BadRequestError('TURNSTILE_FAILED', 'The human check failed. Try again.');
       }
+      input.admit();
       const actor: StorefrontActor = {
         actorKind: 'storefront_channel',
         actorUserId: null,

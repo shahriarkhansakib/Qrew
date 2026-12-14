@@ -4,6 +4,7 @@ import { Scalar } from '@scalar/hono-api-reference';
 import { sql } from 'drizzle-orm';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
+import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import { secureHeaders } from 'hono/secure-headers';
 import { ZodError } from 'zod';
@@ -27,7 +28,7 @@ import {
 } from './modules/commerce/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import { createTenancyRouter } from './modules/tenancy/index.js';
-import { AppError, PayloadTooLargeError } from './shared/errors.js';
+import { AppError, BadRequestError, PayloadTooLargeError } from './shared/errors.js';
 import { openApiDefaultHook } from './shared/openapi.js';
 import { rejectNulCharacters } from './shared/reject-nul-characters.js';
 
@@ -135,8 +136,15 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
   );
   app.use('/api/*', rejectNulCharacters);
 
-  app.onError((err, c) => {
+  app.onError((error, c) => {
     const reqId = c.get('requestId') ?? 'unknown';
+    // Anyone can send a broken body to the Storefront API; that is not an internal error.
+    const err =
+      error instanceof HTTPException &&
+      error.status === 400 &&
+      c.req.path.startsWith(`${STOREFRONT_PATH}/`)
+        ? new BadRequestError('MALFORMED_REQUEST', 'The request body is not valid JSON')
+        : error;
 
     if (err instanceof AppError) {
       if (err.statusCode >= 500) {
@@ -239,6 +247,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       getStorefrontProduct: container.getStorefrontProduct,
       storefrontCheckout: container.storefrontCheckout,
       trustedProxyHops: container.env.STOREFRONT_TRUSTED_PROXY_HOPS,
+      logger: container.logger,
     }),
   );
   app.route(

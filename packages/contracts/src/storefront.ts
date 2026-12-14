@@ -5,12 +5,16 @@
  */
 import { z } from 'zod';
 import { OrderStatusSchema } from './commerce-orders.js';
-import { MAX_STOCK } from './commerce-products.js';
 import { UuidV7Schema } from './common.js';
 
 /** Names the storefront channel. It is public by design. */
 export const STOREFRONT_KEY_HEADER = 'X-Qrew-Storefront-Key';
 export const STOREFRONT_MAX_ORDER_LINES = 50;
+/**
+ * The most of one variant a guest may order at once. It keeps one unpaid order from taking all
+ * the stock, and stops stock counts above it from being probed.
+ */
+export const STOREFRONT_MAX_QUANTITY = 20;
 
 export const StorefrontCatalogDtoSchema = z.object({
   storeName: z.string(),
@@ -88,11 +92,27 @@ export const StorefrontCheckoutRequestSchema = z.strictObject({
     .array(
       z.strictObject({
         variantId: UuidV7Schema,
-        quantity: z.number().int().min(1).max(MAX_STOCK),
+        quantity: z.number().int().min(1).max(STOREFRONT_MAX_QUANTITY),
       }),
     )
     .min(1)
-    .max(STOREFRONT_MAX_ORDER_LINES),
+    .max(STOREFRONT_MAX_ORDER_LINES)
+    // A variant split over several lines still counts as one.
+    .superRefine((lines, ctx) => {
+      const totals = new Map<string, number>();
+      for (const [index, { variantId, quantity }] of lines.entries()) {
+        const id = variantId.toLowerCase();
+        const total = (totals.get(id) ?? 0) + quantity;
+        totals.set(id, total);
+        if (total > STOREFRONT_MAX_QUANTITY) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [index, 'quantity'],
+            message: `At most ${STOREFRONT_MAX_QUANTITY} of one variant can be ordered at once`,
+          });
+        }
+      }
+    }),
   /** From the Turnstile widget. A token works once. */
   turnstileToken: z.string().max(2048).optional(),
 });
