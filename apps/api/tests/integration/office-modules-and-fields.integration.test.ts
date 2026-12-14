@@ -530,6 +530,23 @@ describe('Office modules and custom field definitions', () => {
         );
       }
     });
+
+    it('keeps product and variant read access apart', async () => {
+      const seeded = await seedFieldPerEntity('apart');
+      for (const [own, other, permission] of [
+        ['product', 'variant', PERMISSIONS.OFFICE_COMMERCE_PRODUCT_READ],
+        ['variant', 'product', PERMISSIONS.OFFICE_COMMERCE_VARIANT_READ],
+      ] as const) {
+        const reader = await seedStaff(seeded, `${own}-only`, [permission]);
+
+        expect(entitiesOf(await listFields(reader, seeded.shop))).toEqual([own]);
+        await expectError(
+          await request(reader, 'GET', `${seeded.shop}/field-definitions?entity=${other}`),
+          403,
+          'FORBIDDEN',
+        );
+      }
+    });
   });
 
   describe('error cases', () => {
