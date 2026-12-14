@@ -6,6 +6,7 @@ import {
 } from '@qrew/contracts';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import ecommerceTemplate from '../../src/cli/templates/ecommerce-basic.json' with { type: 'json' };
 import { asUserId } from '../../src/modules/authn/index.js';
 import {
   type AuthzEnvVariables,
@@ -139,6 +140,68 @@ describe('Office modules and custom field definitions', () => {
     });
     return `qrew_member_session=${token}`;
   }
+
+  /** A member holding one onboarding template role in North, exactly as onboarding grants it. */
+  async function seedTemplateStaff(
+    seeded: Awaited<ReturnType<typeof seedTenant>>,
+    roleKey: 'order-staff' | 'inventory-staff',
+  ) {
+    const role = ecommerceTemplate.roles.find((candidate) => candidate.key === roleKey);
+    if (!role) throw new Error(`the template has no ${roleKey} role`);
+    return seedStaff(seeded, roleKey, role.permissions);
+  }
+
+  async function seedStaff(
+    seeded: Awaited<ReturnType<typeof seedTenant>>,
+    key: string,
+    permissions: readonly string[],
+  ) {
+    const { authzRepo, tenancyRepo } = harness.container;
+    const tenantId = seeded.tenant.id;
+    const role = (scopeType: 'tenant' | 'office', roleKey: string, granted: readonly string[]) =>
+      authzRepo.insertCustomRole({
+        tenantId: asTenantId(tenantId),
+        officeId: null,
+        scopeType,
+        key: roleKey,
+        name: roleKey,
+        permissions: [...granted],
+      });
+    const membership = await tenancyRepo.insertMembership({
+      tenantId,
+      userId: null,
+      email: `${key}@qrew.test`,
+      name: key,
+      roleId: (await role('tenant', `${key}-base`, [])).id,
+    });
+    await tenancyRepo.insertOfficeAssignment({
+      tenantId,
+      officeId: seeded.north.id,
+      membershipId: membership.id,
+      roleId: (await role('office', key, permissions)).id,
+    });
+    const token = `token-${membership.id}`;
+    await tenancyRepo.insertMemberSession({
+      tenantId,
+      membershipId: membership.id,
+      tokenHash: hashMemberToken(token),
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    return `qrew_member_session=${token}`;
+  }
+
+  /** One field per entity in North. */
+  async function seedFieldPerEntity(slug: string) {
+    const seeded = await seedOwner(slug);
+    const north = seeded.base(seeded.north.id);
+    const product = await createField(seeded.cookie, north, {});
+    await createField(seeded.cookie, north, { entity: 'variant', key: 'finish' });
+    await createField(seeded.cookie, north, { entity: 'customer', key: 'district' });
+    return { ...seeded, shop: north, productFieldId: product.id };
+  }
+
+  const entitiesOf = (fields: readonly { entity: string }[]) =>
+    fields.map((field) => field.entity).sort();
 
   async function createField(cookie: string, base: string, body: Record<string, unknown>) {
     const res = await request(cookie, 'POST', `${base}/field-definitions`, {
@@ -276,6 +339,38 @@ describe('Office modules and custom field definitions', () => {
       expect(
         validateCustomFields('product', { colour: 'green' }, definitions, { partial: false }),
       ).toEqual({ colour: 'green' });
+    });
+
+    it('lets order and inventory staff read the fields of the records they work with', async () => {
+      const seeded = await seedFieldPerEntity('staffread');
+      const orders = await seedTemplateStaff(seeded, 'order-staff');
+      const stock = await seedTemplateStaff(seeded, 'inventory-staff');
+
+      expect(entitiesOf(await listFields(orders, seeded.shop, '?entity=product'))).toEqual([
+        'product',
+      ]);
+      expect(entitiesOf(await listFields(orders, seeded.shop, '?entity=customer'))).toEqual([
+        'customer',
+      ]);
+      expect(entitiesOf(await listFields(orders, seeded.shop))).toEqual([
+        'customer',
+        'product',
+        'variant',
+      ]);
+      expect(entitiesOf(await listFields(stock, seeded.shop, '?entity=product'))).toEqual([
+        'product',
+      ]);
+    });
+
+    it('lets a custom_field.read holder list every entity without any record read key', async () => {
+      const seeded = await seedFieldPerEntity('fieldread');
+      const reader = await seedStaff(seeded, 'form-reader', [PERMISSIONS.OFFICE_CUSTOM_FIELD_READ]);
+
+      expect(entitiesOf(await listFields(reader, seeded.shop))).toEqual([
+        'customer',
+        'product',
+        'variant',
+      ]);
     });
   });
 
@@ -415,6 +510,26 @@ describe('Office modules and custom field definitions', () => {
         'FORBIDDEN',
       );
     });
+
+    it('opens only the entities whose records the actor may read', async () => {
+      const seeded = await seedFieldPerEntity('partial');
+      const stock = await seedTemplateStaff(seeded, 'inventory-staff');
+      const customers = await seedStaff(seeded, 'crm', [PERMISSIONS.OFFICE_CRM_CONTACT_READ]);
+
+      expect(entitiesOf(await listFields(stock, seeded.shop))).toEqual(['product', 'variant']);
+      expect(entitiesOf(await listFields(customers, seeded.shop))).toEqual(['customer']);
+      for (const [cookie, entity] of [
+        [stock, 'customer'],
+        [customers, 'product'],
+        [customers, 'variant'],
+      ] as const) {
+        await expectError(
+          await request(cookie, 'GET', `${seeded.shop}/field-definitions?entity=${entity}`),
+          403,
+          'FORBIDDEN',
+        );
+      }
+    });
   });
 
   describe('error cases', () => {
@@ -501,9 +616,53 @@ describe('Office modules and custom field definitions', () => {
       expect((await listFields(acme.cookie, acme.base(acme.north.id)))[0]?.label).toBe('Colour');
     });
 
+    it('does not let staff who may read fields create, update or retire them', async () => {
+      const seeded = await seedFieldPerEntity('readonly');
+      const orders = await seedTemplateStaff(seeded, 'order-staff');
+      const field = `${seeded.shop}/field-definitions/${seeded.productFieldId}`;
+
+      for (const [method, path, body] of [
+        ['POST', `${seeded.shop}/field-definitions`, { entity: 'product', key: 'x', label: 'X' }],
+        ['PATCH', field, { label: 'Stolen' }],
+        ['POST', `${field}/retire`, undefined],
+      ] as const) {
+        await expectError(await request(orders, method, path, body), 403, 'FORBIDDEN');
+      }
+      expect((await listFields(orders, seeded.shop, '?entity=product'))[0]?.label).toBe('Colour');
+    });
+
+    it('answers 403 to the field list without any read key or outside the office', async () => {
+      const seeded = await seedFieldPerEntity('nokey');
+      const nothing = await seedStaff(seeded, 'nothing', [PERMISSIONS.OFFICE_READ]);
+      const orders = await seedTemplateStaff(seeded, 'order-staff');
+
+      for (const path of [
+        `${seeded.shop}/field-definitions`,
+        `${seeded.shop}/field-definitions?entity=product`,
+        `${seeded.shop}/field-definitions?entity=nonsense`,
+      ]) {
+        await expectError(await request(nothing, 'GET', path), 403, 'FORBIDDEN');
+      }
+      await expectError(
+        await request(orders, 'GET', `${seeded.base(seeded.south.id)}/field-definitions`),
+        403,
+        'FORBIDDEN',
+      );
+      await expectError(
+        await request(orders, 'GET', `${seeded.shop}/field-definitions?entity=nonsense`),
+        422,
+        'VALIDATION_ERROR',
+      );
+    });
+
     it('answers 401 without a session', async () => {
       const { base, north } = await seedTenant('acme');
       await expectError(await request('', 'GET', `${base(north.id)}/modules`), 401, 'UNAUTHORIZED');
+      await expectError(
+        await request('', 'GET', `${base(north.id)}/field-definitions`),
+        401,
+        'UNAUTHORIZED',
+      );
       await expectError(
         await request('', 'PUT', `${base(north.id)}/modules/commerce`),
         401,

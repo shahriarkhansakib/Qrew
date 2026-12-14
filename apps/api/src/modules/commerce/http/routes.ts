@@ -13,7 +13,6 @@ import { openApiDefaultHook } from '../../../shared/openapi.js';
 import {
   type ActorSessionResolverPort,
   type AuthorizationEnginePort,
-  type AuthzEnvVariables,
   asOfficeId,
   asTenantId,
   createAuthorizeActorMiddleware,
@@ -33,6 +32,10 @@ import type {
   OfficeDecision,
 } from '../application/office-modules.js';
 import type { FieldDefinitionRecord, OfficeModuleRecord } from '../domain/commerce.js';
+import {
+  createAuthorizeFieldRead,
+  type FieldReadEnvVariables,
+} from './require-field-read-middleware.js';
 
 const BASE = '/api/v1/tenants/{tenantId}/offices/{officeId}';
 
@@ -167,8 +170,8 @@ export function createCommerceRouter(deps: {
   readonly createFieldDefinition: CreateFieldDefinitionUseCase;
   readonly updateFieldDefinition: UpdateFieldDefinitionUseCase;
   readonly retireFieldDefinition: RetireFieldDefinitionUseCase;
-}): OpenAPIHono<{ Variables: AuthzEnvVariables }> {
-  const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
+}): OpenAPIHono<{ Variables: FieldReadEnvVariables }> {
+  const router = new OpenAPIHono<{ Variables: FieldReadEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
 
@@ -198,7 +201,16 @@ export function createCommerceRouter(deps: {
   guard('GET', '/modules', PERMISSIONS.OFFICE_MODULE_READ);
   guard('PUT', '/modules/:moduleKey', PERMISSIONS.OFFICE_MODULE_ENABLE);
   guard('DELETE', '/modules/:moduleKey', PERMISSIONS.OFFICE_MODULE_DISABLE);
-  guard('GET', '/field-definitions', PERMISSIONS.OFFICE_CUSTOM_FIELD_READ);
+  // Reading follows the entity, so this route has its own guard.
+  router.on('GET', '/api/v1/tenants/:tenantId/offices/:officeId/field-definitions', (c, next) => {
+    const parsed = OfficeParamsSchema.safeParse(c.req.param());
+    if (!parsed.success) return next();
+    return createAuthorizeFieldRead(
+      deps.authorizationEngine,
+      deps.actorSessionResolver,
+      parsed.data,
+    )(c, next);
+  });
   guard('POST', '/field-definitions', PERMISSIONS.OFFICE_CUSTOM_FIELD_CREATE);
   guard('PATCH', '/field-definitions/:fieldId', PERMISSIONS.OFFICE_CUSTOM_FIELD_UPDATE);
   guard('POST', '/field-definitions/:fieldId/retire', PERMISSIONS.OFFICE_CUSTOM_FIELD_RETIRE);
@@ -226,7 +238,11 @@ export function createCommerceRouter(deps: {
   router.openapi(listFieldsRoute, async (c) => {
     const decision = c.get('authzDecision') as OfficeDecision;
     const { entity } = c.req.valid('query');
-    const records = await deps.listFieldDefinitions.execute({ decision, entity });
+    const records = await deps.listFieldDefinitions.execute({
+      decision,
+      entity,
+      readableEntities: c.get('readableFieldEntities'),
+    });
     return c.json(records.map(toFieldDto), 200);
   });
 
