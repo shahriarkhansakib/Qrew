@@ -22,6 +22,8 @@ export interface FieldDefinitionRecord extends OfficeRef {
   readonly required: boolean;
   readonly options: readonly string[];
   readonly sortOrder: number;
+  /** Whether the Storefront API may show this field's values. */
+  readonly isPublic: boolean;
   readonly retiredAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -31,7 +33,7 @@ export type NewFieldDefinition = OfficeRef &
   Pick<
     FieldDefinitionRecord,
     'entity' | 'key' | 'label' | 'type' | 'required' | 'options' | 'sortOrder'
-  >;
+  > & { readonly isPublic?: boolean };
 
 export interface FieldDefinitionChanges {
   readonly label?: string;

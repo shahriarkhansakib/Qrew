@@ -107,14 +107,16 @@
       "label": "Category",
       "type": "select",
       "required": false,
-      "options": ["Clothing", "Electronics", "Beauty", "Home", "Food", "Other"]
+      "options": ["Clothing", "Electronics", "Beauty", "Home", "Food", "Other"],
+      "public": true
     },
     {
       "entity": "product",
       "key": "description",
       "label": "Description",
       "type": "textarea",
-      "required": false
+      "required": false,
+      "public": true
     },
     {
       "entity": "customer",

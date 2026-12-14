@@ -4,6 +4,7 @@ import { Scalar } from '@scalar/hono-api-reference';
 import { sql } from 'drizzle-orm';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
+import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import { secureHeaders } from 'hono/secure-headers';
 import { ZodError } from 'zod';
@@ -22,10 +23,12 @@ import {
   createProductRouter,
   createSettingsRouter,
   createStockRouter,
+  createStorefrontRouter,
+  STOREFRONT_PATH,
 } from './modules/commerce/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import { createTenancyRouter } from './modules/tenancy/index.js';
-import { AppError, PayloadTooLargeError } from './shared/errors.js';
+import { AppError, BadRequestError, PayloadTooLargeError } from './shared/errors.js';
 import { openApiDefaultHook } from './shared/openapi.js';
 import { rejectNulCharacters } from './shared/reject-nul-characters.js';
 
@@ -89,14 +92,15 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     ),
   );
 
-  app.use(
-    '/api/*',
-    cors({
-      origin: [container.env.WEB_PUBLIC_ORIGIN],
-      allowHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Qrew-RSC-Prefetch'],
-      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      credentials: true,
-    }),
+  const adminCors = cors({
+    origin: [container.env.WEB_PUBLIC_ORIGIN],
+    allowHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Qrew-RSC-Prefetch'],
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    credentials: true,
+  });
+  // The Storefront API answers its own origins, without credentials.
+  app.use('/api/*', (c, next) =>
+    c.req.path.startsWith(`${STOREFRONT_PATH}/`) ? next() : adminCors(c, next),
   );
 
   app.use(
@@ -132,8 +136,15 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
   );
   app.use('/api/*', rejectNulCharacters);
 
-  app.onError((err, c) => {
+  app.onError((error, c) => {
     const reqId = c.get('requestId') ?? 'unknown';
+    // Anyone can send a broken body to the Storefront API; that is not an internal error.
+    const err =
+      error instanceof HTTPException &&
+      error.status === 400 &&
+      c.req.path.startsWith(`${STOREFRONT_PATH}/`)
+        ? new BadRequestError('MALFORMED_REQUEST', 'The request body is not valid JSON')
+        : error;
 
     if (err instanceof AppError) {
       if (err.statusCode >= 500) {
@@ -227,6 +238,18 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
   });
 
   // Mount module routers
+  app.route(
+    '/',
+    createStorefrontRouter({
+      authenticateStorefront: container.authenticateStorefront,
+      getStorefrontCatalog: container.getStorefrontCatalog,
+      listStorefrontProducts: container.listStorefrontProducts,
+      getStorefrontProduct: container.getStorefrontProduct,
+      storefrontCheckout: container.storefrontCheckout,
+      trustedProxyHops: container.env.STOREFRONT_TRUSTED_PROXY_HOPS,
+      logger: container.logger,
+    }),
+  );
   app.route(
     '/',
     createAuthRouter(container.auth, container.sessionResolver, container.logger, {

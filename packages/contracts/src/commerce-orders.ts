@@ -11,6 +11,10 @@ export const OrderStatusSchema = z.enum([
 ]);
 export type OrderStatus = z.infer<typeof OrderStatusSchema>;
 
+/** Where an order came from: staff in Qrew, or the shop's website. */
+export const OrderSourceSchema = z.enum(['admin', 'web']);
+export type OrderSource = z.infer<typeof OrderSourceSchema>;
+
 /** The `Idempotency-Key` header: 1 to 255 visible ASCII characters. */
 export const IdempotencyKeySchema = z
   .string()
@@ -93,6 +97,9 @@ export const OrderDtoSchema = z.object({
   totalMinor: z.number().int(),
   currency: z.string(),
   createdBy: UuidV7Schema.nullable(),
+  source: OrderSourceSchema,
+  /** Set on `web` orders. */
+  storefrontChannelId: UuidV7Schema.nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
   cancelledAt: z.string().nullable(),

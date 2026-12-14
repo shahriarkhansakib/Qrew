@@ -47,6 +47,15 @@ export interface CustomerRepositoryPort {
     tx?: TransactionContext,
   ): Promise<CustomerRecord | null>;
   insertCustomer(input: NewCustomer, tx: TransactionContext): Promise<CustomerRecord>;
+  /**
+   * The office's active customer with one of `phones`, locked; else `input` as a new one. Two
+   * calls with one new phone at once make one customer.
+   */
+  findOrCreateByPhone(
+    input: NewCustomer,
+    phones: readonly string[],
+    tx: TransactionContext,
+  ): Promise<{ readonly customer: CustomerRecord; readonly created: boolean }>;
   updateCustomer(
     office: OfficeRef,
     id: string,

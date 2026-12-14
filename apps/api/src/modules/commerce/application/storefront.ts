@@ -1,0 +1,303 @@
+import { createHash } from 'node:crypto';
+import type {
+  ListStorefrontProductsQuery,
+  StorefrontCatalogDto,
+  StorefrontCheckoutDto,
+  StorefrontCheckoutRequest,
+  StorefrontProductDto,
+  StorefrontProductListDto,
+} from '@qrew/contracts';
+import type { AuditLogPort } from '../../../shared/audit.js';
+import {
+  BadRequestError,
+  ConflictError,
+  type ErrorDetail,
+  ForbiddenError,
+} from '../../../shared/errors.js';
+import type { TransactionContext } from '../../../shared/unit-of-work.js';
+import type {
+  FieldDefinitionRecord,
+  FieldDefinitionRepositoryPort,
+  OfficeModuleRepositoryPort,
+  OfficeSettingsRepositoryPort,
+} from '../domain/commerce.js';
+import type { CustomerRepositoryPort } from '../domain/customers.js';
+import { DEFAULT_CURRENCY } from '../domain/orders.js';
+import { productNotFound } from '../domain/products.js';
+import {
+  type CatalogueProduct,
+  type StoreDirectoryPort,
+  type StorefrontCataloguePort,
+  type StorefrontChannelRecord,
+  type StorefrontChannelRepositoryPort,
+  storefrontKeyInvalid,
+  storefrontOriginForbidden,
+  type TurnstileVerifierPort,
+} from '../domain/storefront.js';
+import { type CreateOrderUseCase, orderActorMetadata, type StorefrontActor } from './orders.js';
+
+export interface StorefrontUseCaseDeps {
+  readonly channels: StorefrontChannelRepositoryPort;
+  readonly catalogue: StorefrontCataloguePort;
+  readonly stores: StoreDirectoryPort;
+  readonly modules: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>;
+  readonly fieldDefinitions: Pick<FieldDefinitionRepositoryPort, 'listActive'>;
+  readonly officeSettings: OfficeSettingsRepositoryPort;
+  readonly customers: CustomerRepositoryPort;
+  readonly createOrder: CreateOrderUseCase;
+  readonly turnstile: TurnstileVerifierPort;
+  readonly auditLog: AuditLogPort;
+}
+
+/** A request that passed the key and origin checks. Its channel is its whole scope. */
+export interface StorefrontContext {
+  readonly channel: StorefrontChannelRecord;
+  readonly storeName: string;
+}
+
+/** The only authorization of the Storefront API: an active channel, and one of its origins. */
+export class AuthenticateStorefrontUseCase {
+  constructor(private readonly deps: StorefrontUseCaseDeps) {}
+
+  async execute(input: {
+    readonly key: string | undefined;
+    readonly origin: string | undefined;
+  }): Promise<StorefrontContext> {
+    const channel = input.key ? await this.deps.channels.findByKey(input.key) : null;
+    if (channel?.status !== 'active') {
+      throw storefrontKeyInvalid();
+    }
+    const store = await this.deps.stores.findActiveStore(channel.tenantId, channel.officeId);
+    if (!store) {
+      throw storefrontKeyInvalid();
+    }
+    if (!input.origin || !channel.allowedOrigins.includes(input.origin)) {
+      throw storefrontOriginForbidden();
+    }
+    if (!(await this.deps.modules.isModuleEnabled(channel, 'commerce'))) {
+      throw new ForbiddenError('MODULE_NOT_ENABLED', 'This store is not selling at the moment');
+    }
+    return { channel, storeName: store.name };
+  }
+
+  isOriginAllowed(origin: string): Promise<boolean> {
+    return this.deps.channels.isOriginAllowed(origin);
+  }
+}
+
+async function currencyOf(
+  deps: StorefrontUseCaseDeps,
+  { channel }: StorefrontContext,
+): Promise<string> {
+  return (await deps.officeSettings.findCurrency(channel)) ?? DEFAULT_CURRENCY;
+}
+
+/** The office's product fields that anyone may read. */
+async function publicDefinitions(
+  deps: StorefrontUseCaseDeps,
+  { channel }: StorefrontContext,
+): Promise<readonly FieldDefinitionRecord[]> {
+  const definitions = await deps.fieldDefinitions.listActive(channel, 'product');
+  return definitions.filter((definition) => definition.isPublic);
+}
+
+/** Built field by field, so a new column is never published by accident. */
+function toStorefrontProduct(
+  product: CatalogueProduct,
+  definitions: readonly FieldDefinitionRecord[],
+  currency: string,
+): StorefrontProductDto {
+  const fields: StorefrontProductDto['fields'] = {};
+  for (const { key } of definitions) {
+    const value = product.fields[key];
+    if (value !== undefined && value !== null) {
+      fields[key] = value;
+    }
+  }
+  return {
+    id: product.id,
+    name: product.name,
+    fields,
+    optionNames: [...product.optionNames],
+    // Filled once products have images (#53).
+    images: [],
+    variants: product.variants.map((variant) => ({
+      id: variant.id,
+      options: variant.options,
+      priceMinor: variant.priceMinor,
+      currency,
+      available: variant.stockOnHand > 0,
+    })),
+  };
+}
+
+export class GetStorefrontCatalogUseCase {
+  constructor(private readonly deps: StorefrontUseCaseDeps) {}
+
+  async execute(context: StorefrontContext): Promise<StorefrontCatalogDto> {
+    const definitions = await publicDefinitions(this.deps, context);
+    const category = definitions.find((definition) => definition.key === 'category');
+    return {
+      storeName: context.storeName,
+      currency: await currencyOf(this.deps, context),
+      categories: [...(category?.options ?? [])],
+    };
+  }
+}
+
+export class ListStorefrontProductsUseCase {
+  constructor(private readonly deps: StorefrontUseCaseDeps) {}
+
+  async execute(
+    context: StorefrontContext,
+    query: ListStorefrontProductsQuery,
+  ): Promise<StorefrontProductListDto> {
+    const definitions = await publicDefinitions(this.deps, context);
+    // Filtering by a private field would reveal its values.
+    if (query.category && !definitions.some((definition) => definition.key === 'category')) {
+      return { items: [], nextCursor: null };
+    }
+    // One more than asked, to know whether another page follows.
+    const found = await this.deps.catalogue.listProducts(context.channel, {
+      category: query.category,
+      search: query.q,
+      after: query.cursor,
+      limit: query.limit + 1,
+    });
+    const page = found.slice(0, query.limit);
+    const currency = await currencyOf(this.deps, context);
+    return {
+      items: page.map((product) => toStorefrontProduct(product, definitions, currency)),
+      nextCursor: found.length > query.limit ? (page.at(-1)?.id ?? null) : null,
+    };
+  }
+}
+
+export class GetStorefrontProductUseCase {
+  constructor(private readonly deps: StorefrontUseCaseDeps) {}
+
+  async execute(context: StorefrontContext, productId: string): Promise<StorefrontProductDto> {
+    const product = await this.deps.catalogue.findProduct(context.channel, productId);
+    if (!product) {
+      throw productNotFound();
+    }
+    return toStorefrontProduct(
+      product,
+      await publicDefinitions(this.deps, context),
+      await currencyOf(this.deps, context),
+    );
+  }
+}
+
+/** The order errors name the SKU and the quantity left; a shopper gets the variant id only. */
+function withoutStockNumbers(error: unknown, lines: StorefrontCheckoutRequest['lines']): unknown {
+  if (!(error instanceof ConflictError) || error.code !== 'INSUFFICIENT_STOCK') {
+    return error;
+  }
+  const details: ErrorDetail[] = (error.details ?? []).map(({ field, code }) => {
+    const index = Number(field?.split('.')[1]);
+    return {
+      field: `lines.${index}.quantity`,
+      message: `Not enough stock of variant ${lines[index]?.variantId}`,
+      code,
+    };
+  });
+  return new ConflictError(error.code, error.message, details);
+}
+
+export class StorefrontCheckoutUseCase {
+  constructor(private readonly deps: StorefrontUseCaseDeps) {}
+
+  async execute(input: {
+    readonly context: StorefrontContext;
+    readonly idempotencyKey: string;
+    readonly request: StorefrontCheckoutRequest;
+    readonly clientIp: string | undefined;
+    /** Runs for a new order once a person is confirmed; throws to refuse it. */
+    readonly admit: () => void;
+  }): Promise<StorefrontCheckoutDto> {
+    const { context, request, clientIp } = input;
+    const { channel } = context;
+    // The token is new on every attempt, so it is not part of what makes a request the same.
+    const { turnstileToken, ...order } = request;
+    const requestHash = createHash('sha256').update(JSON.stringify(order)).digest('hex');
+    // An admin key has no space, so a website can never read a stored staff response.
+    const idempotencyKey = `web ${channel.id} ${input.idempotencyKey}`;
+
+    // A replay comes before Turnstile: the token of the first attempt is already spent.
+    let created = await this.deps.createOrder.findReplay(channel, idempotencyKey, requestHash);
+    if (!created) {
+      if (!(await this.deps.turnstile.verify(turnstileToken, clientIp))) {
+        throw new BadRequestError('TURNSTILE_FAILED', 'The human check failed. Try again.');
+      }
+      input.admit();
+      const actor: StorefrontActor = {
+        actorKind: 'storefront_channel',
+        actorUserId: null,
+        actorMembershipId: null,
+        channelId: channel.id,
+        channelName: channel.name,
+        scope: { kind: 'office', tenantId: channel.tenantId, officeId: channel.officeId },
+      };
+      try {
+        created = await this.deps.createOrder.executeForStorefront({
+          actor,
+          idempotencyKey,
+          requestHash,
+          prepare: (tx) => this.prepare(actor, order, tx),
+        });
+      } catch (error) {
+        throw withoutStockNumbers(error, request.lines);
+      }
+    }
+    return {
+      orderNumber: created.number,
+      status: created.status,
+      totalMinor: created.totalMinor,
+      currency: created.currency,
+    };
+  }
+
+  /** An existing customer is left as it is: a guest cannot prove who they are. */
+  private async prepare(
+    actor: StorefrontActor,
+    order: Omit<StorefrontCheckoutRequest, 'turnstileToken'>,
+    tx: TransactionContext,
+  ) {
+    const { name, phone } = order.customer;
+    const { tenantId, officeId } = actor.scope;
+    const { customer, created } = await this.deps.customers.findOrCreateByPhone(
+      { tenantId, officeId, name, phone, email: null, fields: {} },
+      // Staff may have saved the number with the country code.
+      [phone, `+88${phone}`, `88${phone}`],
+      tx,
+    );
+    if (created) {
+      await this.deps.auditLog.record(
+        {
+          actorUserId: null,
+          tenantId,
+          officeId,
+          scopeType: 'office',
+          action: 'office.crm.contact.created',
+          targetType: 'customer',
+          targetId: customer.id,
+          metadata: orderActorMetadata(actor),
+        },
+        tx,
+      );
+    }
+    return {
+      recipientName: name,
+      request: {
+        customerId: customer.id,
+        items: order.lines,
+        shippingAddress: `${order.address}, ${order.district}`,
+        note: order.note,
+        // Nothing configures a delivery fee yet.
+        discountMinor: 0,
+        deliveryFeeMinor: 0,
+      },
+    };
+  }
+}

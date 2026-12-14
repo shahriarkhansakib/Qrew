@@ -33,6 +33,7 @@ export async function createTestHarness(
   const container = createContainer(env, {
     emailPort: overrides.useSmtp ? undefined : emailSpy,
     enableRateLimit: overrides.enableRateLimit,
+    turnstile: overrides.turnstile,
   });
 
   const migrationsFolder = path.resolve(import.meta.dirname, '../../drizzle');
@@ -51,6 +52,7 @@ export async function createTestHarness(
         "order_counters",
         "order_items",
         "orders",
+        "storefront_channels",
         "stock_movements",
         "product_variants",
         "products",

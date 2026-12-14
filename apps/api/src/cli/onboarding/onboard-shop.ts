@@ -213,8 +213,9 @@ export class OnboardShopUseCase {
     }
 
     for (const [sortOrder, field] of template.fields.entries()) {
+      const { public: isPublic, ...definition } = field;
       const created = await fields.insert(
-        { ...scope, ...field, options: field.options ?? [], sortOrder },
+        { ...scope, ...definition, options: field.options ?? [], sortOrder, isPublic },
         tx,
       );
       await this.audit(

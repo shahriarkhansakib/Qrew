@@ -83,6 +83,13 @@ export class DrizzleOrderRepository implements OrderRepositoryPort {
     return { requestHash: row.requestHash, responseBody: row.responseBody };
   }
 
+  async findStoredResponse(office: OfficeRef, key: string): Promise<StoredResponse | null> {
+    const [row] = await this.db.select().from(idempotencyKeys).where(keyScope(office, key));
+    return row && row.responseStatus !== null
+      ? { requestHash: row.requestHash, responseBody: row.responseBody }
+      : null;
+  }
+
   async saveResponse(
     office: OfficeRef,
     key: string,
