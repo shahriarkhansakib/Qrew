@@ -12,6 +12,7 @@ const COMMANDS = [
   'remove-origin',
   'rotate-key',
   'disable',
+  'enable',
 ] as const;
 
 const FLAGS = {
@@ -136,7 +137,9 @@ export async function runStorefrontChannel(
             ? await channels.removeOrigin(id, oneOrigin(values))
             : command === 'rotate-key'
               ? await channels.rotateKey(id)
-              : await channels.disable(id);
+              : command === 'disable'
+                ? await channels.disable(id)
+                : await channels.enable(id);
       return { command, channels: [summary(channel)] };
     }
   }

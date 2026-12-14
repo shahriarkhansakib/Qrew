@@ -14,7 +14,7 @@ A Qrew operator creates a channel: one office plus the website's exact origins (
 pnpm --filter @qrew/api exec tsx src/cli/storefront-channel.ts create --tenant-slug test-shop --office-slug main --name "Shop website" --origin https://shop.example.com [--dry-run]
 ```
 
-The other commands are `list`, `add-origin --id <id> --origin <origin>`, `remove-origin` (same flags), `rotate-key --id <id>` and `disable --id <id>`. Against production, run them as in [Deploying, section 4](deployment.md#4-first-admin-and-first-shop-from-your-computer).
+The other commands are `list`, `add-origin --id <id> --origin <origin>`, `remove-origin` (same flags), `rotate-key --id <id>`, `disable --id <id>` and `enable --id <id>` (reopens with the same key). Against production, run them as in [Deploying, section 4](deployment.md#4-first-admin-and-first-shop-from-your-computer).
 
 The key (`pk_live_…`) is public: it may sit in the site's source. It only reads the public catalogue and places orders, and only from the allowed origins. A program that is not a browser can fake an origin, which is why checkout also has a human check and rate limits.
 
@@ -172,4 +172,4 @@ Every error is `{ "error": { "code", "message", "details"?, "requestId" } }`.
 | 422 | `VALIDATION_ERROR` | `details` names the fields. Phones are Bangladesh mobiles (`01XXXXXXXXX`, `+880…`) |
 | 429 | `RATE_LIMITED` | Wait `Retry-After` seconds |
 
-**Limits per minute:** 10 checkouts and 300 catalogue requests per visitor address; 120 checkouts that passed the human check and 1200 catalogue requests per key.
+**Limits per minute:** 60 checkouts and 1200 catalogue requests per visitor address; 120 checkouts that passed the human check and 1200 catalogue requests per key.

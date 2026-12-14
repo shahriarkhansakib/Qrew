@@ -97,6 +97,13 @@ export class ManageStorefrontChannelsUseCase {
     );
   }
 
+  /** Reopens a disabled channel with the same key and origins. */
+  enable(id: string): Promise<StorefrontChannelRecord> {
+    return this.change(id, 'enabled', {}, (channel) =>
+      channel.status === 'active' ? null : { status: 'active' },
+    );
+  }
+
   /** `apply` returning null means there is nothing to do, and nothing is audited. */
   private change(
     id: string,

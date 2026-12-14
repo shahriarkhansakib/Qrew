@@ -354,6 +354,29 @@ describe('Storefront API', () => {
   });
 
   describe('edge cases', () => {
+    it('reopens a disabled channel with the same key, audited once', async () => {
+      const { site } = await seedShop();
+      await cli('disable', '--id', site.id);
+      await expectError(
+        await store(site.publishableKey, '/catalog'),
+        401,
+        'STOREFRONT_KEY_INVALID',
+      );
+
+      const { channels } = await cli('enable', '--id', site.id);
+      expect(channels[0]).toMatchObject({
+        status: 'active',
+        publishableKey: site.publishableKey,
+      });
+      await cli('enable', '--id', site.id);
+      expect((await store(site.publishableKey, '/catalog')).status).toBe(200);
+      const audit = await harness.container.db.execute<{ n: number }>(
+        sql`SELECT count(*)::int AS n FROM audit_logs
+            WHERE target_id = ${site.id} AND action LIKE '%.enabled'`,
+      );
+      expect(audit.rows[0]?.n).toBe(1);
+    });
+
     it('hides archived products and variants and refuses to sell them', async () => {
       const { cookie, shop, site } = await seedShop();
       const gone = await createProduct(cookie, shop, 'Gone', 5);
@@ -634,9 +657,9 @@ describe('Storefront API', () => {
       expect(StorefrontCheckoutDtoSchema.parse(await web.json()).orderNumber).toBe(1003);
     });
 
-    it('limits checkout to 10 requests a minute from one address', async () => {
+    it('limits checkout to 60 requests a minute from one address', async () => {
       const { site } = await seedShop();
-      for (let attempt = 0; attempt < 10; attempt += 1) {
+      for (let attempt = 0; attempt < 60; attempt += 1) {
         expect((await checkout(site.publishableKey, {})).status).toBe(422);
       }
       const limited = await checkout(site.publishableKey, {});

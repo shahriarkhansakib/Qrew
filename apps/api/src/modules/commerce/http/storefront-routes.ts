@@ -30,10 +30,13 @@ export const STOREFRONT_PATH = '/api/storefront';
 const PREFIX = `${STOREFRONT_PATH}/v1`;
 const CHECKOUT_PATH = `${PREFIX}/checkout`;
 const WINDOW_MS = 60_000;
-/** Requests per minute. Checkout is strict because each one takes stock. */
+/**
+ * Requests per minute. Checkout is stricter because each one takes stock. The per-IP numbers are
+ * generous: mobile carriers put many shoppers behind one address.
+ */
 const LIMITS = {
-  catalogue: { ip: 300, key: 1200 },
-  checkout: { ip: 10, key: 120 },
+  catalogue: { ip: 1200, key: 1200 },
+  checkout: { ip: 60, key: 120 },
 } as const;
 /** A full 50 line checkout is under 10 KB. */
 const MAX_CHECKOUT_BYTES = 32 * 1024;

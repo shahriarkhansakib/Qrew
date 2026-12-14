@@ -27,7 +27,7 @@ Operator commands that run against the database directly: onboarding, template r
 
   ```
   pnpm --filter @qrew/api exec tsx src/cli/storefront-channel.ts create --tenant-slug test-shop --office-slug main --name "Shop website" --origin https://shop.example.com [--dry-run]
-  pnpm --filter @qrew/api exec tsx src/cli/storefront-channel.ts list | add-origin | remove-origin | rotate-key | disable [--id <id>] [--origin <origin>]
+  pnpm --filter @qrew/api exec tsx src/cli/storefront-channel.ts list | add-origin | remove-origin | rotate-key | disable | enable [--id <id>] [--origin <origin>]
   ```
 
 - [onboarding/](onboarding/): `run-onboard.ts` (flags and wiring), `onboard-shop.ts` (the use case), `setup-email.ts` (new-owner setup email template), `template.ts` (Zod schema and loader).
@@ -42,7 +42,7 @@ Operator commands that run against the database directly: onboarding, template r
 - **Staff:** `staff` is a tenant role with no permissions, for people who only work in an office. Office roles in the template hold `office:read`; without it a member sees no office. Never give `staff` a permission: a tenant role reaches every office.
 - **Adding roles:** creates the template roles that are missing and adds `office:read` to existing template office roles of that office. It changes no other permission. A `staff` role that already holds permissions is reported as `has_extra_permissions`; review it before inviting anyone with it. One transaction, audited, safe to re-run.
 - **Sample seed:** refused unless the tenant slug is in `SAMPLE_SEED_TENANTS` (comma-separated, default `test-shop`) and `--confirm` or `--dry-run` is given. It runs the commerce use cases as the tenant owner, after one `office.sample_data.seed_started` audit event with a `system` actor. A product is skipped when any of its SKUs is in use, a customer when the phone is, an order when its customer has one with the same `[sample-seed #NN]` note. Each record is its own transaction, so an interrupted run can leave an order short of its status.
-- **Storefront channels:** `--origin` repeats on `create`. Origins are exact (`https`, or `http` for localhost). Every change is audited with a `system` actor. A channel is disabled, never deleted.
+- **Storefront channels:** `--origin` repeats on `create`. Origins are exact (`https`, or `http` for localhost). Every change is audited with a `system` actor. A channel is disabled, never deleted; `enable` reopens it with the same key.
 - **Tests:** `apps/api/tests/integration/storefront.integration.test.ts`, `apps/api/tests/integration/launch-cli.integration.test.ts`, `onboarding/template.test.ts` and `apps/api/tests/integration/onboard-cli.integration.test.ts`.
 
 ## Why
