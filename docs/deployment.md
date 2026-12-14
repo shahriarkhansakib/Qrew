@@ -22,6 +22,17 @@ The client app (wiring.qrew) proxies `/api/*` to the API, passing redirects and 
 
 The API sets no verification `callbackURL`: whoever calls sign-up, sign-in or `send-verification-email` chooses it, and it defaults to `/`. So the client app must serve `/` and any path it passes (`apps/web` passes `/dashboard`).
 
+## Accounts and shops
+
+Production is provisioned by Qrew only. Both flags default to `false` there, and `render.yaml` sets them.
+
+| Variable | When `false` |
+| --- | --- |
+| `PUBLIC_SIGN_UP_ENABLED` | `POST /api/auth/sign-up/email` answers `400` and a first Google sign-in creates no account. Existing accounts sign in, reset passwords and verify email as before. The client app should show no sign-up page. |
+| `SELF_SERVICE_TENANTS_ENABLED` | `POST /api/v1/tenants` answers `403` `TENANT_SELF_SERVICE_DISABLED`. |
+
+Shops are created with `onboard.ts`, which makes the owner's account itself. Invitations and tenant-member sign-in are unaffected.
+
 ## Client IP and rate limits
 
 Auth rate limits count per client IP. The API sits behind the client app's proxy and Render, so the address is read from `X-Forwarded-For`, and only on requests that prove they came through that proxy. Until the steps below are done, all visitors share one limit per path.
@@ -51,6 +62,7 @@ Create a Blueprint from this repository and fill in:
 | `BETTER_AUTH_URL` | `https://<client app domain>/api/auth` |
 | `API_INTERNAL_URL` | the service's own URL, `https://<name>.onrender.com` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional: leave both empty to run without Google sign-in, and show no Google button in the client app. Otherwise a Google OAuth client with redirect URI `<BETTER_AUTH_URL>/callback/google` |
+| `PUBLIC_SIGN_UP_ENABLED`, `SELF_SERVICE_TENANTS_ENABLED` | `false` (set by `render.yaml`; see [Accounts and shops](#accounts-and-shops)) |
 | `EMAIL_TRANSPORT` | `brevo` (set by `render.yaml`): **Render Free blocks outbound SMTP on ports 25, 465 and 587**, so email goes over Brevo's HTTPS API |
 | `BREVO_API_KEY` | Brevo → SMTP & API → API keys. The sender address (`SMTP_FROM`) must be a verified sender in Brevo |
 | `SMTP_FROM` | the sender address, for every transport |
@@ -68,7 +80,7 @@ A sleeping Free service answers the first request after 15 idle minutes slowly o
 
 Free has no Render shell, so run the CLIs locally against production:
 
-1. Register the admin account, then open the link in the verification email:
+1. No CLI creates an admin account, so switch sign-up on briefly: in Render, set `PUBLIC_SIGN_UP_ENABLED` to `true` and wait for the redeploy. Register the admin account, open the link in the verification email, then set the variable back to `false`:
 
    ```bash
    curl -X POST https://<client app domain>/api/auth/sign-up/email \
