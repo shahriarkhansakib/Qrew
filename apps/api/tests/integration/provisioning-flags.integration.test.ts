@@ -163,6 +163,37 @@ describe('Provisioning flags', () => {
         expect(harness.emailSpy.sent).toHaveLength(0);
       });
 
+      it('creates no user for an unknown Google account', async () => {
+        const { socialProviders } = await harness.container.auth.$context;
+        const google = socialProviders.find((provider) => provider.id === 'google');
+        if (!google) throw new Error('Google provider is not registered');
+        // Stands in for Google: the token is genuine and belongs to someone with no account.
+        const verify = vi.spyOn(google, 'verifyIdToken').mockResolvedValue(true);
+        const profile = vi.spyOn(google, 'getUserInfo').mockResolvedValue({
+          user: {
+            id: 'google-stranger',
+            email: 'stranger@example.test',
+            name: 'Stranger',
+            emailVerified: true,
+          },
+          data: {},
+        });
+        try {
+          const res = await post(harness, '/api/auth/sign-in/social', {
+            provider: 'google',
+            idToken: { token: 'stub' },
+            requestSignUp: true,
+          });
+
+          expect(res.status).toBe(401);
+          expect(profile).toHaveBeenCalled();
+          expect(await count(harness, 'user')).toBe(0);
+        } finally {
+          verify.mockRestore();
+          profile.mockRestore();
+        }
+      });
+
       it('refuses a verified owner who creates a tenant', async () => {
         const owner = await onboardOwner(harness);
 

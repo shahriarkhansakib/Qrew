@@ -28,10 +28,10 @@ Production is provisioned by Qrew only. Both flags default to `false` there, and
 
 | Variable | When `false` |
 | --- | --- |
-| `PUBLIC_SIGN_UP_ENABLED` | `POST /api/auth/sign-up/email` answers `400` and a first Google sign-in creates no account. Existing accounts sign in, reset passwords and verify email as before. The client app should show no sign-up page. |
+| `PUBLIC_SIGN_UP_ENABLED` | `POST /api/auth/sign-up/email` answers `400` and a first Google sign-in creates no account (the redirect flow lands on `errorCallbackURL` with `?error=signup_disabled`). Existing accounts sign in, reset passwords and verify email as before. The client app should show no sign-up page. |
 | `SELF_SERVICE_TENANTS_ENABLED` | `POST /api/v1/tenants` answers `403` `TENANT_SELF_SERVICE_DISABLED`. |
 
-Shops are created with `onboard.ts`, which makes the owner's account itself. Invitations and tenant-member sign-in are unaffected.
+Shops are created with `onboard.ts`, which makes the owner's account itself. Invitations and tenant-member sign-in are unaffected. Making a member a tenant owner (role change or ownership transfer) still creates their account.
 
 ## Client IP and rate limits
 
@@ -80,7 +80,7 @@ A sleeping Free service answers the first request after 15 idle minutes slowly o
 
 Free has no Render shell, so run the CLIs locally against production:
 
-1. No CLI creates an admin account, so switch sign-up on briefly: in Render, set `PUBLIC_SIGN_UP_ENABLED` to `true` and wait for the redeploy. Register the admin account, open the link in the verification email, then set the variable back to `false`:
+1. No CLI creates an admin account, so switch sign-up on briefly: in Render, set `PUBLIC_SIGN_UP_ENABLED` to `true` and wait for the redeploy. Register the admin account, set the variable back to `false` straight away, then open the link in the verification email:
 
    ```bash
    curl -X POST https://<client app domain>/api/auth/sign-up/email \
