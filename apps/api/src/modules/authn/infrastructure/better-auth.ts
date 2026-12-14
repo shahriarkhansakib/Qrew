@@ -98,6 +98,7 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
+      disableSignUp: !env.PUBLIC_SIGN_UP_ENABLED,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
         const formatter = resetPasswordEmailOverride.getStore();
@@ -128,7 +129,14 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
     },
     socialProviders:
       env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
-        ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
+        ? {
+            google: {
+              clientId: env.GOOGLE_CLIENT_ID,
+              clientSecret: env.GOOGLE_CLIENT_SECRET,
+              // Without this, a first Google sign-in would still create an account.
+              disableSignUp: !env.PUBLIC_SIGN_UP_ENABLED,
+            },
+          }
         : {},
     rateLimit: {
       enabled: deps.enableRateLimit ?? env.NODE_ENV === 'production',

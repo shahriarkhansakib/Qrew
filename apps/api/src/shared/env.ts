@@ -22,6 +22,15 @@ const optionalValue = z.preprocess(
   z.string().min(1).optional(),
 );
 
+/** Unset means "off in production, on elsewhere"; see the transform below. */
+const optionalFlag = z.preprocess(
+  (value) => (value === '' ? undefined : value),
+  z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+);
+
 const EnvShape = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(8787),
@@ -43,6 +52,10 @@ const EnvShape = z.object({
     (value) => (value === '' ? undefined : value),
     z.string().trim().min(16, 'PROXY_SHARED_SECRET must be at least 16 characters').optional(),
   ),
+  /** Whether anyone can create an account, by email or Google. */
+  PUBLIC_SIGN_UP_ENABLED: optionalFlag,
+  /** Whether a signed-in account can create its own tenant through the API. */
+  SELF_SERVICE_TENANTS_ENABLED: optionalFlag,
   // Google sign-in is offered only when both are set.
   GOOGLE_CLIENT_ID: optionalValue,
   GOOGLE_CLIENT_SECRET: optionalValue,
@@ -89,6 +102,8 @@ const EnvSchema = EnvShape.superRefine((env, ctx) => {
   ...env,
   SMTP_HOST: env.SMTP_HOST ?? 'localhost',
   SMTP_FROM: env.SMTP_FROM ?? 'no-reply@qrew.local',
+  PUBLIC_SIGN_UP_ENABLED: env.PUBLIC_SIGN_UP_ENABLED ?? env.NODE_ENV !== 'production',
+  SELF_SERVICE_TENANTS_ENABLED: env.SELF_SERVICE_TENANTS_ENABLED ?? env.NODE_ENV !== 'production',
 }));
 
 export type AppEnv = z.infer<typeof EnvSchema>;

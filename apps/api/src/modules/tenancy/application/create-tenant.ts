@@ -26,6 +26,7 @@ export class CreateTenantUseCase {
     private readonly authzRepo: AuthzRepositoryPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
+    private readonly selfServiceEnabled: boolean,
   ) {}
 
   async execute(input: {
@@ -33,6 +34,13 @@ export class CreateTenantUseCase {
     readonly name: string;
     readonly slug: string;
   }): Promise<TenantWithRole> {
+    if (!this.selfServiceEnabled) {
+      throw new ForbiddenError(
+        'TENANT_SELF_SERVICE_DISABLED',
+        'New workspaces are set up by Qrew; contact us to get one',
+      );
+    }
+
     if (!input.identity.emailVerified) {
       throw new ForbiddenError(
         'EMAIL_NOT_VERIFIED',

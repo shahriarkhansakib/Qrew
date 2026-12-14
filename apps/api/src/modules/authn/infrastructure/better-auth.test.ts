@@ -46,6 +46,30 @@ describe('createBetterAuth Google provider', () => {
   });
 });
 
+describe('createBetterAuth public sign-up', () => {
+  const disabled = (PUBLIC_SIGN_UP_ENABLED: boolean) => {
+    const { options } = build({
+      PUBLIC_SIGN_UP_ENABLED,
+      GOOGLE_CLIENT_ID: 'id',
+      GOOGLE_CLIENT_SECRET: 'secret',
+    });
+    const google = options.socialProviders?.google as { disableSignUp?: boolean } | undefined;
+    return [options.emailAndPassword?.disableSignUp, google?.disableSignUp];
+  };
+
+  describe('happy', () => {
+    it('allows email and Google sign-up when on', () => {
+      expect(disabled(true)).toEqual([false, false]);
+    });
+  });
+
+  describe('error', () => {
+    it('closes both email and Google sign-up when off', () => {
+      expect(disabled(false)).toEqual([true, true]);
+    });
+  });
+});
+
 describe('createBetterAuth reset password email', () => {
   function setup() {
     const emailSpy = new InMemoryEmailSpy();

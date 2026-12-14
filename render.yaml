@@ -31,6 +31,11 @@ services:
         sync: false
       - key: PROXY_SHARED_SECRET
         sync: false
+      # Accounts and shops are provisioned by Qrew only (docs/deployment.md).
+      - key: PUBLIC_SIGN_UP_ENABLED
+        value: "false"
+      - key: SELF_SERVICE_TENANTS_ENABLED
+        value: "false"
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET
