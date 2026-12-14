@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { serve } from '@hono/node-server';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -977,6 +978,57 @@ describe('Authentication Integration (Better Auth + Real PostgreSQL)', () => {
       headers: { cookie: jar.toHeader() },
     });
     expect(((await accountsAfterUnlink.json()) as unknown[]).length).toBe(1);
+  });
+
+  it('counts rate limits per client IP behind a trusted proxy', async () => {
+    const secret = 'test-proxy-shared-secret';
+    process.env.TRUSTED_PROXY_HOPS = '2';
+    process.env.PROXY_SHARED_SECRET = secret;
+    let proxied: TestHarness | undefined;
+    let server: ReturnType<typeof serve> | undefined;
+    try {
+      proxied = await createTestHarness({ enableRateLimit: true });
+      await proxied.resetDatabase();
+      const { app, env } = proxied;
+      // Over a real socket: the route rebuilds the Node server's request before Better Auth.
+      const origin = await new Promise<string>((resolve) => {
+        server = serve({ fetch: app.fetch, port: 0 }, (info) =>
+          resolve(`http://127.0.0.1:${info.port}`),
+        );
+      });
+      const signIn = (forwardedFor: string, proxySecret: string = secret) =>
+        fetch(`${origin}/api/auth/sign-in/email`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: env.WEB_PUBLIC_ORIGIN,
+            'x-forwarded-for': forwardedFor,
+            'x-qrew-proxy-secret': proxySecret,
+          },
+          body: JSON.stringify({ email: 'nobody@qrew.test', password: 'wrong-password-123' }),
+        }).then((res) => res.status);
+
+      // Happy: each client has its own bucket.
+      for (let i = 0; i < 10; i++) {
+        expect(await signIn('203.0.113.20, 10.0.0.1')).toBe(401);
+      }
+      expect(await signIn('203.0.113.20, 10.0.0.1')).toBe(429);
+      expect(await signIn('203.0.113.21, 10.0.0.1')).toBe(401);
+
+      // Error: a spoofed leading entry does not give a fresh bucket.
+      expect(await signIn('198.51.100.1, 203.0.113.20, 10.0.0.1')).toBe(429);
+
+      // Error: without the secret, every caller shares one bucket.
+      for (let i = 0; i < 10; i++) {
+        expect(await signIn(`198.51.100.${i}, 10.0.0.1`, 'wrong')).toBe(401);
+      }
+      expect(await signIn('198.51.100.99, 10.0.0.1', 'wrong')).toBe(429);
+    } finally {
+      delete process.env.TRUSTED_PROXY_HOPS;
+      delete process.env.PROXY_SHARED_SECRET;
+      server?.close();
+      await proxied?.close();
+    }
   });
 
   it('enforces database-backed rate limits and Fetch Metadata / API CSRF origin checks', async () => {

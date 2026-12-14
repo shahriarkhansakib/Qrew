@@ -226,7 +226,13 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
   });
 
   // Mount module routers
-  app.route('/', createAuthRouter(container.auth, container.sessionResolver, container.logger));
+  app.route(
+    '/',
+    createAuthRouter(container.auth, container.sessionResolver, container.logger, {
+      trustedProxyHops: container.env.TRUSTED_PROXY_HOPS,
+      proxySharedSecret: container.env.PROXY_SHARED_SECRET,
+    }),
+  );
   app.route(
     '/',
     createAccessContextRouter(container.sessionResolver, container.authorizationEngine),

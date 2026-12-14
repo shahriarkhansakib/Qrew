@@ -22,6 +22,17 @@ The client app (wiring.qrew) proxies `/api/*` to the API, passing redirects and 
 
 The API sets no verification `callbackURL`: whoever calls sign-up, sign-in or `send-verification-email` chooses it, and it defaults to `/`. So the client app must serve `/` and any path it passes (`apps/web` passes `/dashboard`).
 
+## Client IP and rate limits
+
+Auth rate limits count per client IP. The API sits behind the client app's proxy and Render, so the address is read from `X-Forwarded-For`. Until both variables below are set up, limits are shared by everyone or can be dodged by direct callers.
+
+1. Deploy, then sign in once through the client domain. The logs show `auth_forwarding_headers` with the request's header names and `forwardedForEntries`, the number of `X-Forwarded-For` addresses (no values). It is logged once per process, for the first auth request, while `TRUSTED_PROXY_HOPS` is unset.
+2. Set `TRUSTED_PROXY_HOPS` to the position of the visitor's address counted from the right. If the visitor sends no `X-Forwarded-For` of their own and every proxy appends one entry, this equals `forwardedForEntries`.
+3. Generate a secret (16 characters or more), set it as `PROXY_SHARED_SECRET` in Render, and have the client app's proxy send it to the API as the `X-Qrew-Proxy-Secret` request header, replacing any value from the browser. A proxy that only rewrites cannot add headers; use middleware or a route handler there. Set the client app first: with the secret in Render and no header arriving, all visitors share one bucket.
+4. Check: ten wrong sign-ins from one network answer `429`, while another network can still sign in.
+
+The Render URL is public. With the secret set, a direct caller has no client address: all direct callers share one bucket per path, whatever `X-Forwarded-For` they send. **Without the secret**, a direct caller can put addresses in `X-Forwarded-For` and get a fresh bucket for each.
+
 ## 1. Neon
 
 1. Create a project with PostgreSQL 18 in `aws-ap-southeast-1`; its default branch is production.
@@ -87,7 +98,7 @@ Free has no Render shell, so run the CLIs locally against production:
 - [ ] A `POST` with a foreign `Origin` answers `403`; an expired or missing session answers `401`.
 - [ ] The owner's setup email link sets a password, and that password signs in.
 - [ ] Invitation, password reset and verification emails arrive and their links open on the client domain.
-- [ ] Sign-in rate limits count each visitor separately through the proxy (**not yet verified**: the API takes the client address from `X-Forwarded-For`, which a direct caller can set).
+- [ ] Sign-in rate limits count each visitor separately through the proxy ([Client IP and rate limits](#client-ip-and-rate-limits)).
 - [ ] Restore drill, below.
 
 ### Restore drill

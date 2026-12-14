@@ -56,6 +56,8 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
       useSecureCookies: env.NODE_ENV === 'production',
       disableOriginCheck: false,
       disableCSRFCheck: false,
+      // Written by the auth route from `TRUSTED_PROXY_HOPS`; see `http/client-ip.ts`.
+      ipAddress: { ipAddressHeaders: ['x-qrew-client-ip'] },
       database: {
         generateId: () => generateId(),
       },
