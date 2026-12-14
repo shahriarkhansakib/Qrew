@@ -6,9 +6,11 @@ import type {
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, type ErrorDetail, ForbiddenError } from '../../../shared/errors.js';
+import type { ObjectStoragePort } from '../../../shared/object-storage-port.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type { FieldDefinitionRepositoryPort } from '../domain/commerce.js';
 import type { CustomFieldValues } from '../domain/custom-fields.js';
+import type { ProductImageRepositoryPort } from '../domain/product-images.js';
 import {
   checkVariantOptions,
   type ProductPageQuery,
@@ -20,11 +22,13 @@ import {
 } from '../domain/products.js';
 import { assertValid, customValues } from './custom-values.js';
 import type { OfficeDecision } from './office-modules.js';
+import { type ImageView, imagesByProduct, productImageViews } from './product-image-views.js';
 import type { StockService } from './stock-service.js';
 
 export interface ProductDetail {
   readonly product: ProductRecord;
   readonly variants: readonly VariantRecord[];
+  readonly images: readonly ImageView[];
 }
 
 export interface ProductUseCaseDeps {
@@ -33,6 +37,9 @@ export interface ProductUseCaseDeps {
   readonly stock: StockService;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
+  readonly images: ProductImageRepositoryPort;
+  /** `null` when object storage is not configured. */
+  readonly storage: ObjectStoragePort | null;
 }
 
 function assertActive(record: ProductRecord | VariantRecord): void {
@@ -157,8 +164,15 @@ async function lockVariant(
 export class ListProductsUseCase {
   constructor(private readonly deps: ProductUseCaseDeps) {}
 
-  execute(input: { readonly decision: OfficeDecision; readonly query: ProductPageQuery }) {
-    return this.deps.products.listProducts(input.decision.scope, input.query);
+  async execute(input: { readonly decision: OfficeDecision; readonly query: ProductPageQuery }) {
+    const { scope } = input.decision;
+    const { items, totalItems } = await this.deps.products.listProducts(scope, input.query);
+    const ids = items.map((product) => product.id);
+    const images = await imagesByProduct(this.deps, scope, ids);
+    return {
+      items: items.map((product) => ({ product, images: images.get(product.id) ?? [] })),
+      totalItems,
+    };
   }
 }
 
@@ -174,7 +188,11 @@ export class GetProductUseCase {
     if (!product) {
       throw productNotFound();
     }
-    return { product, variants: await this.deps.products.listVariants(scope, product.id) };
+    return {
+      product,
+      variants: await this.deps.products.listVariants(scope, product.id),
+      images: await productImageViews(this.deps, scope, product.id),
+    };
   }
 }
 
@@ -238,7 +256,7 @@ export class CreateProductUseCase {
         },
         tx,
       );
-      return { product: created, variants: createdVariants };
+      return { product: created, variants: createdVariants, images: [] };
     });
   }
 }
@@ -281,6 +299,7 @@ export class UpdateProductUseCase {
       return {
         product,
         variants: await this.deps.products.listVariants(decision.scope, productId, tx),
+        images: await productImageViews(this.deps, decision.scope, productId, tx),
       };
     });
   }
@@ -301,7 +320,7 @@ export class ArchiveProductUseCase {
       const existing = await lockProduct(this.deps, decision, productId, tx);
       const variants = await products.listVariants(decision.scope, productId, tx);
       if (existing.status === 'archived') {
-        return { product: existing, variants };
+        return { product: existing, variants, images: [] };
       }
 
       const archive = { status: 'archived', archivedAt: new Date() } as const;
@@ -310,6 +329,7 @@ export class ArchiveProductUseCase {
         await products.updateVariant(decision.scope, variant.id, archive, tx);
       }
       const product = await products.updateProduct(decision.scope, productId, archive, tx);
+      await this.deps.images.archiveByProduct(decision.scope, productId, archive.archivedAt, tx);
       await recordAudit(
         this.deps.auditLog,
         decision,
@@ -319,7 +339,11 @@ export class ArchiveProductUseCase {
         { variantIds: active.map((variant) => variant.id) },
         tx,
       );
-      return { product, variants: await products.listVariants(decision.scope, productId, tx) };
+      return {
+        product,
+        variants: await products.listVariants(decision.scope, productId, tx),
+        images: [],
+      };
     });
   }
 }

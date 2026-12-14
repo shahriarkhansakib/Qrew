@@ -51,7 +51,7 @@ export function createCommerceGuard(
 ) {
   const requireCommerce = createRequireModule(deps.officeModuleRepo)('commerce');
 
-  return (method: 'GET' | 'POST' | 'PATCH', path: string, permission: Permission) => {
+  return (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, permission: Permission) => {
     router.on(
       method,
       `/api/v1/tenants/:tenantId/offices/:officeId/commerce${path}`,

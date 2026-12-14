@@ -1,6 +1,6 @@
 # `modules/commerce` — Agent Guide
 
-Office-level commerce: which modules an office has, which custom fields its records carry (both rows, never code defaults), and its products, variants, stock ledger, customers and orders.
+Office-level commerce: which modules an office has, which custom fields its records carry (both rows, never code defaults), and its products, variants, product images, stock ledger, customers and orders.
 
 ## What
 
@@ -24,6 +24,11 @@ Office-level commerce: which modules an office has, which custom fields its reco
   - `GET /products?page&pageSize&search&status`, `GET /products/{productId}` (`office.commerce.product.read`, which covers the variants; no route checks `variant.read`)
   - `POST /products` (`product.create` + `variant.create`), `PATCH /products/{productId}` (`product.update`), `POST /products/{productId}/archive` (`product.archive`)
   - `POST /products/{productId}/variants` (`variant.create`), `PATCH /variants/{variantId}` (`variant.update`, plus `variant.set_price` to change the price), `POST /variants/{variantId}/archive` (`variant.archive`)
+- [domain/product-images.ts](domain/product-images.ts), [application/product-images.ts](application/product-images.ts): product and variant images. Files live in object storage ([`ObjectStoragePort`](../../shared/object-storage-port.ts): R2, or an in-memory fake in tests), rows in `product_images`.
+- [http/product-image-routes.ts](http/product-image-routes.ts), under `.../commerce/products/{productId}/images`, all `office.commerce.product.update`:
+  - `POST /upload-url` `{ contentType, bytes, variantId? }` answers `{ uploadUrl, storageKey, expiresAt }`; `POST /` `{ storageKey, variantId?, alt? }` (`201`) after the browser's `PUT`
+  - `PATCH /order` `{ imageIds }`, `PATCH /{imageId}` `{ alt?, variantId? }`, `DELETE /{imageId}` (`204`)
+  - Product list and detail responses carry `images`, ordered by `position`.
 - [domain/customers.ts](domain/customers.ts), [application/customers.ts](application/customers.ts): customers. `application/custom-values.ts` is the custom field write logic they share with products.
 - [http/customer-routes.ts](http/customer-routes.ts), under `.../commerce` (keys are `office.crm.contact.*`):
   - `GET /customers?page&pageSize&search&status` (`read`; search matches name, phone or email), `GET /customers/{customerId}` (`read`)
@@ -45,15 +50,17 @@ Office-level commerce: which modules an office has, which custom fields its reco
 - **Catalog writes:** lock the product row first, then the variant, so a product always keeps an active variant (`409 LAST_ACTIVE_VARIANT`). Archived records reject changes (`409 RECORD_ARCHIVED`); archiving twice is a no-op. Archiving a product archives its variants.
 - **Variants:** `options` keys equal the product's `optionNames`; both are fixed after creation. SKUs are unique per office ignoring case (`409 SKU_TAKEN`) and `options` per product (`409 VARIANT_OPTIONS_TAKEN`), among active rows. On product create the error detail names the row (`variants.{n}.sku`, `variants.{n}.options`); on variant add and update it is `sku` or `options`.
 - **Stock:** never set it in a catalog write. Call `StockService.apply` inside the same `UnitOfWork`; it answers `409 INSUFFICIENT_STOCK` rather than go below 0. Initial stock is an `opening` movement. `apply` does not look at `status`: a caller that must refuse archived variants checks first. Adjust and receive do: they lock the variant row, answer `409 RECORD_ARCHIVED`, and cap stock at `MAX_STOCK` (`422`). `apply` does not enforce the cap, so a caller that adds stock must.
+- **Images:** JPEG, PNG or WebP up to 5 MB, 20 per product. The signed URL binds type and length for 5 minutes, and nothing is stored until confirm, which accepts only a key issued for that office and product (`422 IMAGE_KEY_INVALID`) and checks the object (`IMAGE_NOT_UPLOADED`, `IMAGE_MISMATCH`). Image writes lock the product row. Archived products keep their files; their image rows are archived and left out of responses. Delete removes the row, then the object; a failed object removal is only logged. Without `R2_*`, image routes answer `503 IMAGES_NOT_CONFIGURED` and `images` is empty. `width` and `height` are not filled yet, and `imageKeys` is an unused older field.
 - **Customers:** the contract strips phone separators and keeps a leading `+`. A phone is unique among an office's active customers (`409 CUSTOMER_PHONE_TAKEN`). Archived records stay readable, reject changes and free their phone. Orders refuse an archived customer. `orderCount` and `totalSpentMinor` are on single-record responses only and leave out cancelled orders. Audit events never carry name, phone or email.
 - **Creating an order:** one transaction takes the idempotency key, locks the customer, then the variants in id order, takes the office's next number, writes the order and calls `StockService.apply` per line. A repeat of the key with the same body returns the stored response; a different body is `409 IDEMPOTENCY_KEY_REUSED`. A failed create stores nothing, so the key can be retried.
 - **Order rules:** the client sends variant ids, quantities, discount and delivery fee, never prices. The same variant twice is one line. Items are snapshots and never read the catalog again. Status moves `pending -> confirmed -> shipped -> delivered`; cancel only from `pending` or `confirmed`, returning stock (`409 ORDER_INVALID_TRANSITION` otherwise; `409 STOCK_LIMIT_EXCEEDED` if the return would pass `MAX_STOCK`). Currency comes from the office's `office_settings` row, else `DEFAULT_CURRENCY`. `POST /tenants/{tenantId}/offices` takes an optional `currency`; without it the office copies that of the tenant's oldest office that has one (`OfficeCurrencyPort`, declared by `modules/tenancy`).
 - **Grants:** `tenant_owner` and `tenant_admin` hold all seven configuration keys and the product, variant, stock and contact (`office.crm.contact.read`, `create`, `update`, `archive`) keys, plus `office.commerce.order.read`, `create`, `update`, `cancel`. `office_manager` and `office_member` only read: `office.custom_field.read`, `office.commerce.product.read`, `office.commerce.variant.read`, `office.commerce.stock.read`, `office.commerce.stock.read_movements`, `office.crm.contact.read`, `office.commerce.order.read`. `office.module.*` keys are tenant-scoped in the catalog, so custom office roles cannot hold them.
 - **Access snapshot:** this module implements `OfficeModuleLookupPort` from `authz`, which fills `entitlements[].modules`.
-- **Tests:** `domain/custom-fields.test.ts`, `domain/orders.test.ts`, and `office-modules-and-fields`, `products-and-variants`, `stock-ledger`, `customers`, `orders` and `office-settings` in `apps/api/tests/integration/`, grouped into `happy paths` / `edge cases` / `error cases`.
+- **Tests:** `domain/custom-fields.test.ts`, `domain/orders.test.ts`, and `office-modules-and-fields`, `products-and-variants`, `stock-ledger`, `customers`, `orders`, `office-settings` and `product-images` in `apps/api/tests/integration/`, grouped into `happy paths` / `edge cases` / `error cases`.
 
 ## Why
 
+- **Direct uploads:** file bytes never pass through the API, which runs on a small instance with a 1 MB body limit.
 - **No currency change:** stored prices carry no currency, so changing it would relabel them without converting.
 - **Rows, not defaults:** onboarding (#17) and a later field editor write the same tables, so changing a shop needs no deploy.
 - **Retire instead of delete:** stored record values stay readable, and the key can be reused in a new row.

@@ -76,7 +76,25 @@ const EnvShape = z.object({
   SMTP_USER: optionalValue,
   SMTP_PASSWORD: optionalValue,
   MAILPIT_API_URL: z.string().url().optional(),
+  // Product images on Cloudflare R2: all five or none. Unset, image routes answer 503.
+  R2_ACCOUNT_ID: optionalValue,
+  R2_ACCESS_KEY_ID: optionalValue,
+  R2_SECRET_ACCESS_KEY: optionalValue,
+  R2_BUCKET: optionalValue,
+  /** Where the bucket is publicly readable; a storage key is appended to it. */
+  R2_PUBLIC_BASE_URL: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().url().optional(),
+  ),
 });
+
+const R2_KEYS = [
+  'R2_ACCOUNT_ID',
+  'R2_ACCESS_KEY_ID',
+  'R2_SECRET_ACCESS_KEY',
+  'R2_BUCKET',
+  'R2_PUBLIC_BASE_URL',
+] as const;
 
 const EnvSchema = EnvShape.superRefine((env, ctx) => {
   const required: (keyof typeof env)[] = [];
@@ -92,6 +110,9 @@ const EnvSchema = EnvShape.superRefine((env, ctx) => {
     required.push('SMTP_HOST', 'SMTP_FROM', 'SMTP_USER', 'SMTP_PASSWORD');
   } else if (env.SMTP_USER || env.SMTP_PASSWORD) {
     required.push('SMTP_USER', 'SMTP_PASSWORD');
+  }
+  if (R2_KEYS.some((key) => env[key])) {
+    required.push(...R2_KEYS);
   }
   for (const key of required) {
     if (!env[key]) {

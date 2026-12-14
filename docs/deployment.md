@@ -44,6 +44,38 @@ Auth rate limits count per client IP. The API sits behind the client app's proxy
 
 The Render URL is public. A direct caller does not know the secret, so all direct callers share one limit per path, whatever `X-Forwarded-For` they send.
 
+## Product images (Cloudflare R2)
+
+The browser uploads straight to R2 with a URL the API signs, and both the admin and storefronts read from the bucket's public URL. Without the five variables below, image routes answer `503 IMAGES_NOT_CONFIGURED`, product responses carry an empty `images` list and everything else works. A partial set stops the API at startup.
+
+1. Create a bucket and give it a public URL (a custom domain; the `r2.dev` URL is rate limited and meant for testing).
+2. Create an API token with **Object Read & Write** on that bucket only.
+3. Set in Render:
+
+| Variable | Value |
+| --- | --- |
+| `R2_ACCOUNT_ID` | the Cloudflare account id |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | from the API token |
+| `R2_BUCKET` | the bucket name |
+| `R2_PUBLIC_BASE_URL` | the public URL, for example `https://images.example.com` |
+
+4. Set the bucket's CORS policy, listing every origin the admin app uploads from. Storefronts only display images, which needs no CORS rule.
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://<client app domain>"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["Content-Type"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+5. Check once with a real file. Ask for an upload URL, `PUT` the file to it with the same `Content-Type` within 5 minutes, confirm it, and open the `url` in the response. R2 answers `403` to an expired URL or a file of another type or length.
+
+Files stay in the bucket when a product is archived. Uploads that were never confirmed also stay; nothing removes them.
+
 ## 1. Neon
 
 1. Create a project with PostgreSQL 18 in `aws-ap-southeast-1`; its default branch is production.

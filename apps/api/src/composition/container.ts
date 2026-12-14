@@ -41,10 +41,12 @@ import {
   ArchiveProductUseCase,
   ArchiveVariantUseCase,
   CancelOrderUseCase,
+  ConfirmProductImageUseCase,
   CreateCustomerUseCase,
   CreateFieldDefinitionUseCase,
   CreateOrderUseCase,
   CreateProductUseCase,
+  DeleteProductImageUseCase,
   DisableOfficeModuleUseCase,
   EnableOfficeModuleUseCase,
   GetCustomerUseCase,
@@ -59,11 +61,14 @@ import {
   ListProductsUseCase,
   ListStockMovementsUseCase,
   ReceiveStockUseCase,
+  ReorderProductImagesUseCase,
+  RequestImageUploadUseCase,
   RetireFieldDefinitionUseCase,
   StockService,
   UpdateCustomerUseCase,
   UpdateFieldDefinitionUseCase,
   UpdateOrderStatusUseCase,
+  UpdateProductImageUseCase,
   UpdateProductUseCase,
   UpdateVariantUseCase,
 } from '../modules/commerce/index.js';
@@ -74,6 +79,7 @@ import {
 import { DrizzleCustomerRepository } from '../modules/commerce/infrastructure/customer-repository.js';
 import { DrizzleOfficeSettingsRepository } from '../modules/commerce/infrastructure/office-settings-repository.js';
 import { DrizzleOrderRepository } from '../modules/commerce/infrastructure/order-repository.js';
+import { DrizzleProductImageRepository } from '../modules/commerce/infrastructure/product-image-repository.js';
 import { DrizzleProductRepository } from '../modules/commerce/infrastructure/product-repository.js';
 import { DrizzleStockRepository } from '../modules/commerce/infrastructure/stock-repository.js';
 import {
@@ -122,9 +128,12 @@ import { DrizzleTenancyRepository } from '../modules/tenancy/infrastructure/tena
 import { createEmailPort, type EmailOutboundPort } from '../shared/email-port.js';
 import type { AppEnv } from '../shared/env.js';
 import { type AppLogger, createLogger } from '../shared/logger.js';
+import { createObjectStorage, type ObjectStoragePort } from '../shared/object-storage-port.js';
 
 export interface ContainerOverrides {
   readonly emailPort?: EmailOutboundPort;
+  /** `null` runs without object storage, as an unset `R2_*` does. */
+  readonly objectStorage?: ObjectStoragePort | null;
   readonly enableRateLimit?: boolean;
   readonly defaultRequirePlatformMfa?: boolean;
 }
@@ -218,6 +227,11 @@ export interface AppContainer {
   readonly createProduct: CreateProductUseCase;
   readonly updateProduct: UpdateProductUseCase;
   readonly archiveProduct: ArchiveProductUseCase;
+  readonly requestImageUpload: RequestImageUploadUseCase;
+  readonly confirmProductImage: ConfirmProductImageUseCase;
+  readonly reorderProductImages: ReorderProductImagesUseCase;
+  readonly updateProductImage: UpdateProductImageUseCase;
+  readonly deleteProductImage: DeleteProductImageUseCase;
   readonly addVariant: AddVariantUseCase;
   readonly updateVariant: UpdateVariantUseCase;
   readonly archiveVariant: ArchiveVariantUseCase;
@@ -321,8 +335,13 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const productRepo = new DrizzleProductRepository(db);
   const stockRepo = new DrizzleStockRepository(db);
   const stockService = new StockService(stockRepo);
+  const objectStorage =
+    overrides.objectStorage === undefined ? createObjectStorage(env) : overrides.objectStorage;
+  const productImageRepo = new DrizzleProductImageRepository(db);
   const productDeps = {
     products: productRepo,
+    images: productImageRepo,
+    storage: objectStorage,
     fieldDefinitions: fieldDefinitionRepo,
     stock: stockService,
     unitOfWork,
@@ -341,6 +360,12 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const addVariant = new AddVariantUseCase(productDeps);
   const updateVariant = new UpdateVariantUseCase(productDeps);
   const archiveVariant = new ArchiveVariantUseCase(productDeps);
+  const imageDeps = { ...productDeps, logger };
+  const requestImageUpload = new RequestImageUploadUseCase(imageDeps);
+  const confirmProductImage = new ConfirmProductImageUseCase(imageDeps);
+  const reorderProductImages = new ReorderProductImagesUseCase(imageDeps);
+  const updateProductImage = new UpdateProductImageUseCase(imageDeps);
+  const deleteProductImage = new DeleteProductImageUseCase(imageDeps);
 
   const orderRepo = new DrizzleOrderRepository(db);
   const customerRepo = new DrizzleCustomerRepository(db);
@@ -634,6 +659,11 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     addVariant,
     updateVariant,
     archiveVariant,
+    requestImageUpload,
+    confirmProductImage,
+    reorderProductImages,
+    updateProductImage,
+    deleteProductImage,
     close: async () => {
       await pool.end();
     },

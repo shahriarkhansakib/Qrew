@@ -36,6 +36,17 @@ services:
         value: "false"
       - key: SELF_SERVICE_TENANTS_ENABLED
         value: "false"
+      # Product images (docs/deployment.md). All five or none.
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_PUBLIC_BASE_URL
+        sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET
