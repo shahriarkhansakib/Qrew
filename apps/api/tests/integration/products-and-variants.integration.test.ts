@@ -394,7 +394,7 @@ describe('Products and variants', () => {
         409,
         'SKU_TAKEN',
       );
-      expect(error.details?.[0]?.field).toBe('sku');
+      expect(error.details?.[0]?.field).toBe('variants.0.sku');
       expect(await listNames(cookie, shop)).toEqual(['Mug']);
       expect(await movements()).toEqual([]);
 
@@ -406,6 +406,43 @@ describe('Products and variants', () => {
         409,
         'VARIANT_OPTIONS_TAKEN',
       );
+    });
+
+    it('names the clashing variant of a create request, first or later', async () => {
+      const { cookie, shop } = await seedShop('acme');
+      await createProduct(cookie, shop, single('Mug', 'MUG'));
+      const attempt = async (code: string, variants: { sku: string; size: string }[]) =>
+        expectError(
+          await request(cookie, 'POST', `${shop}/products`, {
+            name: 'Cup',
+            optionNames: ['Size'],
+            variants: variants.map(({ sku, size }) => ({
+              sku,
+              options: { Size: size },
+              priceMinor: 100,
+            })),
+          }),
+          409,
+          code,
+        );
+
+      const first = await attempt('SKU_TAKEN', [{ sku: 'MUG', size: 'S' }]);
+      expect(first.details?.[0]?.field).toBe('variants.0.sku');
+
+      const third = await attempt('SKU_TAKEN', [
+        { sku: 'CUP-S', size: 'S' },
+        { sku: 'CUP-M', size: 'M' },
+        { sku: 'MUG', size: 'L' },
+      ]);
+      expect(third.details?.[0]?.field).toBe('variants.2.sku');
+      expect(third.message).toContain('MUG');
+
+      const options = await attempt('VARIANT_OPTIONS_TAKEN', [
+        { sku: 'CUP-S', size: 'S' },
+        { sku: 'CUP-T', size: 'S' },
+      ]);
+      expect(options.details?.[0]?.field).toBe('variants.1.options');
+      expect(await listNames(cookie, shop)).toEqual(['Mug']);
     });
 
     it('answers 422 for bad options, prices, stock writes and missing variants', async () => {

@@ -89,19 +89,29 @@ Free has no Render shell, so run the CLIs locally against production:
    ```
 
 2. Create `.env.production.local` in the repo root (ignored by Git) with the **same values as Render**, including `NODE_ENV=production` and the `BETTER_AUTH_SECRET` copied from Render. Use the Neon **direct** string for `DATABASE_URL`.
-3. In Git Bash, load it into this terminal only, run the command, then close the terminal:
+3. Run each command from `apps/api` with `--env-file`. Do not `source` the file: the shell breaks on the `&` in connection URLs.
 
    ```bash
-   set -a; source .env.production.local; set +a
    cd apps/api
-   node --import tsx src/cli/bootstrap-super-admin.ts --email <admin-email>
-   node --import tsx src/cli/onboard.ts --dry-run <flags>   # then without --dry-run
+   node --env-file=../../.env.production.local --import tsx src/cli/bootstrap-super-admin.ts --email <admin-email>
+   node --env-file=../../.env.production.local --import tsx src/cli/onboard.ts --dry-run <flags>   # then without --dry-run
    ```
 
-   Variables set in the shell win over the root `.env`, so these commands hit production. Never run `pnpm db:reset`, `pnpm db:migrate` or tests in that terminal.
+   Variables from `--env-file` win over the root `.env`, so these commands hit production. They apply to that one command only. A variable already set in your terminal beats the file, so use a fresh terminal.
 
 4. Platform **API** access requires two-factor authentication in production, and no deployed page enrols it yet (`/api/auth/two-factor/*` does). The CLI commands here do not need it.
 5. Create the shop with `onboard.ts` and the flags in [the CLI guide](../apps/api/src/cli/AGENTS.md). Add `--dry-run` first.
+6. A shop onboarded before the `staff` role existed gets it, and `office:read` on its office roles, with:
+
+   ```bash
+   node --env-file=../../.env.production.local --import tsx src/cli/add-template-roles.ts --tenant-slug <slug> --office-slug <office> --template ecommerce-basic --dry-run   # then without --dry-run
+   ```
+
+7. To fill the **test shop only** with fictional data (allow-list `SAMPLE_SEED_TENANTS`, default `test-shop`):
+
+   ```bash
+   node --env-file=../../.env.production.local --import tsx src/cli/seed-sample-catalog.ts --tenant-slug test-shop --office-slug main --dry-run   # then --confirm instead of --dry-run
+   ```
 
 ## 5. Checks before real orders
 
