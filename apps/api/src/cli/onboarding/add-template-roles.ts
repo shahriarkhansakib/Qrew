@@ -1,16 +1,19 @@
 import { parseArgs } from 'node:util';
 import { SlugSchema } from '@qrew/contracts';
 import type { AppContainer } from '../../composition/container.js';
-import { DrizzleAuditRepository, DrizzleUnitOfWork } from '../../db/client.js';
+import { DrizzleAuditRepository, DrizzleUnitOfWork, resolveDbExecutor } from '../../db/client.js';
 import { asOfficeId, asTenantId, PERMISSIONS } from '../../modules/authz/index.js';
+import { rolePermissions } from '../../modules/authz/infrastructure/schema.js';
 import { NotFoundError, ValidationError } from '../../shared/errors.js';
+import { generateId } from '../../shared/id.js';
 import type { TransactionContext } from '../../shared/unit-of-work.js';
 import { loadTemplate, type OnboardingTemplate } from './template.js';
 
 export interface TemplateRoleChange {
   readonly key: string;
   readonly scope: 'tenant' | 'office';
-  readonly change: 'created' | 'office_read_added' | 'unchanged';
+  /** `has_extra_permissions`: the template role holds none, but the shop's role with that key does. */
+  readonly change: 'created' | 'office_read_added' | 'unchanged' | 'has_extra_permissions';
 }
 
 export interface AddTemplateRolesResult {
@@ -94,31 +97,42 @@ export async function runAddTemplateRoles(
         role.scope === 'office' &&
         role.permissions.includes(PERMISSIONS.OFFICE_READ) &&
         !existing.permissions.includes(PERMISSIONS.OFFICE_READ);
-      const change = !existing ? 'created' : needsOfficeRead ? 'office_read_added' : 'unchanged';
+      // Inviting someone as `staff` must not hand out rights the shop once gave that key.
+      const overreaches =
+        existing !== null && role.permissions.length === 0 && existing.permissions.length > 0;
+      const change = !existing
+        ? 'created'
+        : needsOfficeRead
+          ? 'office_read_added'
+          : overreaches
+            ? 'has_extra_permissions'
+            : 'unchanged';
       roles.push({ key: role.key, scope: role.scope, change });
-      if (input.dryRun || change === 'unchanged') {
+      if (input.dryRun || (change !== 'created' && change !== 'office_read_added')) {
         continue;
       }
 
-      const saved = existing
-        ? await authzRepo.updateCustomRole(
-            {
-              roleId: existing.id,
-              permissions: [...existing.permissions, PERMISSIONS.OFFICE_READ],
-            },
-            tx,
-          )
-        : await authzRepo.insertCustomRole(
-            {
-              tenantId,
-              officeId,
-              scopeType: role.scope,
-              key: role.key,
-              name: role.name,
-              permissions: role.permissions,
-            },
-            tx,
-          );
+      let roleId = existing?.id;
+      if (roleId) {
+        // Adds the one row: rewriting the set would undo a permission change made meanwhile.
+        await resolveDbExecutor(db, tx)
+          .insert(rolePermissions)
+          .values({ id: generateId(), roleId, permission: PERMISSIONS.OFFICE_READ })
+          .onConflictDoNothing();
+      } else {
+        const created = await authzRepo.insertCustomRole(
+          {
+            tenantId,
+            officeId,
+            scopeType: role.scope,
+            key: role.key,
+            name: role.name,
+            permissions: role.permissions,
+          },
+          tx,
+        );
+        roleId = created.id;
+      }
       await auditLog.record(
         {
           actorUserId: null,
@@ -127,12 +141,17 @@ export async function runAddTemplateRoles(
           scopeType: role.scope,
           action: existing ? 'role.updated' : 'role.created',
           targetType: 'role',
-          targetId: saved.id,
+          targetId: roleId,
           metadata: {
             actorKind: 'system',
             actorName: 'Template roles CLI',
-            key: saved.key,
-            permissions: saved.permissions,
+            key: role.key,
+            ...(existing
+              ? {
+                  previousPermissions: existing.permissions,
+                  newPermissions: [...existing.permissions, PERMISSIONS.OFFICE_READ].sort(),
+                }
+              : { permissions: role.permissions }),
           },
         },
         tx,

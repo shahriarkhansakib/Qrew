@@ -6,6 +6,7 @@ import {
   CreateProductRequestSchema,
 } from '@qrew/contracts';
 import type { AppContainer } from '../../composition/container.js';
+import { DrizzleAuditRepository } from '../../db/client.js';
 import { asOfficeId, asTenantId, PERMISSIONS } from '../../modules/authz/index.js';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../shared/errors.js';
 import {
@@ -23,6 +24,12 @@ const DELIVERY_FEE_MINOR = 8000;
 const STEPS: readonly SampleOrder['status'][] = ['confirmed', 'shipped', 'delivered'];
 
 type OfficeDecision = Parameters<AppContainer['createProduct']['execute']>[0]['decision'];
+
+interface SeededCustomer {
+  /** Absent in a dry run for a customer not yet created. */
+  readonly id?: string;
+  readonly archived: boolean;
+}
 
 interface Count {
   created: number;
@@ -204,32 +211,43 @@ async function seedProducts(
   return count;
 }
 
-/** Skips a customer whose phone is taken. Returns the ids in `SAMPLE_CUSTOMERS` order. */
+async function findCustomer(
+  container: AppContainer,
+  decision: OfficeDecision,
+  phone: string,
+  status: 'active' | 'archived',
+) {
+  const { items } = await container.listCustomers.execute({
+    decision,
+    query: { page: 1, pageSize: 10, status, search: phone },
+  });
+  return items.find((customer) => customer.phone === phone);
+}
+
+/** Skips a customer whose phone is known, archived or not. Keeps `SAMPLE_CUSTOMERS` order. */
 async function seedCustomers(
   container: AppContainer,
   decision: OfficeDecision,
   dryRun: boolean,
-): Promise<{ readonly count: Count; readonly ids: readonly (string | undefined)[] }> {
+): Promise<{ readonly count: Count; readonly customers: readonly SeededCustomer[] }> {
   const definitions = await container.listFieldDefinitions.execute({
     decision,
     entity: 'customer',
   });
   const count = { created: 0, skipped: 0 };
-  const ids: (string | undefined)[] = [];
+  const customers: SeededCustomer[] = [];
   for (const { name, phone, district, address } of SAMPLE_CUSTOMERS) {
-    const { items } = await container.listCustomers.execute({
-      decision,
-      query: { page: 1, pageSize: 10, status: 'active', search: phone },
-    });
-    const existing = items.find((customer) => customer.phone === phone);
+    const existing =
+      (await findCustomer(container, decision, phone, 'active')) ??
+      (await findCustomer(container, decision, phone, 'archived'));
     if (existing) {
       count.skipped += 1;
-      ids.push(existing.id);
+      customers.push({ id: existing.id, archived: existing.status === 'archived' });
       continue;
     }
     count.created += 1;
     if (dryRun) {
-      ids.push(undefined);
+      customers.push({ archived: false });
       continue;
     }
     const fields = Object.fromEntries(
@@ -241,9 +259,9 @@ async function seedCustomers(
       decision,
       customer: CreateCustomerRequestSchema.parse({ name, phone, fields }),
     });
-    ids.push(customer.id);
+    customers.push({ id: customer.id, archived: false });
   }
-  return { count, ids };
+  return { count, customers };
 }
 
 async function placeOrder(
@@ -292,20 +310,21 @@ async function seedOrders(
   container: AppContainer,
   decision: OfficeDecision,
   dryRun: boolean,
-  customerIds: readonly (string | undefined)[],
+  customers: readonly SeededCustomer[],
   variantIds: ReadonlyMap<string, string>,
 ): Promise<Count> {
   const count = { created: 0, skipped: 0 };
   for (const [index, order] of SAMPLE_ORDERS.entries()) {
     const marker = `[sample-seed #${String(index + 1).padStart(2, '0')}]`;
-    const customerId = customerIds[order.customer];
+    const { id: customerId, archived = false } = customers[order.customer] ?? {};
     const existing = customerId
       ? await container.listOrders.execute({
           decision,
           query: { page: 1, pageSize: 100, customerId },
         })
       : undefined;
-    if (existing?.items.some((other) => other.note?.includes(marker))) {
+    // An archived customer cannot place orders.
+    if (archived || existing?.items.some((other) => other.note?.includes(marker))) {
       count.skipped += 1;
       continue;
     }
@@ -318,10 +337,46 @@ async function seedOrders(
   return count;
 }
 
+async function seedAll(container: AppContainer, decision: OfficeDecision, dryRun: boolean) {
+  const variantIds = new Map<string, string>();
+  const products = await seedProducts(container, decision, dryRun, variantIds);
+  const customers = await seedCustomers(container, decision, dryRun);
+  const orders = await seedOrders(container, decision, dryRun, customers.customers, variantIds);
+  return { products, customers: customers.count, orders };
+}
+
+/** The use cases record the owner as actor, so this marks what follows as written by the CLI. */
+async function recordSeedRun(
+  container: AppContainer,
+  decision: OfficeDecision,
+  planned: Awaited<ReturnType<typeof seedAll>>,
+): Promise<void> {
+  const { tenantId, officeId } = decision.scope;
+  await new DrizzleAuditRepository(container.db).record({
+    actorUserId: null,
+    tenantId,
+    officeId,
+    scopeType: 'office',
+    action: 'office.sample_data.seed_started',
+    targetType: 'office',
+    targetId: officeId,
+    metadata: {
+      actorKind: 'system',
+      actorName: 'Sample seed CLI',
+      actingAsMembershipId: decision.actorMembershipId,
+      toCreate: {
+        products: planned.products.created,
+        customers: planned.customers.created,
+        orders: planned.orders.created,
+      },
+    },
+  });
+}
+
 /**
  * Fills a test shop through the commerce use cases, so validation, stock movements and the audit
  * log work as they do for a person. Each record is its own transaction: after a failure, run it
- * again and it carries on.
+ * again to add what is missing. An order already placed is not moved to its status again.
  */
 export async function runSampleSeed(
   argv: readonly string[],
@@ -334,17 +389,14 @@ export async function runSampleSeed(
   const { container } = deps;
   const decision = await ownerDecision(container, tenantSlug, officeSlug);
 
-  const variantIds = new Map<string, string>();
-  const products = await seedProducts(container, decision, dryRun, variantIds);
-  const customers = await seedCustomers(container, decision, dryRun);
-  const orders = await seedOrders(container, decision, dryRun, customers.ids, variantIds);
-
-  return {
-    status: dryRun ? 'dry_run' : 'seeded',
-    tenantSlug,
-    officeSlug,
-    products,
-    customers: customers.count,
-    orders,
-  };
+  const planned = await seedAll(container, decision, true);
+  const result = { tenantSlug, officeSlug };
+  if (dryRun) {
+    return { status: 'dry_run', ...result, ...planned };
+  }
+  const { products, customers, orders } = planned;
+  if (products.created + customers.created + orders.created > 0) {
+    await recordSeedRun(container, decision, planned);
+  }
+  return { status: 'seeded', ...result, ...(await seedAll(container, decision, false)) };
 }

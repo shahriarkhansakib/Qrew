@@ -234,6 +234,10 @@ describe('Launch CLIs: template roles and sample catalogue', () => {
             WHERE action = 'office.commerce.product.created' AND actor_user_id IS NOT NULL`,
       );
       expect(audit?.total).toBe(8);
+      expect(
+        await query(sql`SELECT metadata->>'actorKind' AS kind FROM audit_logs
+            WHERE action = 'office.sample_data.seed_started'`),
+      ).toEqual([{ kind: 'system' }]);
     });
   });
 
@@ -283,6 +287,42 @@ describe('Launch CLIs: template roles and sample catalogue', () => {
         products: { created: 0, skipped: 8 },
         customers: { created: 0, skipped: 10 },
         orders: { created: 0, skipped: 10 },
+      });
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it('does not recreate an archived sample customer or their order', async () => {
+      await onboard();
+      await seed();
+      await harness.container.db.execute(
+        sql`UPDATE customers SET status = 'archived', archived_at = now()
+            WHERE phone = '+8801000000001'`,
+      );
+      const before = await rowCounts();
+
+      const again = await seed();
+
+      expect(again).toMatchObject({
+        customers: { created: 0, skipped: 10 },
+        orders: { created: 0, skipped: 10 },
+      });
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it('reports a staff role that already has permissions and leaves it alone', async () => {
+      await onboard();
+      await harness.container.db.execute(
+        sql`INSERT INTO role_permissions (id, role_id, permission)
+            SELECT uuidv7(), id, 'tenant.member.read' FROM roles WHERE key = 'staff'`,
+      );
+      const before = await rowCounts();
+
+      const result = await addRoles();
+
+      expect(result.roles).toContainEqual({
+        key: 'staff',
+        scope: 'tenant',
+        change: 'has_extra_permissions',
       });
       expect(await rowCounts()).toEqual(before);
     });

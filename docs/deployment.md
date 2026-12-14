@@ -97,7 +97,7 @@ Free has no Render shell, so run the CLIs locally against production:
    node --env-file=../../.env.production.local --import tsx src/cli/onboard.ts --dry-run <flags>   # then without --dry-run
    ```
 
-   Variables from `--env-file` win over the root `.env`, so these commands hit production. They apply to that one command only.
+   Variables from `--env-file` win over the root `.env`, so these commands hit production. They apply to that one command only. A variable already set in your terminal beats the file, so use a fresh terminal.
 
 4. Platform **API** access requires two-factor authentication in production, and no deployed page enrols it yet (`/api/auth/two-factor/*` does). The CLI commands here do not need it.
 5. Create the shop with `onboard.ts` and the flags in [the CLI guide](../apps/api/src/cli/AGENTS.md). Add `--dry-run` first.
