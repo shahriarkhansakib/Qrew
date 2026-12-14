@@ -172,4 +172,4 @@ Every error is `{ "error": { "code", "message", "details"?, "requestId" } }`.
 | 422 | `VALIDATION_ERROR` | `details` names the fields. Phones are Bangladesh mobiles (`01XXXXXXXXX`, `+880…`) |
 | 429 | `RATE_LIMITED` | Wait `Retry-After` seconds |
 
-**Limits per minute:** 60 checkouts and 1200 catalogue requests per visitor address; 120 checkouts that passed the human check and 1200 catalogue requests per key.
+**Limits per minute:** 60 checkouts and 1200 catalogue requests per visitor address; 120 checkouts that passed the human check and 6000 catalogue requests per key.

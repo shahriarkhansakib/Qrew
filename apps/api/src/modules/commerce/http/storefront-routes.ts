@@ -32,10 +32,11 @@ const CHECKOUT_PATH = `${PREFIX}/checkout`;
 const WINDOW_MS = 60_000;
 /**
  * Requests per minute. Checkout is stricter because each one takes stock. The per-IP numbers are
- * generous: mobile carriers put many shoppers behind one address.
+ * generous: mobile carriers put many shoppers behind one address. Every shopper of a shop shares
+ * its catalogue key allowance, so that one is several times what a single address may send.
  */
 const LIMITS = {
-  catalogue: { ip: 1200, key: 1200 },
+  catalogue: { ip: 1200, key: 6000 },
   checkout: { ip: 60, key: 120 },
 } as const;
 /** A full 50 line checkout is under 10 KB. */

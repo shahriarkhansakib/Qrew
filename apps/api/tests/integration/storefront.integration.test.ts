@@ -670,6 +670,24 @@ describe('Storefront API', () => {
       expect((await store(site.publishableKey, '/catalog')).status).toBe(200);
     });
 
+    it('keeps one address from using up the catalogue allowance of a key', async () => {
+      const { site } = await seedShop();
+      // As many requests as the whole key allows, all from one address.
+      const statuses: number[] = [];
+      for (let sent = 0; sent < 6000; sent += 100) {
+        const batch = await Promise.all(
+          Array.from({ length: 100 }, () => store(site.publishableKey, '/catalog')),
+        );
+        statuses.push(...batch.map((res) => res.status));
+      }
+      expect(statuses.filter((status) => status === 200)).toHaveLength(1200);
+      expect(statuses.filter((status) => status === 429)).toHaveLength(4800);
+
+      ip = `198.51.100.${++sequence}`;
+      expect((await store(site.publishableKey, '/catalog')).status).toBe(200);
+      // All within one rate limit window.
+    }, 50_000);
+
     it('answers a broken body with 400, not an internal error', async () => {
       const { site } = await seedShop();
       const res = await harness.app.request(`${BASE}/checkout`, {
