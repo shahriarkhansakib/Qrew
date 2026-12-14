@@ -16,7 +16,10 @@ async function main(): Promise<void> {
   }
 
   const parsedUrl = new URL(env.DATABASE_URL);
-  if (!ALLOWED_LOCAL_HOSTS.has(parsedUrl.hostname)) {
+  const isAllowedHost =
+    ALLOWED_LOCAL_HOSTS.has(parsedUrl.hostname) ||
+    (process.env.CI === 'true' && parsedUrl.hostname === 'postgres');
+  if (!isAllowedHost) {
     throw new Error(
       `Refusing pnpm db:reset against non-local database host: ${parsedUrl.hostname}`,
     );

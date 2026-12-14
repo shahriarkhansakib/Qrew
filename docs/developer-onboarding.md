@@ -166,6 +166,7 @@ Then visit `/admin` (or sign in on `/login`, which routes `admin` accounts direc
   ```bash
   pnpm test:e2e
   ```
+  > Note: CI runs in `mcr.microsoft.com/playwright:v<version>-noble` ([ci.yml](../.github/workflows/ci.yml)), pinned to the exact `@playwright/test` version in `apps/web/package.json`. When upgrading `@playwright/test`, update the container image tag in `.github/workflows/ci.yml` in the same PR (CI fails if they diverge).
 
 ---
 
