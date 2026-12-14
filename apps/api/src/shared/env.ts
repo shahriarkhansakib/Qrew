@@ -52,6 +52,16 @@ const EnvShape = z.object({
     (value) => (value === '' ? undefined : value),
     z.string().trim().min(16, 'PROXY_SHARED_SECRET must be at least 16 characters').optional(),
   ),
+  /**
+   * The same for Storefront API requests, which shop websites send straight to the API: the
+   * `x-forwarded-for` entry, counted from the right, that holds the shopper.
+   */
+  STOREFRONT_TRUSTED_PROXY_HOPS: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(1).max(10).default(1),
+  ),
+  /** Cloudflare Turnstile. Unset in production means every storefront checkout is refused. */
+  TURNSTILE_SECRET_KEY: optionalValue,
   /** Whether anyone can create an account, by email or Google. */
   PUBLIC_SIGN_UP_ENABLED: optionalFlag,
   /** Whether a signed-in account can create its own tenant through the API. */

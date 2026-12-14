@@ -1,4 +1,4 @@
-import type { OrderStatus } from '@qrew/contracts';
+import type { OrderSource, OrderStatus } from '@qrew/contracts';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type { OfficeRef } from './commerce.js';
@@ -26,6 +26,8 @@ export interface OrderRecord extends OfficeRef {
   readonly currency: string;
   /** Tenant membership id of the actor. */
   readonly createdBy: string | null;
+  readonly source: OrderSource;
+  readonly storefrontChannelId: string | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly cancelledAt: Date | null;
@@ -103,6 +105,8 @@ export interface OrderRepositoryPort {
     requestHash: string,
     tx: TransactionContext,
   ): Promise<StoredResponse | null>;
+  /** What a committed request stored under the key, without taking it. */
+  findStoredResponse(office: OfficeRef, key: string): Promise<StoredResponse | null>;
   saveResponse(
     office: OfficeRef,
     key: string,

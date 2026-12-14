@@ -22,6 +22,8 @@ import {
   createProductRouter,
   createSettingsRouter,
   createStockRouter,
+  createStorefrontRouter,
+  STOREFRONT_PATH,
 } from './modules/commerce/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import { createTenancyRouter } from './modules/tenancy/index.js';
@@ -89,14 +91,15 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     ),
   );
 
-  app.use(
-    '/api/*',
-    cors({
-      origin: [container.env.WEB_PUBLIC_ORIGIN],
-      allowHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Qrew-RSC-Prefetch'],
-      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      credentials: true,
-    }),
+  const adminCors = cors({
+    origin: [container.env.WEB_PUBLIC_ORIGIN],
+    allowHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Qrew-RSC-Prefetch'],
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    credentials: true,
+  });
+  // The Storefront API answers its own origins, without credentials.
+  app.use('/api/*', (c, next) =>
+    c.req.path.startsWith(`${STOREFRONT_PATH}/`) ? next() : adminCors(c, next),
   );
 
   app.use(
@@ -227,6 +230,17 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
   });
 
   // Mount module routers
+  app.route(
+    '/',
+    createStorefrontRouter({
+      authenticateStorefront: container.authenticateStorefront,
+      getStorefrontCatalog: container.getStorefrontCatalog,
+      listStorefrontProducts: container.listStorefrontProducts,
+      getStorefrontProduct: container.getStorefrontProduct,
+      storefrontCheckout: container.storefrontCheckout,
+      trustedProxyHops: container.env.STOREFRONT_TRUSTED_PROXY_HOPS,
+    }),
+  );
   app.route(
     '/',
     createAuthRouter(container.auth, container.sessionResolver, container.logger, {

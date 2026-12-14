@@ -23,7 +23,9 @@ export {
   CreateOrderUseCase,
   GetOrderUseCase,
   ListOrdersUseCase,
+  type OrderActor,
   type OrderUseCaseDeps,
+  type StorefrontActor,
   UpdateOrderStatusUseCase,
 } from './application/orders.js';
 export {
@@ -45,6 +47,18 @@ export {
   type StockUseCaseDeps,
 } from './application/stock.js';
 export { StockService } from './application/stock-service.js';
+export {
+  AuthenticateStorefrontUseCase,
+  GetStorefrontCatalogUseCase,
+  GetStorefrontProductUseCase,
+  ListStorefrontProductsUseCase,
+  StorefrontCheckoutUseCase,
+  type StorefrontUseCaseDeps,
+} from './application/storefront.js';
+export {
+  ManageStorefrontChannelsUseCase,
+  type StorefrontChannelAdminDeps,
+} from './application/storefront-channels.js';
 export type {
   FieldDefinitionRecord,
   FieldDefinitionRepositoryPort,
@@ -58,6 +72,11 @@ export {
   typeTakesOptions,
   validateCustomFields,
 } from './domain/custom-fields.js';
+export type {
+  StoreDirectoryPort,
+  StorefrontChannelRecord,
+  TurnstileVerifierPort,
+} from './domain/storefront.js';
 export { createCustomerRouter } from './http/customer-routes.js';
 export { createOrderRouter } from './http/order-routes.js';
 export { createProductRouter } from './http/product-routes.js';
@@ -65,3 +84,4 @@ export { createRequireModule } from './http/require-module-middleware.js';
 export { createCommerceRouter } from './http/routes.js';
 export { createSettingsRouter } from './http/settings-routes.js';
 export { createStockRouter } from './http/stock-routes.js';
+export { createStorefrontRouter, STOREFRONT_PATH } from './http/storefront-routes.js';

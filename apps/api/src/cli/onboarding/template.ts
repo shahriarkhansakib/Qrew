@@ -34,8 +34,10 @@ const RoleSchema = z
     });
   });
 
-const FieldSchema = CreateFieldDefinitionRequestSchema.omit({ sortOrder: true }).superRefine(
-  (field, ctx) => {
+const FieldSchema = CreateFieldDefinitionRequestSchema.omit({ sortOrder: true })
+  /** `public` fields are shown by the Storefront API. */
+  .extend({ public: z.boolean().default(false) })
+  .superRefine((field, ctx) => {
     if (typeTakesOptions(field.type) !== Boolean(field.options?.length)) {
       ctx.addIssue({
         code: 'custom',
@@ -45,8 +47,7 @@ const FieldSchema = CreateFieldDefinitionRequestSchema.omit({ sortOrder: true })
           : `A ${field.type} field does not take options`,
       });
     }
-  },
-);
+  });
 
 function isUnique(values: readonly string[]): boolean {
   return new Set(values).size === values.length;

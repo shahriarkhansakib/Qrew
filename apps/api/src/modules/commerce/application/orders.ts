@@ -9,7 +9,7 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError } from '../../../shared/errors.js';
 import { generateId } from '../../../shared/id.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
-import type { OfficeSettingsRepositoryPort } from '../domain/commerce.js';
+import type { OfficeRef, OfficeSettingsRepositoryPort } from '../domain/commerce.js';
 import { type CustomerRepositoryPort, customerNotFound } from '../domain/customers.js';
 import {
   assertCancellable,
@@ -24,6 +24,7 @@ import {
   orderNotFound,
   orderTotals,
   type SaleVariant,
+  type StoredResponse,
 } from '../domain/orders.js';
 import { variantNotFound } from '../domain/products.js';
 import type { OfficeDecision } from './office-modules.js';
@@ -36,6 +37,36 @@ export interface OrderUseCaseDeps {
   readonly officeSettings: OfficeSettingsRepositoryPort;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
+}
+
+/** A guest ordering on the shop's website, known only by the channel that website uses. */
+export interface StorefrontActor {
+  readonly actorKind: 'storefront_channel';
+  readonly actorUserId: null;
+  readonly actorMembershipId: null;
+  readonly channelId: string;
+  readonly channelName: string;
+  readonly scope: OfficeDecision['scope'];
+}
+
+/** Who creates an order. Staff are authorized by `authz`, a website by its storefront key. */
+export type OrderActor = OfficeDecision | StorefrontActor;
+
+export function orderActorMetadata(actor: OrderActor): Record<string, unknown> {
+  return actor.actorKind === 'storefront_channel'
+    ? {
+        actorKind: actor.actorKind,
+        actorName: `Storefront: ${actor.channelName}`,
+        storefrontChannelId: actor.channelId,
+      }
+    : { actorMembershipId: actor.actorMembershipId };
+}
+
+/** What to place, resolved inside the order's transaction. */
+export interface PreparedOrder {
+  readonly request: CreateOrderRequest;
+  /** Who the order is for, when that differs from the customer record's name. */
+  readonly recipientName?: string;
 }
 
 export function toOrderDto(order: OrderRecord): OrderDto {
@@ -54,7 +85,7 @@ export function toOrderDetailDto({ order, items }: OrderDetail): OrderDetailDto 
 /** The audit log names the order, never the customer's personal data. */
 function recordAudit(
   auditLog: AuditLogPort,
-  decision: OfficeDecision,
+  decision: OrderActor,
   action: 'created' | 'status_changed' | 'cancelled',
   order: OrderRecord,
   metadata: Record<string, unknown>,
@@ -70,7 +101,7 @@ function recordAudit(
       targetType: 'order',
       targetId: order.id,
       metadata: {
-        actorMembershipId: decision.actorMembershipId,
+        ...orderActorMetadata(decision),
         number: order.number,
         ...metadata,
       },
@@ -97,7 +128,7 @@ type OrderLine = ReturnType<typeof mergeLines>[number] & { readonly variant: Sal
 /** Locks the variants and refuses unknown, archived or short ones. */
 async function lockLines(
   deps: OrderUseCaseDeps,
-  decision: OfficeDecision,
+  decision: OrderActor,
   request: CreateOrderRequest,
   tx: TransactionContext,
 ): Promise<OrderLine[]> {
@@ -134,49 +165,90 @@ async function lockLines(
   return lines;
 }
 
+function hashRequest(request: unknown): string {
+  return createHash('sha256').update(JSON.stringify(request)).digest('hex');
+}
+
+function replayed(earlier: StoredResponse, requestHash: string): OrderDetailDto {
+  if (earlier.requestHash !== requestHash) {
+    throw new ConflictError(
+      'IDEMPOTENCY_KEY_REUSED',
+      'This Idempotency-Key was already used for a different request',
+    );
+  }
+  return earlier.responseBody as OrderDetailDto;
+}
+
 export class CreateOrderUseCase {
   constructor(private readonly deps: OrderUseCaseDeps) {}
 
-  /**
-   * The key is taken first, inside the same transaction as the order. A retry gets the stored
-   * response; a create that fails rolls the key back, so it can be tried again.
-   */
   async execute(input: {
     readonly decision: OfficeDecision;
     readonly idempotencyKey: string;
     readonly request: CreateOrderRequest;
   }): Promise<OrderDetailDto> {
     const { decision, idempotencyKey, request } = input;
-    const { orders } = this.deps;
     // The parsed body has its keys in schema order, so equal bodies hash equally.
-    const requestHash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
+    return this.createOnce(decision, idempotencyKey, hashRequest(request), async () => ({
+      request,
+    }));
+  }
+
+  /**
+   * The same create for a website order. The caller hashes its own request and resolves the
+   * customer in `prepare`, which runs in the order's transaction and not on a replay.
+   */
+  executeForStorefront(input: {
+    readonly actor: StorefrontActor;
+    readonly idempotencyKey: string;
+    readonly requestHash: string;
+    readonly prepare: (tx: TransactionContext) => Promise<PreparedOrder>;
+  }): Promise<OrderDetailDto> {
+    return this.createOnce(input.actor, input.idempotencyKey, input.requestHash, input.prepare);
+  }
+
+  /** The stored response of an earlier request with this key, or null. */
+  async findReplay(
+    office: OfficeRef,
+    idempotencyKey: string,
+    requestHash: string,
+  ): Promise<OrderDetailDto | null> {
+    const earlier = await this.deps.orders.findStoredResponse(office, idempotencyKey);
+    return earlier ? replayed(earlier, requestHash) : null;
+  }
+
+  /**
+   * The key is taken first, inside the same transaction as the order. A retry gets the stored
+   * response; a create that fails rolls the key back, so it can be tried again.
+   */
+  private createOnce(
+    actor: OrderActor,
+    idempotencyKey: string,
+    requestHash: string,
+    prepare: (tx: TransactionContext) => Promise<PreparedOrder>,
+  ): Promise<OrderDetailDto> {
+    const { orders } = this.deps;
 
     return this.deps.unitOfWork.execute(async (tx) => {
       const earlier = await orders.claimIdempotencyKey(
-        decision.scope,
+        actor.scope,
         idempotencyKey,
         requestHash,
         tx,
       );
       if (earlier) {
-        if (earlier.requestHash !== requestHash) {
-          throw new ConflictError(
-            'IDEMPOTENCY_KEY_REUSED',
-            'This Idempotency-Key was already used for a different request',
-          );
-        }
-        return earlier.responseBody as OrderDetailDto;
+        return replayed(earlier, requestHash);
       }
 
-      const response = toOrderDetailDto(await this.place(decision, request, tx));
-      await orders.saveResponse(decision.scope, idempotencyKey, 201, response, tx);
+      const response = toOrderDetailDto(await this.place(actor, await prepare(tx), tx));
+      await orders.saveResponse(actor.scope, idempotencyKey, 201, response, tx);
       return response;
     });
   }
 
   private async place(
-    decision: OfficeDecision,
-    request: CreateOrderRequest,
+    decision: OrderActor,
+    { request, recipientName }: PreparedOrder,
     tx: TransactionContext,
   ): Promise<OrderDetail> {
     const { orders, customers, stock, auditLog } = this.deps;
@@ -216,7 +288,7 @@ export class CreateOrderUseCase {
         officeId,
         number: await orders.takeOrderNumber(decision.scope, tx),
         customerId: customer.id,
-        customerName: customer.name,
+        customerName: recipientName ?? customer.name,
         customerPhone: customer.phone,
         shippingAddress,
         note,
@@ -225,6 +297,9 @@ export class CreateOrderUseCase {
         currency:
           (await this.deps.officeSettings.findCurrency(decision.scope, tx)) ?? DEFAULT_CURRENCY,
         createdBy: decision.actorMembershipId,
+        source: decision.actorKind === 'storefront_channel' ? 'web' : 'admin',
+        storefrontChannelId:
+          decision.actorKind === 'storefront_channel' ? decision.channelId : null,
       },
       items,
       tx,

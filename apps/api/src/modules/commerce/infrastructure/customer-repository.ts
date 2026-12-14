@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import { ConflictError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
@@ -99,6 +99,49 @@ export class DrizzleCustomerRepository implements CustomerRepositoryPort {
     } catch (error) {
       throw asPhoneConflict(error);
     }
+  }
+
+  async findOrCreateByPhone(
+    input: NewCustomer,
+    phones: readonly string[],
+    tx: TransactionContext,
+  ): Promise<{ readonly customer: CustomerRecord; readonly created: boolean }> {
+    const executor = resolveDbExecutor(this.db, tx);
+    const find = async () => {
+      const [row] = await executor
+        .select()
+        .from(customers)
+        .where(
+          and(
+            customerScope(input),
+            eq(customers.status, 'active'),
+            inArray(customers.phone, [...phones]),
+          ),
+        )
+        .orderBy(asc(customers.id))
+        .limit(1)
+        .for('update');
+      return row ? { customer: toCustomer(row), created: false } : null;
+    };
+
+    const existing = await find();
+    if (existing) {
+      return existing;
+    }
+    // Waits for a transaction inserting the same phone, then skips.
+    const [inserted] = await executor
+      .insert(customers)
+      .values(input)
+      .onConflictDoNothing()
+      .returning();
+    if (inserted) {
+      return { customer: toCustomer(inserted), created: true };
+    }
+    const winner = await find();
+    if (!winner) {
+      throw new Error('Failed to find or create a customer by phone');
+    }
+    return winner;
   }
 
   async updateCustomer(
