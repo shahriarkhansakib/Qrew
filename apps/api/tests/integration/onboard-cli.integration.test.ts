@@ -112,6 +112,11 @@ describe('Onboarding CLI', () => {
 
       const [mail] = harness.emailSpy.sent;
       expect(mail?.to).toBe('rahim@example.test');
+      expect(mail?.subject).toBe('Set up your Qrew account');
+      expect(mail?.text).toContain('Rahim Traders');
+      expect(mail?.text).toMatch(/set your password/i);
+      expect(mail?.html).toContain('Rahim Traders');
+      expect(mail?.html).toContain('href=');
       const link = new URL(mail?.text.match(/https?:\/\/\S+/)?.[0] ?? '');
       const opened = await harness.app.request(`${link.pathname}${link.search}`);
       const landing = new URL(opened.headers.get('location') ?? '');
@@ -172,6 +177,23 @@ describe('Onboarding CLI', () => {
       });
       expect(await rowCounts()).toEqual(before);
       expect(harness.emailSpy.sent).toHaveLength(0);
+    });
+
+    it('still sends the reset email for normal forgot-password requests', async () => {
+      await onboard(args());
+      expect(harness.emailSpy.sent).toHaveLength(1);
+      expect(harness.emailSpy.sent[0]?.subject).toBe('Set up your Qrew account');
+
+      const res = await post('/api/auth/request-password-reset', {
+        email: 'rahim@example.test',
+        redirectTo: `${harness.env.WEB_PUBLIC_ORIGIN}/reset-password`,
+      });
+      expect(res.status).toBe(200);
+      expect(harness.emailSpy.sent).toHaveLength(2);
+      const resetMail = harness.emailSpy.sent[1];
+      expect(resetMail?.subject).toBe('Reset your Qrew password');
+      expect(resetMail?.text).toContain('Reset your Qrew password');
+      expect(resetMail?.html).toContain('Reset your Qrew password');
     });
   });
 

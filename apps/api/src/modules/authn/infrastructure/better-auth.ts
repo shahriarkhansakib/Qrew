@@ -1,9 +1,10 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import { twoFactor } from 'better-auth/plugins';
 import type { AppDatabase } from '../../../db/client.js';
-import type { EmailOutboundPort } from '../../../shared/email-port.js';
+import type { EmailMessage, EmailOutboundPort } from '../../../shared/email-port.js';
 import type { AppEnv } from '../../../shared/env.js';
 import { ForbiddenError, UnauthorizedError } from '../../../shared/errors.js';
 import { generateId } from '../../../shared/id.js';
@@ -23,6 +24,24 @@ import {
   authUsers,
   authVerifications,
 } from './schema.js';
+
+export type ResetPasswordEmailFormatter = (input: {
+  readonly email: string;
+  readonly url: string;
+}) => Pick<EmailMessage, 'subject' | 'text' | 'html'>;
+
+const resetPasswordEmailOverride = new AsyncLocalStorage<ResetPasswordEmailFormatter>();
+
+/**
+ * Scopes an alternate email template to Better Auth `requestPasswordReset` calls made inside `fn`.
+ * Only in-process callers can enter this scope; HTTP requests always use the default reset email.
+ */
+export function withResetPasswordEmailFormatter<T>(
+  formatter: ResetPasswordEmailFormatter,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return resetPasswordEmailOverride.run(formatter, fn);
+}
 
 export interface CreateBetterAuthDeps {
   readonly db: AppDatabase;
@@ -82,11 +101,17 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
       disableSignUp: !env.PUBLIC_SIGN_UP_ENABLED,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
+        const formatter = resetPasswordEmailOverride.getStore();
+        const content = formatter
+          ? formatter({ email: user.email, url })
+          : {
+              subject: 'Reset your Qrew password',
+              text: `Reset your Qrew password using this link: ${url}`,
+              html: `<p>Reset your Qrew password using this link: <a href="${url}">${url}</a></p>`,
+            };
         await emailPort.sendEmail({
           to: user.email,
-          subject: 'Reset your Qrew password',
-          text: `Reset your Qrew password using this link: ${url}`,
-          html: `<p>Reset your Qrew password using this link: <a href="${url}">${url}</a></p>`,
+          ...content,
         });
       },
     },
