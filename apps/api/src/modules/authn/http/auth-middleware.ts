@@ -4,6 +4,7 @@ import type { AuthenticatedIdentity, SessionResolverPort } from '../domain/ident
 export interface AuthnEnvVariables {
   identity: AuthenticatedIdentity;
   requestId: string;
+  caughtError?: unknown;
 }
 
 export function createRequireAuthMiddleware(

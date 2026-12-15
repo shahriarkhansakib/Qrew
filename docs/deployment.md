@@ -89,6 +89,20 @@ After the first deploy, check the hop count. The first storefront request of eac
 
 Measured value: **3** (Render Free, Singapore, 2026-12-15, `qrew-store.pages.dev` → `qrew-api-mrcv.onrender.com`); Render's own proxies add two entries before the shopper's. A value of `1` took one of Render's proxies for the shopper, so every shopper shared one limit. Re-measure with the check above after any change in hosting, plan or region, or after adding a proxy or CDN in front of the API. Do not set the value in the Render dashboard: `render.yaml` sets it with `value:`, and a Blueprint sync resets it.
 
+## Error tracking (Sentry)
+
+The API reports unhandled exceptions and every HTTP `500` response to Sentry when `SENTRY_DSN` is set, and stays off otherwise (including local development, CLI scripts, and tests). Performance tracing is disabled.
+
+1. Create a free **Sentry Developer** account and add a **Node.js** project.
+2. Copy the project's **Client Keys (DSN)** value (`https://<key>@<host>/<project-id>`).
+3. In Render, set `SENTRY_DSN` on the API service (`render.yaml` declares it with `sync: false`). To disable error tracking without a code change, clear `SENTRY_DSN` and redeploy.
+
+Each reported event includes only safe diagnostic metadata: `requestId`, HTTP `method`, matched `route` template (never raw URLs with dynamic IDs), `statusCode`, and `tenantId`/`officeId` when available. Request bodies, headers, cookies, query strings, user objects, breadcrumbs, database query values, and keys matching `authorization`, `cookie`, `password`, `token`, `secret`, or `x-qrew-*` are scrubbed before leaving the process.
+
+To correlate a Sentry issue with Render logs, search the Pino logs by `requestId` (which is also returned in the `500` JSON response body).
+
+To verify in a non-production environment: start the API with `SENTRY_DSN` set to a non-production Sentry project DSN, trigger a controlled `500` error (for example by temporarily renaming a non-critical table or calling a test-only failure in a local harness), and confirm the event appears in Sentry with `requestId` and no secret fields.
+
 ## 1. Neon
 
 1. Create a project with PostgreSQL 18 in `aws-ap-southeast-1`; its default branch is production.
