@@ -81,7 +81,12 @@
     },
     "test:unit": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "src/**", "vitest.config.ts"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "src/**",
+        "vitest.config.ts",
+        "$TURBO_ROOT$/docs/storefront-integration.md"
+      ],
       "outputs": []
     },
     "test:integration": {
