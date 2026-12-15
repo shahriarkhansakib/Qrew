@@ -32,8 +32,10 @@ services:
       - key: PROXY_SHARED_SECRET
         sync: false
       # Storefront API: shop websites call Render directly (docs/deployment.md).
+      # Measured 2026-12-15 (Render Free, Singapore): forwardedForEntries was 3, so the
+      # shopper is the third entry from the right. Re-measure after any hosting or plan change.
       - key: STOREFRONT_TRUSTED_PROXY_HOPS
-        value: "1"
+        value: "3"
       - key: TURNSTILE_SECRET_KEY
         sync: false
       # Accounts and shops are provisioned by Qrew only (docs/deployment.md).
