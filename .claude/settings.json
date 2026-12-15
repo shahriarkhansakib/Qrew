@@ -222,7 +222,15 @@
       "PowerShell(* .env.*.local)",
       "PowerShell(* .env.*.local *)",
       "PowerShell(*/.env.*.local)",
-      "PowerShell(*/.env.*.local *)"
+      "PowerShell(*/.env.*.local *)",
+      "Bash(git worktree remove)",
+      "Bash(git worktree remove *)",
+      "Bash(git worktree move)",
+      "Bash(git worktree move *)",
+      "PowerShell(git worktree remove)",
+      "PowerShell(git worktree remove *)",
+      "PowerShell(git worktree move)",
+      "PowerShell(git worktree move *)"
     ]
   },
   "hooks": {

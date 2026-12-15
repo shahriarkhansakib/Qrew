@@ -11,9 +11,15 @@ Follow the Git rules in the root `AGENTS.md` at every step. CI is the full gate;
 2. **Refuse to start** and report when: `git status --porcelain` prints anything (never stash, reset
    or discard it); the issue is closed; an open PR already exists for `#<n>`; the latest comment
    says blocked or waiting; the issue has no **Acceptance criteria**.
-3. **Branch** from an up-to-date `main`: `git switch main && git pull --ff-only && git switch -c
-   <type>/<n>-<slug>` (`feat|fix|chore|docs|refactor|test`, two to four words). To resume, switch to
-   the branch and `git merge main`; never reuse a merged PR's branch.
+3. **Branch** from the latest `origin/main`: `git fetch origin && git switch -c <type>/<n>-<slug>
+   origin/main` (`feat|fix|chore|docs|refactor|test`, two to four words); never from a local `main`,
+   which is usually checked out in another worktree. Keep a clean branch the owner already created
+   for this issue. To resume, switch to the branch and `git merge origin/main`; never reuse a merged
+   PR's branch. **Worktrees** (issues run in parallel, one worktree each, created and removed by the
+   owner): stay in this folder and never touch another worktree; `.env*` are not copied (ask the
+   owner); use **this worktree's own database** (`DATABASE_URL` in its `.env`, for example
+   `qrew_wt_<n>`; the Docker Postgres is shared, so two test runs on one database break each other);
+   pick a free port for `pnpm dev`; the stash is shared, so never pop another issue's stash.
 4. **Plan** (at most a page; do not restate the issue): what you found, files and approach, schema or
    migration changes, the tests (happy / edge / error), open questions with your default answers.
    Read only the folders you will touch and their `AGENTS.md`; search large files (the permission
