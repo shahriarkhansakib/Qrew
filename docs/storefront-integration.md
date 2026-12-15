@@ -93,9 +93,22 @@ export class StorefrontError extends Error {
     readonly code: string,
     message: string,
     readonly details: { field?: string; message: string }[] = [],
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
+    this.name = 'StorefrontError';
   }
+}
+
+function parseRetryAfter(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const trimmed = header.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  const ms = Date.parse(trimmed);
+  if (!Number.isNaN(ms)) {
+    return Math.max(0, Math.ceil((ms - Date.now()) / 1000));
+  }
+  return undefined;
 }
 
 export function createStorefront(baseUrl: string, key: string) {
@@ -105,10 +118,54 @@ export function createStorefront(baseUrl: string, key: string) {
       credentials: 'omit',
       headers: { ...init.headers, 'X-Qrew-Storefront-Key': key },
     });
-    const body = await response.json();
+    const text = await response.text();
+    let body: unknown;
+    if (text.length > 0) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // Non-JSON body (for example an HTML proxy error page)
+      }
+    }
     if (!response.ok) {
-      const { code, message, details } = body.error;
-      throw new StorefrontError(response.status, code, message, details);
+      const retryAfterSeconds = parseRetryAfter(response.headers.get('Retry-After'));
+      const apiError =
+        typeof body === 'object' && body !== null && 'error' in body
+          ? (body as { error: unknown }).error
+          : undefined;
+      if (
+        typeof apiError === 'object' &&
+        apiError !== null &&
+        typeof (apiError as { code?: unknown }).code === 'string' &&
+        typeof (apiError as { message?: unknown }).message === 'string'
+      ) {
+        const { code, message, details } = apiError as {
+          code: string;
+          message: string;
+          details?: unknown;
+        };
+        throw new StorefrontError(
+          response.status,
+          code,
+          message,
+          Array.isArray(details) ? details : [],
+          retryAfterSeconds,
+        );
+      }
+      throw new StorefrontError(
+        response.status,
+        'UNEXPECTED_RESPONSE',
+        response.statusText || `Request failed with status ${response.status}`,
+        [],
+        retryAfterSeconds,
+      );
+    }
+    if (body === undefined) {
+      throw new StorefrontError(
+        response.status,
+        'UNEXPECTED_RESPONSE',
+        'Invalid JSON response from server',
+      );
     }
     return body as T;
   }
@@ -170,6 +227,7 @@ Every error is `{ "error": { "code", "message", "details"?, "requestId" } }`.
 | 409 | `IDEMPOTENCY_KEY_REUSED` | The key was used for a different cart |
 | 413 | `PAYLOAD_TOO_LARGE` | Request body too large |
 | 422 | `VALIDATION_ERROR` | `details` names the fields. Phones are Bangladesh mobiles (`01XXXXXXXXX`, `+880…`) |
-| 429 | `RATE_LIMITED` | Wait `Retry-After` seconds |
+| 429 | `RATE_LIMITED` | Wait `Retry-After` seconds (exposed as `error.retryAfterSeconds` in the client above) |
+| any | `UNEXPECTED_RESPONSE` | Client-only: the server or proxy returned a non-JSON or malformed body (for example a 502/503 HTML page during deploy or cold start). Check `error.status` |
 
 **Limits per minute:** 60 checkouts and 1200 catalogue requests per visitor address; 120 checkouts that passed the human check and 6000 catalogue requests per key.
