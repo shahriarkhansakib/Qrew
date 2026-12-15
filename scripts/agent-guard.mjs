@@ -15,6 +15,7 @@
  *   git switch --discard-changes / -f / --force, git branch -D / -f / --force / -M / -C
  *   discarding local work: git restore of the whole tree (`.`, `:/`, `*`), git checkout -f /
  *   --force / -- ., git clean -f, git stash drop / clear, clean.requireForce
+ *   git worktree remove / move (worktrees belong to the user; another session may work there)
  *   git config / git -c for core.hooksPath, alias.*, pull.rebase and push settings
  *   gh pr merge, gh pr ready, gh pr review --approve
  *   gh api .../merge, .../merges, .../ready_for_review, approving reviews, graphql mutations
@@ -693,6 +694,8 @@ function analyzeGit(args, ctx) {
       return analyzeClean(rest);
     case 'stash':
       return analyzeStash(rest);
+    case 'worktree':
+      return analyzeWorktree(rest);
     default:
       return null;
   }
@@ -793,6 +796,17 @@ function analyzeStash(rest) {
   if (!sub) return null;
   if (sub.dynamic) return `this git stash ${RUNTIME}`;
   return sub.text === 'drop' || sub.text === 'clear' ? STASH : null;
+}
+
+const WORKTREE =
+  '`git worktree remove` / `move` is forbidden: worktrees belong to the user, and another session may have local work there';
+
+/** Creating and listing worktrees is fine; removing or moving one is the user's job. */
+function analyzeWorktree(rest) {
+  const sub = rest.find((w) => !w.text.startsWith('-'));
+  if (!sub) return null;
+  if (sub.dynamic) return `this git worktree ${RUNTIME}`;
+  return sub.text === 'remove' || sub.text === 'move' ? WORKTREE : null;
 }
 
 const DISCARD =
