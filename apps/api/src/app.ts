@@ -2,10 +2,12 @@ import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import { HealthResponseSchema, LivenessResponseSchema } from '@qrew/contracts';
 import { Scalar } from '@scalar/hono-api-reference';
 import { sql } from 'drizzle-orm';
+import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
+import { routePath } from 'hono/route';
 import { secureHeaders } from 'hono/secure-headers';
 import { ZodError } from 'zod';
 import type { AppContainer } from './composition/container.js';
@@ -35,6 +37,54 @@ import { rejectNulCharacters } from './shared/reject-nul-characters.js';
 
 /** Larger than any JSON payload the API accepts. */
 const MAX_BODY_BYTES = 1024 * 1024;
+const SAFE_REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function resolveRequestId(raw: unknown): string {
+  return typeof raw === 'string' && SAFE_REQUEST_ID_RE.test(raw) ? raw : 'unknown';
+}
+
+function validUuid(value: unknown): string | undefined {
+  return typeof value === 'string' && UUID_RE.test(value) ? value : undefined;
+}
+
+function resolveRouteTemplate(c: Context<{ Variables: AuthzEnvVariables }>): string {
+  try {
+    const matched = routePath(c);
+    return matched?.startsWith('/') ? matched : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+function resolveTenantAndOffice(c: Context<{ Variables: AuthzEnvVariables }>): {
+  tenantId?: string;
+  officeId?: string;
+} {
+  const decision = c.get('authzDecision');
+  let tenantId: string | undefined;
+  let officeId: string | undefined;
+
+  if (decision?.scope.kind === 'tenant') {
+    tenantId = decision.scope.tenantId;
+  } else if (decision?.scope.kind === 'office') {
+    tenantId = decision.scope.tenantId;
+    officeId = decision.scope.officeId;
+  }
+
+  const storefront = c.get('storefront' as never) as
+    | { tenantId?: unknown; officeId?: unknown }
+    | undefined;
+  if (storefront) {
+    tenantId ??= validUuid(storefront.tenantId);
+    officeId ??= validUuid(storefront.officeId);
+  }
+
+  tenantId ??= validUuid(c.req.param('tenantId'));
+  officeId ??= validUuid(c.req.param('officeId'));
+
+  return { tenantId, officeId };
+}
 
 /**
  * Liveness for the platform health check. It must not query PostgreSQL: on Neon's Free plan the
@@ -77,6 +127,20 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
   });
 
   app.use('*', requestId());
+  app.use('*', async (c, next) => {
+    await next();
+    if (c.res.status !== 500) return;
+    const err = c.error ?? c.get('caughtError') ?? new Error('HTTP 500 response');
+    const { tenantId, officeId } = resolveTenantAndOffice(c);
+    container.errorTracker.captureException(err, {
+      requestId: resolveRequestId(c.get('requestId')),
+      route: resolveRouteTemplate(c),
+      method: c.req.method,
+      statusCode: 500,
+      ...(tenantId ? { tenantId } : {}),
+      ...(officeId ? { officeId } : {}),
+    });
+  });
   app.use(
     '*',
     secureHeaders(

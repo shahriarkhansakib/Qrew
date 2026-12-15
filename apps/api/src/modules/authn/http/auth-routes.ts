@@ -58,6 +58,7 @@ export function createAuthRouter(
       const headers = withClientIp(c.req.raw.headers, clientIp);
       return await auth.handler(new Request(c.req.raw, { headers }));
     } catch (err) {
+      c.set('caughtError', err);
       logger.error({ requestId: c.get('requestId'), err }, 'unhandled_auth_error');
       return new Response(null, { status: 500 });
     }

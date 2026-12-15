@@ -206,3 +206,29 @@ describe('loadEnv image storage', () => {
     });
   });
 });
+
+describe('loadEnv error tracking', () => {
+  describe('happy', () => {
+    it('accepts a valid SENTRY_DSN', () => {
+      const dsn = 'https://publicKey123@o123456.ingest.sentry.io/789012';
+      expect(load({ SENTRY_DSN: dsn }).SENTRY_DSN).toBe(dsn);
+    });
+  });
+
+  describe('edge', () => {
+    it('treats missing or empty SENTRY_DSN as unset', () => {
+      expect(load({}).SENTRY_DSN).toBeUndefined();
+      expect(load({ SENTRY_DSN: '' }).SENTRY_DSN).toBeUndefined();
+    });
+  });
+
+  describe('error', () => {
+    it.each([
+      'not-a-url',
+      'https://o123456.ingest.sentry.io/789012',
+      'https://publicKey123@o123456.ingest.sentry.io/not-numeric',
+    ])('rejects malformed SENTRY_DSN: %s', (bad) => {
+      expect(() => load({ SENTRY_DSN: bad })).toThrow(/SENTRY_DSN/);
+    });
+  });
+});

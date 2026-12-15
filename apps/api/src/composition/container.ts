@@ -140,6 +140,7 @@ import { CompositeActorSessionResolver } from '../modules/tenancy/infrastructure
 import { DrizzleTenancyRepository } from '../modules/tenancy/infrastructure/tenancy-repository.js';
 import { createEmailPort, type EmailOutboundPort } from '../shared/email-port.js';
 import type { AppEnv } from '../shared/env.js';
+import { createNoopErrorTracker, type ErrorTracker } from '../shared/error-tracker.js';
 import { type AppLogger, createLogger } from '../shared/logger.js';
 import { createObjectStorage, type ObjectStoragePort } from '../shared/object-storage-port.js';
 
@@ -150,11 +151,13 @@ export interface ContainerOverrides {
   readonly enableRateLimit?: boolean;
   readonly defaultRequirePlatformMfa?: boolean;
   readonly turnstile?: TurnstileVerifierPort;
+  readonly errorTracker?: ErrorTracker;
 }
 
 export interface AppContainer {
   readonly env: AppEnv;
   readonly logger: AppLogger;
+  readonly errorTracker: ErrorTracker;
   readonly pool: Pool;
   readonly db: AppDatabase;
   readonly emailPort: EmailOutboundPort;
@@ -260,6 +263,7 @@ export interface AppContainer {
 
 export function createContainer(env: AppEnv, overrides: ContainerOverrides = {}): AppContainer {
   const logger = createLogger(env);
+  const errorTracker = overrides.errorTracker ?? createNoopErrorTracker();
   const { pool, db } = createDatabase(env.DATABASE_URL, (error) => {
     // Code and type only: pg can attach the whole client, connection settings included.
     const { code } = error as { code?: string };
@@ -632,6 +636,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   return {
     env,
     logger,
+    errorTracker,
     pool,
     db,
     emailPort,
@@ -733,7 +738,11 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     storefrontCheckout,
     manageStorefrontChannels,
     close: async () => {
-      await pool.end();
+      try {
+        await errorTracker.close();
+      } finally {
+        await pool.end();
+      }
     },
   };
 }

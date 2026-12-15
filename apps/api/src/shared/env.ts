@@ -96,6 +96,27 @@ const EnvShape = z.object({
     (value) => (value === '' ? undefined : value),
     z.string().url().optional(),
   ),
+  /** Optional Sentry DSN; error tracking is disabled unless set. */
+  SENTRY_DSN: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .trim()
+      .url('SENTRY_DSN must be a valid URL')
+      .refine((value) => {
+        try {
+          const url = new URL(value);
+          return (
+            (url.protocol === 'https:' || url.protocol === 'http:') &&
+            url.username.length > 0 &&
+            /^\/\d+$/.test(url.pathname)
+          );
+        } catch {
+          return false;
+        }
+      }, 'SENTRY_DSN must be a valid Sentry DSN (https://<key>@<host>/<project-id>)')
+      .optional(),
+  ),
 });
 
 const R2_KEYS = [

@@ -2,9 +2,11 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { createContainer } from './composition/container.js';
 import { loadEnv } from './shared/env.js';
+import { createErrorTracker } from './shared/error-tracker.js';
 
 const env = loadEnv();
-const container = createContainer(env);
+const errorTracker = createErrorTracker(env);
+const container = createContainer(env, { errorTracker });
 const app = createApp(container);
 
 const server = serve(

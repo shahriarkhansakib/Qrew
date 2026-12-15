@@ -74,3 +74,6 @@ services:
         sync: false
       - key: SMTP_PASSWORD
         sync: false
+      # Error tracking (docs/deployment.md). Leave unset to disable.
+      - key: SENTRY_DSN
+        sync: false

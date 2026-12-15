@@ -28,6 +28,7 @@
     "@hono/zod-openapi": "^1.6.3",
     "@qrew/contracts": "workspace:*",
     "@scalar/hono-api-reference": "^0.12.22",
+    "@sentry/node": "^11.27.0",
     "aws4fetch": "^1.0.20",
     "better-auth": "^1.7.25",
     "dotenv": "^18.0.10",
