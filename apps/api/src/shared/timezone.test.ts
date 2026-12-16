@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { getDayBoundsUtc } from './timezone.js';
+import {
+  addCalendarDays,
+  enumerateDateRange,
+  getDateRangeBoundsUtc,
+  getDayBoundsUtc,
+  getTodayDateString,
+} from './timezone.js';
 
 describe('getDayBoundsUtc', () => {
   describe('happy paths', () => {
@@ -35,5 +41,37 @@ describe('getDayBoundsUtc', () => {
     it('throws RangeError for an invalid IANA time zone', () => {
       expect(() => getDayBoundsUtc(new Date(), 'Mars/Olympus')).toThrow(RangeError);
     });
+  });
+});
+
+describe('analytics calendar helpers', () => {
+  it('computes today date string around Asia/Dhaka midnight', () => {
+    expect(getTodayDateString(new Date('2026-12-16T17:59:59.999Z'))).toBe('2026-12-16');
+    expect(getTodayDateString(new Date('2026-12-16T18:00:00.000Z'))).toBe('2026-12-17');
+  });
+
+  it('adds calendar days across month and leap-year boundaries', () => {
+    expect(addCalendarDays('2024-02-28', 1)).toBe('2024-02-29');
+    expect(addCalendarDays('2024-02-29', 1)).toBe('2024-03-01');
+    expect(addCalendarDays('2026-01-01', -1)).toBe('2025-12-31');
+    expect(addCalendarDays('2026-12-16', -29)).toBe('2026-11-17');
+  });
+
+  it('enumerates inclusive date ranges chronologically', () => {
+    expect(enumerateDateRange('2026-11-29', '2026-12-02')).toEqual([
+      '2026-11-29',
+      '2026-11-30',
+      '2026-12-01',
+      '2026-12-02',
+    ]);
+    expect(enumerateDateRange('2026-12-16', '2026-12-16')).toEqual(['2026-12-16']);
+    expect(enumerateDateRange('2026-12-17', '2026-12-16')).toEqual([]);
+  });
+
+  it('computes inclusive start and exclusive end UTC bounds for Asia/Dhaka date ranges', () => {
+    const bounds = getDateRangeBoundsUtc('2026-12-14', '2026-12-16');
+    expect(bounds.timeZone).toBe('Asia/Dhaka');
+    expect(bounds.start.toISOString()).toBe('2026-12-13T18:00:00.000Z');
+    expect(bounds.end.toISOString()).toBe('2026-12-16T18:00:00.000Z');
   });
 });

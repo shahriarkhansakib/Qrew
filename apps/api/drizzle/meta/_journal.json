@@ -127,6 +127,13 @@
       "when": 1797279412337,
       "tag": "0017_aromatic_patch",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797437871002,
+      "tag": "0018_left_galactus",
+      "breakpoints": true
     }
   ]
 }
