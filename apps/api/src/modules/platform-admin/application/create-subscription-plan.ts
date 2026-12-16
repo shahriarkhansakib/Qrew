@@ -1,6 +1,7 @@
 import type { CreateSubscriptionPlanRequest, SubscriptionPlanDto } from '@qrew/contracts';
-import type { UnitOfWork } from '../../../shared/unit-of-work.js';
-import type { AuditLogPort, AuthorizationDecision } from '../../authz/index.js';
+import type { AuditLogPort } from '../../../shared/audit.js';
+import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import type { AuthorizationDecision } from '../../authz/index.js';
 import {
   BASELINE_ENTITLEMENTS,
   DEFAULT_CUSTOM_QUOTAS,
@@ -16,7 +17,7 @@ import {
 export class CreateSubscriptionPlanUseCase {
   constructor(
     private readonly plansRepo: SubscriptionPlansRepositoryPort,
-    private readonly unitOfWork: UnitOfWork,
+    private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
   ) {}
 

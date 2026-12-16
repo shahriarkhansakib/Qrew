@@ -845,7 +845,7 @@ export function createPlatformAdminRouter(deps: {
   router.openapi(listSubscriptionPlansRoute, async (c) => {
     const query = c.req.valid('query');
     const result = await deps.listSubscriptionPlans.execute(query);
-    return c.json(result, 200);
+    return c.json({ items: [...result.items], meta: result.meta }, 200);
   });
 
   router.openapi(resetSubscriptionPlansRoute, async (c) => {
@@ -853,7 +853,7 @@ export function createPlatformAdminRouter(deps: {
       readonly kind: 'platform';
     }>;
     const result = await deps.resetSubscriptionPlans.execute({ decision });
-    return c.json(result, 200);
+    return c.json({ items: [...result.items], meta: result.meta }, 200);
   });
 
   router.openapi(createSubscriptionPlanRoute, async (c) => {

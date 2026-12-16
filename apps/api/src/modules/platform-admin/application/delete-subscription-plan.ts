@@ -1,7 +1,8 @@
 import { SUBSCRIPTION_PLAN_ERROR_CODES } from '@qrew/contracts';
+import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
-import type { UnitOfWork } from '../../../shared/unit-of-work.js';
-import type { AuditLogPort, AuthorizationDecision } from '../../authz/index.js';
+import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import type { AuthorizationDecision } from '../../authz/index.js';
 import type { PlatformTenantOversightPort } from '../domain/oversight.js';
 import type { SubscriptionPlansRepositoryPort } from '../domain/subscription-plans.js';
 
@@ -9,7 +10,7 @@ export class DeleteSubscriptionPlanUseCase {
   constructor(
     private readonly plansRepo: SubscriptionPlansRepositoryPort,
     private readonly tenantOversight: PlatformTenantOversightPort,
-    private readonly unitOfWork: UnitOfWork,
+    private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
   ) {}
 
