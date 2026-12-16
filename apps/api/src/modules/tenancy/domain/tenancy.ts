@@ -443,8 +443,8 @@ export interface TenancyRepositoryPort {
 export interface TenantCommerceSummaryPort {
   countTodayOrdersAcrossOffices(input: {
     readonly tenantId: TenantId;
-    /** When provided, limits the count to these active offices. */
-    readonly officeIds?: readonly OfficeId[];
+    /** Active offices to count across. */
+    readonly officeIds: readonly OfficeId[];
     readonly start: Date;
     readonly end: Date;
   }): Promise<number>;

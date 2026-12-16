@@ -2,7 +2,6 @@ import { and, count, eq, gte, inArray, lt, lte } from 'drizzle-orm';
 import type { AppDatabase } from '../../../db/client.js';
 import type { OfficeId, TenantId } from '../../authz/index.js';
 import type { TenantCommerceSummaryPort } from '../../tenancy/index.js';
-import { offices } from '../../tenancy/infrastructure/schema.js';
 import type {
   CommerceSummaryRepositoryPort,
   OfficeOrderSummary,
@@ -17,26 +16,21 @@ export class DrizzleCommerceSummaryRepository
 
   async countTodayOrdersAcrossOffices(input: {
     readonly tenantId: TenantId;
-    readonly officeIds?: readonly OfficeId[];
+    readonly officeIds: readonly OfficeId[];
     readonly start: Date;
     readonly end: Date;
   }): Promise<number> {
-    if (input.officeIds && input.officeIds.length === 0) {
+    if (input.officeIds.length === 0) {
       return 0;
     }
 
     const [row] = await this.db
       .select({ total: count() })
       .from(orders)
-      .innerJoin(
-        offices,
-        and(eq(orders.tenantId, offices.tenantId), eq(orders.officeId, offices.id)),
-      )
       .where(
         and(
           eq(orders.tenantId, input.tenantId),
-          eq(offices.status, 'active'),
-          input.officeIds ? inArray(orders.officeId, [...input.officeIds]) : undefined,
+          inArray(orders.officeId, [...input.officeIds]),
           gte(orders.createdAt, input.start),
           lt(orders.createdAt, input.end),
         ),

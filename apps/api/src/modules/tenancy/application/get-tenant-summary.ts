@@ -21,6 +21,7 @@ export class GetTenantSummaryUseCase {
       | 'countActiveMembershipsByTenant'
       | 'countPendingInvitationsByTenant'
       | 'listActiveOfficeAssignmentsForMembership'
+      | 'listOfficesByTenant'
     >,
     private readonly authzRepo: Pick<AuthzRepositoryPort, 'findRolesWithPermissionsByIds'>,
     private readonly authorizationEngine: Pick<AuthorizationEnginePort, 'assertCustomerPrincipal'>,
@@ -39,12 +40,13 @@ export class GetTenantSummaryUseCase {
     const membership = await this.requireActiveMembership(input.actor, input.tenantId);
     const tenantRoleIds = [membership.roleId, ...(membership.additionalRoleIds ?? [])];
 
-    const [tenantRolesMap, activeAssignments] = await Promise.all([
+    const [tenantRolesMap, activeAssignments, activeOffices] = await Promise.all([
       this.authzRepo.findRolesWithPermissionsByIds(tenantRoleIds),
       this.tenancyRepo.listActiveOfficeAssignmentsForMembership(
         input.tenantId,
         membership.membershipId,
       ),
+      this.tenancyRepo.listOfficesByTenant(input.tenantId),
     ]);
 
     const tenantPerms = new Set(
@@ -56,8 +58,10 @@ export class GetTenantSummaryUseCase {
     const canReadMembers = tenantPerms.has(PERMISSIONS.TENANT_MEMBER_READ);
     const hasTenantOrderRead = tenantPerms.has(PERMISSIONS.OFFICE_COMMERCE_ORDER_READ);
 
-    let allowedOrderOfficeIds: readonly OfficeId[] | undefined;
-    if (!hasTenantOrderRead && activeAssignments.length > 0) {
+    let allowedOrderOfficeIds: readonly OfficeId[];
+    if (hasTenantOrderRead) {
+      allowedOrderOfficeIds = activeOffices.map((office) => office.id);
+    } else if (activeAssignments.length > 0) {
       const missingRoleIds = [
         ...new Set(
           activeAssignments
@@ -78,11 +82,11 @@ export class GetTenantSummaryUseCase {
           }),
         )
         .map((assignment) => assignment.officeId);
+    } else {
+      allowedOrderOfficeIds = [];
     }
 
-    const canReadOrders =
-      hasTenantOrderRead ||
-      (allowedOrderOfficeIds !== undefined && allowedOrderOfficeIds.length > 0);
+    const canReadOrders = hasTenantOrderRead || allowedOrderOfficeIds.length > 0;
 
     const now = input.now ?? new Date();
     const { timeZone, start, end } = getDayBoundsUtc(now);

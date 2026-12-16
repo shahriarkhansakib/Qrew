@@ -106,7 +106,7 @@ export interface OfficeOrderSummary {
 export interface CommerceSummaryRepositoryPort {
   countTodayOrdersAcrossOffices(input: {
     readonly tenantId: TenantId;
-    readonly officeIds?: readonly OfficeId[];
+    readonly officeIds: readonly OfficeId[];
     readonly start: Date;
     readonly end: Date;
   }): Promise<number>;

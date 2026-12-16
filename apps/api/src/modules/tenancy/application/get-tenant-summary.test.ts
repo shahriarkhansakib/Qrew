@@ -50,6 +50,7 @@ function makeUseCase(options: {
         additionalRoleIds: [],
       })),
     ),
+    listOfficesByTenant: vi.fn().mockResolvedValue([{ id: OFFICE_A }, { id: OFFICE_B }]),
   };
 
   const commerceSummary = {
@@ -100,7 +101,7 @@ describe('GetTenantSummaryUseCase', () => {
         todayOrders: 11,
       });
       expect(commerceSummary.countTodayOrdersAcrossOffices).toHaveBeenCalledWith(
-        expect.objectContaining({ tenantId: TENANT_ID, officeIds: undefined }),
+        expect.objectContaining({ tenantId: TENANT_ID, officeIds: [OFFICE_A, OFFICE_B] }),
       );
     });
 
