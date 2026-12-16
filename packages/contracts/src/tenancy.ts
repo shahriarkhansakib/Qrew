@@ -341,3 +341,24 @@ export const TransferTenantOwnershipResponseDtoSchema = z.object({
 export type TransferTenantOwnershipResponseDto = z.infer<
   typeof TransferTenantOwnershipResponseDtoSchema
 >;
+
+/** Default IANA time zone used when an office has no configured time zone. */
+export const DEFAULT_SUMMARY_TIMEZONE = 'Asia/Dhaka';
+
+export const TenantSummaryDtoSchema = z.object({
+  /** IANA time zone used to compute "today" boundaries (defaults to `Asia/Dhaka`). */
+  timeZone: z.string(),
+  /** Active (non-archived) offices in the tenant. Omitted without office read permission. */
+  officeCount: z.number().int().nonnegative().optional(),
+  /** Active memberships in the tenant. Omitted without `tenant.member.read`. */
+  memberCount: z.number().int().nonnegative().optional(),
+  /** Unexpired pending invitations in the tenant. Omitted without `tenant.member.read`. */
+  pendingInvitations: z.number().int().nonnegative().optional(),
+  /**
+   * Orders created "today" (in the office's time zone, defaulting to `Asia/Dhaka`) across active
+   * offices the caller may read. Omitted without `office.commerce.order.read`.
+   */
+  todayOrders: z.number().int().nonnegative().optional(),
+});
+
+export type TenantSummaryDto = z.infer<typeof TenantSummaryDtoSchema>;

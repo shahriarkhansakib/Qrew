@@ -358,6 +358,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       authorizationEngine: container.authorizationEngine,
       createTenant: container.createTenant,
       listUserTenants: container.listUserTenants,
+      getTenantSummary: container.getTenantSummary,
       createOffice: container.createOffice,
       listOffices: container.listOffices,
       listAccessibleOffices: container.listAccessibleOffices,
@@ -393,6 +394,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createCommerceRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
+      getOfficeSummary: container.getOfficeSummary,
       listOfficeModules: container.listOfficeModules,
       enableOfficeModule: container.enableOfficeModule,
       disableOfficeModule: container.disableOfficeModule,
@@ -483,6 +485,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createPlatformAdminRouter({
       sessionResolver: container.sessionResolver,
       authorizationEngine: container.authorizationEngine,
+      getPlatformSummary: container.getPlatformSummary,
       provisionAdmin: container.provisionPlatformAdmin,
       listAdmins: container.listPlatformAdmins,
       updateAdminStatus: container.updatePlatformAdminStatus,

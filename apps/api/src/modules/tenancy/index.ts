@@ -11,6 +11,7 @@ export { CreateOfficeUseCase } from './application/create-office.js';
 export { CreateTenantUseCase, RESERVED_TENANT_SLUGS } from './application/create-tenant.js';
 export { DeleteMemberPermanentlyUseCase } from './application/delete-member-permanently.js';
 export { GetOfficeDetailUseCase } from './application/get-office-detail.js';
+export { GetTenantSummaryUseCase } from './application/get-tenant-summary.js';
 export { ListAccessibleOfficesUseCase } from './application/list-accessible-offices.js';
 export { ListInvitationsUseCase } from './application/list-invitations.js';
 export { ListOfficeMembersUseCase } from './application/list-office-members.js';
@@ -52,8 +53,10 @@ export type {
   OfficeCurrencyPort,
   OfficeEntity,
   OfficeWithRole,
+  PlatformSummaryStatsRecord,
   PlatformTenantStatsRecord,
   TenancyRepositoryPort,
+  TenantCommerceSummaryPort,
   TenantEntity,
   TenantInvitationEntity,
   TenantMemberPasswordResetRecord,

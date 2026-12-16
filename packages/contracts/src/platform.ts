@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AuthenticatedUserDtoSchema } from './auth.js';
 import { UuidV7Schema } from './common.js';
+import { TenantDtoSchema } from './tenancy.js';
 
 export const PrincipalTypeSchema = z.enum(['admin', 'user']);
 export type PrincipalType = z.infer<typeof PrincipalTypeSchema>;
@@ -109,3 +110,17 @@ export const UpdatePlatformTenantStatusRequestSchema = z.object({
 export type UpdatePlatformTenantStatusRequest = z.infer<
   typeof UpdatePlatformTenantStatusRequestSchema
 >;
+
+export const PlatformSummaryDtoSchema = z.object({
+  tenants: z.object({
+    total: z.number().int().nonnegative(),
+    active: z.number().int().nonnegative(),
+    suspended: z.number().int().nonnegative(),
+  }),
+  /** Active (non-archived) offices across all tenants. */
+  officeCount: z.number().int().nonnegative(),
+  /** Up to 5 most recently created tenants. */
+  recentTenants: z.array(TenantDtoSchema),
+});
+
+export type PlatformSummaryDto = z.infer<typeof PlatformSummaryDtoSchema>;

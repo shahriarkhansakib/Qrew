@@ -149,6 +149,22 @@ export interface PlatformTenantStatsRecord {
   readonly createdAt: Date;
 }
 
+export interface PlatformSummaryStatsRecord {
+  readonly tenants: {
+    readonly total: number;
+    readonly active: number;
+    readonly suspended: number;
+  };
+  readonly officeCount: number;
+  readonly recentTenants: readonly TenantEntity[];
+}
+
+export interface ActiveMembershipOfficeAssignment {
+  readonly officeId: OfficeId;
+  readonly roleId: string;
+  readonly additionalRoleIds: readonly string[];
+}
+
 export interface TenancyRepositoryPort {
   findTenantBySlug(slug: string, tx?: TransactionContext): Promise<TenantEntity | null>;
   findTenantById(tenantId: TenantId, tx?: TransactionContext): Promise<TenantEntity | null>;
@@ -412,7 +428,26 @@ export interface TenancyRepositoryPort {
     tx?: TransactionContext,
   ): Promise<TenantInvitationEntity>;
   countAllTenants(): Promise<number>;
+  getPlatformSummary(): Promise<PlatformSummaryStatsRecord>;
+  countActiveOfficesByTenant(tenantId: TenantId): Promise<number>;
+  countActiveMembershipsByTenant(tenantId: TenantId): Promise<number>;
+  countPendingInvitationsByTenant(tenantId: TenantId, now?: Date): Promise<number>;
+  listActiveOfficeAssignmentsForMembership(
+    tenantId: TenantId,
+    membershipId: string,
+  ): Promise<readonly ActiveMembershipOfficeAssignment[]>;
   listAllTenantsWithStats(): Promise<readonly PlatformTenantStatsRecord[]>;
+}
+
+/** Implemented by `modules/commerce`, which owns orders. */
+export interface TenantCommerceSummaryPort {
+  countTodayOrdersAcrossOffices(input: {
+    readonly tenantId: TenantId;
+    /** When provided, limits the count to these active offices. */
+    readonly officeIds?: readonly OfficeId[];
+    readonly start: Date;
+    readonly end: Date;
+  }): Promise<number>;
 }
 
 /** Implemented by `modules/commerce`, which owns office settings. */

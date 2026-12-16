@@ -18,6 +18,7 @@ export {
   ListOfficeModulesUseCase,
 } from './application/office-modules.js';
 export { GetOfficeSettingsUseCase } from './application/office-settings.js';
+export { GetOfficeSummaryUseCase } from './application/office-summary.js';
 export {
   CancelOrderUseCase,
   CreateOrderUseCase,
@@ -68,10 +69,12 @@ export {
   type StorefrontChannelAdminDeps,
 } from './application/storefront-channels.js';
 export type {
+  CommerceSummaryRepositoryPort,
   FieldDefinitionRecord,
   FieldDefinitionRepositoryPort,
   OfficeModuleRecord,
   OfficeModuleRepositoryPort,
+  OfficeOrderSummary,
   OfficeRef,
   OfficeSettingsRepositoryPort,
 } from './domain/commerce.js';

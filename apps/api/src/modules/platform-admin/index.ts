@@ -1,4 +1,5 @@
 export { BootstrapSuperAdminUseCase } from './application/bootstrap-super-admin.js';
+export { GetPlatformSummaryUseCase } from './application/get-platform-summary.js';
 export {
   ListPlatformAdminsUseCase,
   type PlatformAdminSummary,
@@ -13,6 +14,7 @@ export {
   SUPER_ADMIN_BOOTSTRAP_LOCK_KEY,
 } from './domain/bootstrap.js';
 export type {
+  PlatformSummaryRecord,
   PlatformTenantOversightPort,
   PlatformTenantSummaryRecord,
 } from './domain/oversight.js';

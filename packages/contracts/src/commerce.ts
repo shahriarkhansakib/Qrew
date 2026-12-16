@@ -92,3 +92,44 @@ export const FieldDefinitionDtoSchema = z.object({
   updatedAt: z.string(),
 });
 export type FieldDefinitionDto = z.infer<typeof FieldDefinitionDtoSchema>;
+
+export const TodayOrdersByStatusDtoSchema = z.object({
+  pending: z.number().int().nonnegative(),
+  confirmed: z.number().int().nonnegative(),
+  shipped: z.number().int().nonnegative(),
+  delivered: z.number().int().nonnegative(),
+  cancelled: z.number().int().nonnegative(),
+});
+export type TodayOrdersByStatusDto = z.infer<typeof TodayOrdersByStatusDtoSchema>;
+
+export const TodayOrdersBySourceDtoSchema = z.object({
+  web: z.number().int().nonnegative(),
+  admin: z.number().int().nonnegative(),
+});
+export type TodayOrdersBySourceDto = z.infer<typeof TodayOrdersBySourceDtoSchema>;
+
+export const OfficeSummaryDtoSchema = z.object({
+  /** IANA time zone used to compute "today" boundaries (defaults to `Asia/Dhaka`). */
+  timeZone: z.string(),
+  /**
+   * Orders created "today" in the office's time zone (default `Asia/Dhaka`), grouped by status.
+   * Omitted without `office.commerce.order.read`.
+   */
+  todayOrdersByStatus: TodayOrdersByStatusDtoSchema.optional(),
+  /**
+   * Total currently pending orders in this office.
+   * Omitted without `office.commerce.order.read`.
+   */
+  pendingOrders: z.number().int().nonnegative().optional(),
+  /**
+   * Orders created "today" in the office's time zone (default `Asia/Dhaka`), grouped by source.
+   * Omitted without `office.commerce.order.read`.
+   */
+  todayOrdersBySource: TodayOrdersBySourceDtoSchema.optional(),
+  /**
+   * Active variants whose `stockOnHand <= lowStockThreshold`.
+   * Omitted without `office.commerce.stock.read`.
+   */
+  lowStockVariantCount: z.number().int().nonnegative().optional(),
+});
+export type OfficeSummaryDto = z.infer<typeof OfficeSummaryDtoSchema>;

@@ -20,6 +20,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
   - `GET /stock/movements?variantId&productId&reason&page&pageSize` (`stock.read_movements`), newest first
   - `GET /stock/low?page&pageSize` (`stock.read`): active variants at or below `low_stock_threshold`, furthest below first
 - [application/office-settings.ts](application/office-settings.ts), [http/settings-routes.ts](http/settings-routes.ts): `GET .../commerce/settings` answers `{ currency }` (`office.commerce.product.read`, which every system and onboarding-template office role holds); `404 OFFICE_SETTINGS_NOT_FOUND` without a settings row.
+- [application/office-summary.ts](application/office-summary.ts), [infrastructure/summary-repository.ts](infrastructure/summary-repository.ts): `GET /api/v1/tenants/{tenantId}/offices/{officeId}/summary` answers `todayOrdersByStatus`, `pendingOrders`, `todayOrdersBySource` (`office.commerce.order.read`) and `lowStockVariantCount` (`office.commerce.stock.read`), omitting unauthorized fields; also implements `TenantCommerceSummaryPort` (`countTodayOrdersAcrossOffices`). "Today" uses `Asia/Dhaka` by default (`getDayBoundsUtc`).
 - [http/product-routes.ts](http/product-routes.ts), under `.../commerce`:
   - `GET /products?page&pageSize&search&status`, `GET /products/{productId}` (`office.commerce.product.read`, which covers the variants; no route checks `variant.read`)
   - `POST /products` (`product.create` + `variant.create`), `PATCH /products/{productId}` (`product.update`), `POST /products/{productId}/archive` (`product.archive`)
@@ -65,7 +66,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 - **Web orders:** checkout goes through `CreateOrderUseCase.executeForStorefront`, with a `StorefrontActor` in place of an authorization decision, `source = 'web'` and the channel id. Idempotency keys are stored as `web {channelId} {key}`; admin keys hold no space. A replay is answered before Turnstile. The customer is found by phone (with or without `88`) or created, in the order's transaction, and an existing record is not changed; the order carries the name the shopper typed. Delivery fee and discount are 0. At most 20 of one variant per order.
 - **Abuse controls:** Turnstile (required in production), a 32 KB checkout body, and fixed-window rate limits per client IP and per key, held in memory.
 - **Access snapshot:** this module implements `OfficeModuleLookupPort` from `authz`, which fills `entitlements[].modules`.
-- **Tests:** `domain/custom-fields.test.ts`, `domain/orders.test.ts`, and `office-modules-and-fields`, `products-and-variants`, `stock-ledger`, `customers`, `orders`, `office-settings`, `product-images` and `storefront` in `apps/api/tests/integration/`, plus `domain/storefront.test.ts`, grouped into `happy paths` / `edge cases` / `error cases`.
+- **Tests:** `domain/custom-fields.test.ts`, `domain/orders.test.ts`, `application/office-summary.test.ts`, and `office-modules-and-fields`, `products-and-variants`, `stock-ledger`, `customers`, `orders`, `office-settings`, `product-images`, `storefront` and `summary-endpoints` in `apps/api/tests/integration/`, plus `domain/storefront.test.ts`, grouped into `happy paths` / `edge cases` / `error cases`.
 
 ## Why
 
