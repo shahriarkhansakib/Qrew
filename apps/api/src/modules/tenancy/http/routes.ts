@@ -5,6 +5,7 @@ import {
   CreateTenantRequestSchema,
   OfficeDtoSchema,
   OfficeWithRoleDtoSchema,
+  TenantSummaryDtoSchema,
   TenantWithRoleDtoSchema,
   UpdateOfficeRequestSchema,
   UuidV7Schema,
@@ -27,6 +28,7 @@ import {
 import type { CreateOfficeUseCase } from '../application/create-office.js';
 import type { CreateTenantUseCase } from '../application/create-tenant.js';
 import type { GetOfficeDetailUseCase } from '../application/get-office-detail.js';
+import type { GetTenantSummaryUseCase } from '../application/get-tenant-summary.js';
 import type { ListAccessibleOfficesUseCase } from '../application/list-accessible-offices.js';
 import type { ListOfficesUseCase } from '../application/list-offices.js';
 import type { ListUserTenantsUseCase } from '../application/list-user-tenants.js';
@@ -108,6 +110,31 @@ const listTenantsRoute = createRoute({
     401: {
       content: { 'application/json': { schema: ApiErrorSchema } },
       description: 'Unauthorized',
+    },
+  },
+});
+
+const getTenantSummaryRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/tenants/{tenantId}/summary',
+  tags: ['Tenancy'],
+  summary: 'Read tenant dashboard summary counts permitted for the caller',
+  request: {
+    params: TenantParamsSchema,
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: TenantSummaryDtoSchema } },
+      description: 'Tenant dashboard summary',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthorized',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    422: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Validation error',
     },
   },
 });
@@ -254,6 +281,7 @@ export function createTenancyRouter(
       readonly actorSessionResolver: ActorSessionResolverPort;
       readonly createTenant: CreateTenantUseCase;
       readonly listUserTenants: ListUserTenantsUseCase;
+      readonly getTenantSummary: GetTenantSummaryUseCase;
       readonly createOffice: CreateOfficeUseCase;
       readonly listOffices: ListOfficesUseCase;
       readonly listAccessibleOffices: ListAccessibleOfficesUseCase;
@@ -306,6 +334,24 @@ export function createTenancyRouter(
       })),
       200,
     );
+  });
+
+  router.use('/api/v1/tenants/:tenantId/summary', async (c, next) => {
+    const parsed = TenantParamsSchema.safeParse({ tenantId: c.req.param('tenantId') });
+    if (!parsed.success) return next();
+    return createRequireActorForTenantMiddleware(deps.actorSessionResolver, () =>
+      asTenantId(parsed.data.tenantId),
+    )(c, next);
+  });
+
+  router.openapi(getTenantSummaryRoute, async (c) => {
+    const actor = c.get('actor');
+    const params = c.req.valid('param');
+    const summary = await deps.getTenantSummary.execute({
+      actor,
+      tenantId: asTenantId(params.tenantId),
+    });
+    return c.json(summary, 200);
   });
 
   router.use('/api/v1/tenants/:tenantId/offices', async (c, next) => {

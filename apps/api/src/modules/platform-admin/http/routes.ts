@@ -10,6 +10,7 @@ import {
   PlatformAdminListItemDtoSchema,
   PlatformSecuritySettingsDtoSchema,
   PlatformStatusDtoSchema,
+  PlatformSummaryDtoSchema,
   ProvisionPlatformAdminRequestSchema,
   TenantDtoSchema,
   UpdatePlatformAdminStatusRequestSchema,
@@ -28,6 +29,7 @@ import {
   type ListPlatformAuditLogsUseCase,
   PERMISSIONS,
 } from '../../authz/index.js';
+import type { GetPlatformSummaryUseCase } from '../application/get-platform-summary.js';
 import type { ListPlatformAdminsUseCase } from '../application/list-platform-admins.js';
 import type { ListPlatformTenantOfficesUseCase } from '../application/list-platform-tenant-offices.js';
 import type { ListPlatformTenantsUseCase } from '../application/list-platform-tenants.js';
@@ -48,6 +50,27 @@ const getPlatformStatusRoute = createRoute({
     200: {
       content: { 'application/json': { schema: PlatformStatusDtoSchema } },
       description: 'Platform administration status',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthenticated',
+    },
+    403: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Forbidden or MFA required',
+    },
+  },
+});
+
+const getPlatformSummaryRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/platform/summary',
+  tags: ['Platform Admin'],
+  summary: 'Read platform dashboard summary counts and recent tenants',
+  responses: {
+    200: {
+      content: { 'application/json': { schema: PlatformSummaryDtoSchema } },
+      description: 'Platform dashboard summary',
     },
     401: {
       content: { 'application/json': { schema: ApiErrorSchema } },
@@ -272,6 +295,7 @@ const listPlatformAuditLogsRoute = createRoute({
 export function createPlatformAdminRouter(deps: {
   readonly sessionResolver: Parameters<typeof createRequireAuthMiddleware>[0];
   readonly authorizationEngine: AuthorizationEnginePort;
+  readonly getPlatformSummary: GetPlatformSummaryUseCase;
   readonly provisionAdmin: ProvisionPlatformAdminUseCase;
   readonly listAdmins: ListPlatformAdminsUseCase;
   readonly updateAdminStatus: UpdatePlatformAdminStatusUseCase;
@@ -312,6 +336,33 @@ export function createPlatformAdminRouter(deps: {
         roleKey: decision.roleKey as 'super_admin' | 'platform_admin',
         totalTenants,
         requirePlatformMfa,
+      },
+      200,
+    );
+  });
+
+  router.use(
+    '/api/v1/platform/summary',
+    createAuthorizeMiddleware(
+      deps.authorizationEngine,
+      () => ({ kind: 'platform' }) as const,
+      PERMISSIONS.PLATFORM_STATUS_READ,
+    ),
+  );
+
+  router.openapi(getPlatformSummaryRoute, async (c) => {
+    const summary = await deps.getPlatformSummary.execute();
+    return c.json(
+      {
+        tenants: summary.tenants,
+        officeCount: summary.officeCount,
+        recentTenants: summary.recentTenants.map((tenant) => ({
+          id: tenant.id,
+          name: tenant.name,
+          slug: tenant.slug,
+          status: tenant.status,
+          createdAt: tenant.createdAt.toISOString(),
+        })),
       },
       200,
     );

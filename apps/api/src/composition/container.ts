@@ -52,6 +52,7 @@ import {
   EnableOfficeModuleUseCase,
   GetCustomerUseCase,
   GetOfficeSettingsUseCase,
+  GetOfficeSummaryUseCase,
   GetOrderUseCase,
   GetProductUseCase,
   GetStorefrontCatalogUseCase,
@@ -94,9 +95,11 @@ import {
   DrizzleStorefrontCatalogue,
   DrizzleStorefrontChannelRepository,
 } from '../modules/commerce/infrastructure/storefront-repository.js';
+import { DrizzleCommerceSummaryRepository } from '../modules/commerce/infrastructure/summary-repository.js';
 import { CloudflareTurnstileVerifier } from '../modules/commerce/infrastructure/turnstile-verifier.js';
 import {
   BootstrapSuperAdminUseCase,
+  GetPlatformSummaryUseCase,
   ListPlatformAdminsUseCase,
   ListPlatformTenantOfficesUseCase,
   ListPlatformTenantsUseCase,
@@ -118,6 +121,7 @@ import {
   DetachOfficeMemberCustomRoleUseCase,
   GetOfficeDetailUseCase,
   GetTenantPortalSummaryUseCase,
+  GetTenantSummaryUseCase,
   ListAccessibleOfficesUseCase,
   ListInvitationsUseCase,
   ListOfficeMembersUseCase,
@@ -171,6 +175,7 @@ export interface AppContainer {
   readonly authorizationEngine: AuthorizationEnginePort;
   readonly tenancyRepo: DrizzleTenancyRepository;
   readonly bootstrapSuperAdmin: BootstrapSuperAdminUseCase;
+  readonly getPlatformSummary: GetPlatformSummaryUseCase;
   readonly provisionPlatformAdmin: ProvisionPlatformAdminUseCase;
   readonly listPlatformAdmins: ListPlatformAdminsUseCase;
   readonly updatePlatformAdminStatus: UpdatePlatformAdminStatusUseCase;
@@ -190,6 +195,7 @@ export interface AppContainer {
   readonly listPlatformAuditLogs: ListPlatformAuditLogsUseCase;
   readonly createTenant: CreateTenantUseCase;
   readonly listUserTenants: ListUserTenantsUseCase;
+  readonly getTenantSummary: GetTenantSummaryUseCase;
   readonly createOffice: CreateOfficeUseCase;
   readonly listOffices: ListOfficesUseCase;
   readonly listAccessibleOffices: ListAccessibleOfficesUseCase;
@@ -219,6 +225,7 @@ export interface AppContainer {
   readonly attachOfficeCustomRole: AttachOfficeMemberCustomRoleUseCase;
   readonly detachOfficeCustomRole: DetachOfficeMemberCustomRoleUseCase;
   readonly officeModuleRepo: DrizzleOfficeModuleRepository;
+  readonly getOfficeSummary: GetOfficeSummaryUseCase;
   readonly listOfficeModules: ListOfficeModulesUseCase;
   readonly enableOfficeModule: EnableOfficeModuleUseCase;
   readonly disableOfficeModule: DisableOfficeModuleUseCase;
@@ -320,6 +327,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   );
   const listPlatformTenants = new ListPlatformTenantsUseCase(tenancyRepo, authzRepo);
   const listPlatformTenantOffices = new ListPlatformTenantOfficesUseCase(tenancyRepo);
+  const getPlatformSummary = new GetPlatformSummaryUseCase(tenancyRepo);
   const updatePlatformTenantStatus = new UpdatePlatformTenantStatusUseCase(
     tenancyRepo,
     unitOfWork,
@@ -335,6 +343,13 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const officeSettingsRepo = new DrizzleOfficeSettingsRepository(db);
   const officeModuleRepo = new DrizzleOfficeModuleRepository(db);
   const fieldDefinitionRepo = new DrizzleFieldDefinitionRepository(db);
+  const commerceSummaryRepo = new DrizzleCommerceSummaryRepository(db);
+  const getOfficeSummary = new GetOfficeSummaryUseCase(
+    commerceSummaryRepo,
+    authzRepo,
+    authorizationEngine,
+    tenancyRepo,
+  );
   const listOfficeModules = new ListOfficeModulesUseCase(officeModuleRepo);
   const enableOfficeModule = new EnableOfficeModuleUseCase(officeModuleRepo, unitOfWork, auditLog);
   const disableOfficeModule = new DisableOfficeModuleUseCase(
@@ -506,6 +521,13 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     env.SELF_SERVICE_TENANTS_ENABLED,
   );
   const listUserTenants = new ListUserTenantsUseCase(tenancyRepo, authzRepo);
+  const getTenantSummary = new GetTenantSummaryUseCase(
+    tenancyRepo,
+    authzRepo,
+    authorizationEngine,
+    tenancyRepo,
+    commerceSummaryRepo,
+  );
   const createOffice = new CreateOfficeUseCase(
     tenancyRepo,
     unitOfWork,
@@ -652,6 +674,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     authorizationEngine,
     tenancyRepo,
     bootstrapSuperAdmin,
+    getPlatformSummary,
     provisionPlatformAdmin,
     listPlatformAdmins,
     updatePlatformAdminStatus,
@@ -671,6 +694,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     listPlatformAuditLogs,
     createTenant,
     listUserTenants,
+    getTenantSummary,
     createOffice,
     listOffices,
     listAccessibleOffices,
@@ -700,6 +724,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     attachOfficeCustomRole,
     detachOfficeCustomRole,
     officeModuleRepo,
+    getOfficeSummary,
     listOfficeModules,
     enableOfficeModule,
     disableOfficeModule,

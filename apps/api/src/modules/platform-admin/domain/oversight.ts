@@ -41,8 +41,25 @@ export interface PlatformTenantOfficeRecord {
   readonly createdAt: Date;
 }
 
+export interface PlatformSummaryRecord {
+  readonly tenants: {
+    readonly total: number;
+    readonly active: number;
+    readonly suspended: number;
+  };
+  readonly officeCount: number;
+  readonly recentTenants: readonly {
+    readonly id: TenantId;
+    readonly name: string;
+    readonly slug: string;
+    readonly status: 'active' | 'suspended';
+    readonly createdAt: Date;
+  }[];
+}
+
 export interface PlatformTenantOversightPort {
   countAllTenants(): Promise<number>;
+  getPlatformSummary(): Promise<PlatformSummaryRecord>;
   listAllTenantsWithStats(
     pagination: PaginationInput,
     ownerRoleId: string,

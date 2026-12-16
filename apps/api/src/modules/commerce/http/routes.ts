@@ -6,6 +6,7 @@ import {
   ListFieldDefinitionsQuerySchema,
   OfficeModuleDtoSchema,
   OfficeModuleKeySchema,
+  OfficeSummaryDtoSchema,
   UpdateFieldDefinitionRequestSchema,
   UuidV7Schema,
 } from '@qrew/contracts';
@@ -17,6 +18,7 @@ import {
   asOfficeId,
   asTenantId,
   createAuthorizeActorMiddleware,
+  createRequireActorForTenantMiddleware,
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
@@ -32,6 +34,7 @@ import type {
   ListOfficeModulesUseCase,
   OfficeDecision,
 } from '../application/office-modules.js';
+import type { GetOfficeSummaryUseCase } from '../application/office-summary.js';
 import type { FieldDefinitionRecord, OfficeModuleRecord } from '../domain/commerce.js';
 import {
   createAuthorizeFieldRead,
@@ -64,6 +67,15 @@ const listModulesRoute = createRoute({
   summary: 'List the modules enabled for an office',
   request: { params: OfficeParamsSchema },
   responses: { 200: json(z.array(OfficeModuleDtoSchema), 'Enabled modules'), ...errors },
+});
+
+const getOfficeSummaryRoute = createRoute({
+  method: 'get',
+  path: `${BASE}/summary`,
+  tags: ['Offices'],
+  summary: 'Read office dashboard summary counts permitted for the caller',
+  request: { params: OfficeParamsSchema },
+  responses: { 200: json(OfficeSummaryDtoSchema, 'Office dashboard summary'), ...errors },
 });
 
 const enableModuleRoute = createRoute({
@@ -198,6 +210,7 @@ function createFieldListRouter(deps: {
 export function createCommerceRouter(deps: {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
+  readonly getOfficeSummary: GetOfficeSummaryUseCase;
   readonly listOfficeModules: ListOfficeModulesUseCase;
   readonly enableOfficeModule: EnableOfficeModuleUseCase;
   readonly disableOfficeModule: DisableOfficeModuleUseCase;
@@ -239,6 +252,25 @@ export function createCommerceRouter(deps: {
   guard('POST', '/field-definitions', PERMISSIONS.OFFICE_CUSTOM_FIELD_CREATE);
   guard('PATCH', '/field-definitions/:fieldId', PERMISSIONS.OFFICE_CUSTOM_FIELD_UPDATE);
   guard('POST', '/field-definitions/:fieldId/retire', PERMISSIONS.OFFICE_CUSTOM_FIELD_RETIRE);
+
+  router.use('/api/v1/tenants/:tenantId/offices/:officeId/summary', async (c, next) => {
+    const parsed = OfficeParamsSchema.safeParse(c.req.param());
+    if (!parsed.success) return next();
+    return createRequireActorForTenantMiddleware(deps.actorSessionResolver, () =>
+      asTenantId(parsed.data.tenantId),
+    )(c, next);
+  });
+
+  router.openapi(getOfficeSummaryRoute, async (c) => {
+    const actor = c.get('actor');
+    const { tenantId, officeId } = c.req.valid('param');
+    const summary = await deps.getOfficeSummary.execute({
+      actor,
+      tenantId: asTenantId(tenantId),
+      officeId: asOfficeId(officeId),
+    });
+    return c.json(summary, 200);
+  });
 
   router.openapi(listModulesRoute, async (c) => {
     const decision = c.get('authzDecision') as OfficeDecision;

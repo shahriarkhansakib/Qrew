@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, or } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import { generateId } from '../../../shared/id.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
@@ -15,8 +15,10 @@ import {
   type UserScopeBinding,
 } from '../../authz/index.js';
 import type {
+  ActiveMembershipOfficeAssignment,
   OfficeAssignmentRecord,
   OfficeEntity,
+  PlatformSummaryStatsRecord,
   PlatformTenantOfficeStatsRecord,
   PlatformTenantStatsRecord,
   TenancyPaginatedResult,
@@ -1502,6 +1504,109 @@ export class DrizzleTenancyRepository
   async countAllTenants(): Promise<number> {
     const rows = await this.db.select({ value: count() }).from(tenants);
     return Number(rows[0]?.value ?? 0);
+  }
+
+  async getPlatformSummary(): Promise<PlatformSummaryStatsRecord> {
+    const [statusRows, [officeRow], recentRows] = await Promise.all([
+      this.db
+        .select({ status: tenants.status, total: count() })
+        .from(tenants)
+        .groupBy(tenants.status),
+      this.db.select({ total: count() }).from(offices).where(eq(offices.status, 'active')),
+      this.db.select().from(tenants).orderBy(desc(tenants.createdAt), desc(tenants.id)).limit(5),
+    ]);
+
+    let active = 0;
+    let suspended = 0;
+    for (const row of statusRows) {
+      if (row.status === 'active') active = Number(row.total);
+      else if (row.status === 'suspended') suspended = Number(row.total);
+    }
+
+    return {
+      tenants: {
+        total: active + suspended,
+        active,
+        suspended,
+      },
+      officeCount: Number(officeRow?.total ?? 0),
+      recentTenants: recentRows.map((row) => this.toTenantEntity(row)),
+    };
+  }
+
+  async countActiveOfficesByTenant(tenantId: TenantId): Promise<number> {
+    const [row] = await this.db
+      .select({ total: count() })
+      .from(offices)
+      .where(and(eq(offices.tenantId, tenantId), eq(offices.status, 'active')));
+    return Number(row?.total ?? 0);
+  }
+
+  async countActiveMembershipsByTenant(tenantId: TenantId): Promise<number> {
+    const [row] = await this.db
+      .select({ total: count() })
+      .from(tenantMemberships)
+      .where(and(eq(tenantMemberships.tenantId, tenantId), eq(tenantMemberships.status, 'active')));
+    return Number(row?.total ?? 0);
+  }
+
+  async countPendingInvitationsByTenant(
+    tenantId: TenantId,
+    now: Date = new Date(),
+  ): Promise<number> {
+    const [row] = await this.db
+      .select({ total: count() })
+      .from(tenantInvitations)
+      .where(
+        and(
+          eq(tenantInvitations.tenantId, tenantId),
+          eq(tenantInvitations.status, 'pending'),
+          gt(tenantInvitations.expiresAt, now),
+        ),
+      );
+    return Number(row?.total ?? 0);
+  }
+
+  async listActiveOfficeAssignmentsForMembership(
+    tenantId: TenantId,
+    membershipId: string,
+  ): Promise<readonly ActiveMembershipOfficeAssignment[]> {
+    const rows = await this.db
+      .select({
+        assignmentId: officeAssignments.id,
+        officeId: officeAssignments.officeId,
+        roleId: officeAssignments.roleId,
+      })
+      .from(officeAssignments)
+      .innerJoin(
+        offices,
+        and(
+          eq(officeAssignments.tenantId, offices.tenantId),
+          eq(officeAssignments.officeId, offices.id),
+        ),
+      )
+      .where(
+        and(
+          eq(officeAssignments.tenantId, tenantId),
+          eq(officeAssignments.membershipId, membershipId),
+          eq(officeAssignments.status, 'active'),
+          eq(offices.status, 'active'),
+        ),
+      );
+
+    if (rows.length === 0) {
+      return [];
+    }
+
+    const additionalMap = await this.listAdditionalRolesForOfficeAssignments(
+      tenantId,
+      rows.map((r) => r.assignmentId),
+    );
+    return rows.map((row) => ({
+      officeId: asOfficeId(row.officeId),
+      roleId: row.roleId,
+      additionalRoleIds: additionalMap.get(row.assignmentId) ?? [],
+    }));
   }
 
   async listAllTenantsWithStats(

@@ -87,3 +87,32 @@ export interface OfficeSettingsRepositoryPort {
   findCurrency(office: OfficeRef, tx?: TransactionContext): Promise<string | null>;
   insert(input: OfficeRef & { readonly currency: string }, tx?: TransactionContext): Promise<void>;
 }
+
+export interface OfficeOrderSummary {
+  readonly todayOrdersByStatus: {
+    readonly pending: number;
+    readonly confirmed: number;
+    readonly shipped: number;
+    readonly delivered: number;
+    readonly cancelled: number;
+  };
+  readonly pendingOrders: number;
+  readonly todayOrdersBySource: {
+    readonly web: number;
+    readonly admin: number;
+  };
+}
+
+export interface CommerceSummaryRepositoryPort {
+  countTodayOrdersAcrossOffices(input: {
+    readonly tenantId: TenantId;
+    readonly officeIds: readonly OfficeId[];
+    readonly start: Date;
+    readonly end: Date;
+  }): Promise<number>;
+  getOfficeOrderSummary(
+    office: OfficeRef,
+    bounds: { readonly start: Date; readonly end: Date },
+  ): Promise<OfficeOrderSummary>;
+  countLowStockVariants(office: OfficeRef): Promise<number>;
+}

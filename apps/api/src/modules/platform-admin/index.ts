@@ -1,4 +1,5 @@
 export { BootstrapSuperAdminUseCase } from './application/bootstrap-super-admin.js';
+export { GetPlatformSummaryUseCase } from './application/get-platform-summary.js';
 export {
   ListPlatformAdminsUseCase,
   type PlatformAdminSummary,
@@ -16,6 +17,7 @@ export {
 export type {
   PaginatedResult,
   PaginationInput,
+  PlatformSummaryRecord,
   PlatformTenantOfficeRecord,
   PlatformTenantOversightPort,
   PlatformTenantSummaryRecord,
