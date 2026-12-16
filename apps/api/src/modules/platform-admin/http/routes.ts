@@ -3,11 +3,13 @@ import {
   ApiErrorSchema,
   AuditLogDtoSchema,
   AuditLogQuerySchema,
+  PaginatedPlatformTenantOfficesResponseSchema,
+  PaginatedPlatformTenantsResponseSchema,
+  PaginationQuerySchema,
   PlatformAdminAssignmentDtoSchema,
   PlatformAdminListItemDtoSchema,
   PlatformSecuritySettingsDtoSchema,
   PlatformStatusDtoSchema,
-  PlatformTenantSummaryDtoSchema,
   ProvisionPlatformAdminRequestSchema,
   TenantDtoSchema,
   UpdatePlatformAdminStatusRequestSchema,
@@ -27,6 +29,7 @@ import {
   PERMISSIONS,
 } from '../../authz/index.js';
 import type { ListPlatformAdminsUseCase } from '../application/list-platform-admins.js';
+import type { ListPlatformTenantOfficesUseCase } from '../application/list-platform-tenant-offices.js';
 import type { ListPlatformTenantsUseCase } from '../application/list-platform-tenants.js';
 import type { ProvisionPlatformAdminUseCase } from '../application/provision-platform-admin.js';
 import type { UpdatePlatformAdminStatusUseCase } from '../application/update-platform-admin-status.js';
@@ -181,16 +184,42 @@ const listPlatformTenantsRoute = createRoute({
   path: '/api/v1/platform/tenants',
   tags: ['Platform Admin'],
   summary: 'List all customer tenants with status and aggregate counts',
+  request: {
+    query: PaginationQuerySchema,
+  },
   responses: {
     200: {
-      content: { 'application/json': { schema: z.array(PlatformTenantSummaryDtoSchema) } },
-      description: 'Customer tenants',
+      content: { 'application/json': { schema: PaginatedPlatformTenantsResponseSchema } },
+      description: 'Paginated customer tenants',
     },
     401: {
       content: { 'application/json': { schema: ApiErrorSchema } },
       description: 'Unauthenticated',
     },
     403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+  },
+});
+
+const listPlatformTenantOfficesRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/platform/tenants/{tenantId}/offices',
+  tags: ['Platform Admin'],
+  summary: 'List offices belonging to a customer tenant',
+  request: {
+    params: PlatformTenantParamsSchema,
+    query: PaginationQuerySchema,
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: PaginatedPlatformTenantOfficesResponseSchema } },
+      description: 'Paginated tenant offices',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthenticated',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
   },
 });
 
@@ -247,6 +276,7 @@ export function createPlatformAdminRouter(deps: {
   readonly listAdmins: ListPlatformAdminsUseCase;
   readonly updateAdminStatus: UpdatePlatformAdminStatusUseCase;
   readonly listTenants: ListPlatformTenantsUseCase;
+  readonly listTenantOffices: ListPlatformTenantOfficesUseCase;
   readonly updateTenantStatus: UpdatePlatformTenantStatusUseCase;
   readonly updateSecuritySettings: UpdatePlatformSecuritySettingsUseCase;
   readonly listAuditLogs: ListPlatformAuditLogsUseCase;
@@ -411,17 +441,56 @@ export function createPlatformAdminRouter(deps: {
   );
 
   router.openapi(listPlatformTenantsRoute, async (c) => {
-    const tenants = await deps.listTenants.execute();
+    const query = c.req.valid('query');
+    const result = await deps.listTenants.execute(query);
     return c.json(
-      tenants.map((t) => ({
-        id: t.id,
-        name: t.name,
-        slug: t.slug,
-        status: t.status,
-        memberCount: t.memberCount,
-        officeCount: t.officeCount,
-        createdAt: t.createdAt.toISOString(),
-      })),
+      {
+        items: result.items.map((t) => ({
+          id: t.id,
+          name: t.name,
+          slug: t.slug,
+          status: t.status,
+          memberCount: t.memberCount,
+          officeCount: t.officeCount,
+          ownerName: t.ownerName,
+          planKey: t.planKey,
+          lifecycleStatus: t.lifecycleStatus,
+          createdAt: t.createdAt.toISOString(),
+        })),
+        meta: result.meta,
+      },
+      200,
+    );
+  });
+
+  router.use(
+    '/api/v1/platform/tenants/:tenantId/offices',
+    createAuthorizeMiddleware(
+      deps.authorizationEngine,
+      () => ({ kind: 'platform' }) as const,
+      PERMISSIONS.PLATFORM_TENANTS_READ,
+    ),
+  );
+
+  router.openapi(listPlatformTenantOfficesRoute, async (c) => {
+    const params = c.req.valid('param');
+    const query = c.req.valid('query');
+    const result = await deps.listTenantOffices.execute(asTenantId(params.tenantId), query);
+    return c.json(
+      {
+        items: result.items.map((office) => ({
+          id: office.id,
+          tenantId: office.tenantId,
+          name: office.name,
+          slug: office.slug,
+          status: office.status,
+          location: office.location,
+          staffCount: office.staffCount,
+          lifecycleStatus: office.lifecycleStatus,
+          createdAt: office.createdAt.toISOString(),
+        })),
+        meta: result.meta,
+      },
       200,
     );
   });

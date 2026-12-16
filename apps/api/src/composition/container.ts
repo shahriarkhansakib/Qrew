@@ -98,6 +98,7 @@ import { CloudflareTurnstileVerifier } from '../modules/commerce/infrastructure/
 import {
   BootstrapSuperAdminUseCase,
   ListPlatformAdminsUseCase,
+  ListPlatformTenantOfficesUseCase,
   ListPlatformTenantsUseCase,
   ProvisionPlatformAdminUseCase,
   UpdatePlatformAdminStatusUseCase,
@@ -174,6 +175,7 @@ export interface AppContainer {
   readonly listPlatformAdmins: ListPlatformAdminsUseCase;
   readonly updatePlatformAdminStatus: UpdatePlatformAdminStatusUseCase;
   readonly listPlatformTenants: ListPlatformTenantsUseCase;
+  readonly listPlatformTenantOffices: ListPlatformTenantOfficesUseCase;
   readonly updatePlatformTenantStatus: UpdatePlatformTenantStatusUseCase;
   readonly updatePlatformSecuritySettings: UpdatePlatformSecuritySettingsUseCase;
   readonly getAccessSnapshot: GetAccessSnapshotUseCase;
@@ -316,7 +318,8 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   );
-  const listPlatformTenants = new ListPlatformTenantsUseCase(tenancyRepo);
+  const listPlatformTenants = new ListPlatformTenantsUseCase(tenancyRepo, authzRepo);
+  const listPlatformTenantOffices = new ListPlatformTenantOfficesUseCase(tenancyRepo);
   const updatePlatformTenantStatus = new UpdatePlatformTenantStatusUseCase(
     tenancyRepo,
     unitOfWork,
@@ -653,6 +656,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     listPlatformAdmins,
     updatePlatformAdminStatus,
     listPlatformTenants,
+    listPlatformTenantOffices,
     updatePlatformTenantStatus,
     updatePlatformSecuritySettings,
     getAccessSnapshot,

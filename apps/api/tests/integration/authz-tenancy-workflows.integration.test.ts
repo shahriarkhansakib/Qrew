@@ -1081,8 +1081,11 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       headers: { cookie: subAdmin.jar.toHeader() },
     });
     expect(listTenantsRes.status).toBe(200);
-    const tenantsList = (await listTenantsRes.json()) as Array<{ id: string; status: string }>;
-    expect(tenantsList.some((t) => t.id === tenant.id && t.status === 'active')).toBe(true);
+    const tenantsList = (await listTenantsRes.json()) as {
+      items: Array<{ id: string; status: string }>;
+      meta: { page: number; pageSize: number; totalItems: number; totalPages: number };
+    };
+    expect(tenantsList.items.some((t) => t.id === tenant.id && t.status === 'active')).toBe(true);
 
     // Platform admin suspends Acme Corp -> customer immediately gets 403 on tenant operations
     const suspendRes = await harness.app.request(`/api/v1/platform/tenants/${tenant.id}/status`, {

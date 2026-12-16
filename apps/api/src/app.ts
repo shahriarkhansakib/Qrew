@@ -487,6 +487,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       listAdmins: container.listPlatformAdmins,
       updateAdminStatus: container.updatePlatformAdminStatus,
       listTenants: container.listPlatformTenants,
+      listTenantOffices: container.listPlatformTenantOffices,
       updateTenantStatus: container.updatePlatformTenantStatus,
       updateSecuritySettings: container.updatePlatformSecuritySettings,
       listAuditLogs: container.listPlatformAuditLogs,
