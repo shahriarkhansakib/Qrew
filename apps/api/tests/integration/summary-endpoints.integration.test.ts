@@ -447,7 +447,7 @@ describe('Summary endpoints', () => {
         `/api/v1/tenants/${alpha.tenant.id}/summary`,
       );
       expect(memberRes.status).toBe(200);
-      const memberJson = await memberRes.json();
+      const memberJson = (await memberRes.json()) as Record<string, unknown>;
       expect(TenantSummaryDtoSchema.parse(memberJson)).toEqual({
         timeZone: 'Asia/Dhaka',
         todayOrders: 2,
@@ -623,17 +623,17 @@ describe('Summary endpoints', () => {
         officeAssignments: [{ officeId: alpha.north.id, roleId: stockOnlyOfficeRole }],
       });
 
-      const t1 = await (
+      const t1 = (await (
         await request(officeViewer.cookie, 'GET', `/api/v1/tenants/${alpha.tenant.id}/summary`)
-      ).json();
+      ).json()) as Record<string, unknown>;
       expect(t1).toEqual({ timeZone: 'Asia/Dhaka', officeCount: 2 });
       expect('memberCount' in t1).toBe(false);
       expect('pendingInvitations' in t1).toBe(false);
       expect('todayOrders' in t1).toBe(false);
 
-      const t2 = await (
+      const t2 = (await (
         await request(memberViewer.cookie, 'GET', `/api/v1/tenants/${alpha.tenant.id}/summary`)
-      ).json();
+      ).json()) as Record<string, unknown>;
       expect(t2).toEqual({
         timeZone: 'Asia/Dhaka',
         memberCount: 5,
@@ -642,13 +642,13 @@ describe('Summary endpoints', () => {
       expect('officeCount' in t2).toBe(false);
       expect('todayOrders' in t2).toBe(false);
 
-      const o1 = await (
+      const o1 = (await (
         await request(
           orderViewer.cookie,
           'GET',
           `/api/v1/tenants/${alpha.tenant.id}/offices/${alpha.north.id}/summary`,
         )
-      ).json();
+      ).json()) as Record<string, unknown>;
       expect(o1).toEqual({
         timeZone: 'Asia/Dhaka',
         todayOrdersByStatus: {
@@ -663,13 +663,13 @@ describe('Summary endpoints', () => {
       });
       expect('lowStockVariantCount' in o1).toBe(false);
 
-      const o2 = await (
+      const o2 = (await (
         await request(
           stockViewer.cookie,
           'GET',
           `/api/v1/tenants/${alpha.tenant.id}/offices/${alpha.north.id}/summary`,
         )
-      ).json();
+      ).json()) as Record<string, unknown>;
       expect(o2).toEqual({ timeZone: 'Asia/Dhaka', lowStockVariantCount: 0 });
       expect('todayOrdersByStatus' in o2).toBe(false);
       expect('pendingOrders' in o2).toBe(false);

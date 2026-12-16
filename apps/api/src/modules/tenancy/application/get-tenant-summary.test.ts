@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ForbiddenError } from '../../../shared/errors.js';
-import { asUserId } from '../../authn/index.js';
+import { asSessionId, asUserId } from '../../authn/index.js';
 import { asOfficeId, asTenantId, PERMISSIONS } from '../../authz/index.js';
 import { GetTenantSummaryUseCase } from './get-tenant-summary.js';
 
@@ -12,7 +12,7 @@ const UNIVERSAL_ACTOR = {
   kind: 'universal_user' as const,
   identity: {
     userId: asUserId('01900000-0000-7000-8000-000000000099'),
-    sessionId: '01900000-0000-7000-8000-000000000098',
+    sessionId: asSessionId('01900000-0000-7000-8000-000000000098'),
     email: 'owner@test.local',
     name: 'Owner',
     emailVerified: true,
