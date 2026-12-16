@@ -17,7 +17,10 @@ import {
 import type {
   OfficeAssignmentRecord,
   OfficeEntity,
+  PlatformTenantOfficeStatsRecord,
   PlatformTenantStatsRecord,
+  TenancyPaginatedResult,
+  TenancyPaginationInput,
   TenancyRepositoryPort,
   TenantEntity,
   TenantInvitationEntity,
@@ -1501,16 +1504,43 @@ export class DrizzleTenancyRepository
     return Number(rows[0]?.value ?? 0);
   }
 
-  async listAllTenantsWithStats(): Promise<readonly PlatformTenantStatsRecord[]> {
-    const [tenantRows, memberCounts, officeCounts] = await Promise.all([
-      this.db.select().from(tenants).orderBy(desc(tenants.createdAt)),
+  async listAllTenantsWithStats(
+    pagination: TenancyPaginationInput,
+    ownerRoleId: string,
+  ): Promise<TenancyPaginatedResult<PlatformTenantStatsRecord>> {
+    const offset = (pagination.page - 1) * pagination.pageSize;
+    const [totalRow] = await this.db.select({ value: count() }).from(tenants);
+    const totalItems = Number(totalRow?.value ?? 0);
+    const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pagination.pageSize);
+
+    const tenantRows = await this.db
+      .select()
+      .from(tenants)
+      .orderBy(desc(tenants.createdAt), desc(tenants.id))
+      .limit(pagination.pageSize)
+      .offset(offset);
+
+    if (tenantRows.length === 0) {
+      return {
+        items: [],
+        meta: { page: pagination.page, pageSize: pagination.pageSize, totalItems, totalPages },
+      };
+    }
+
+    const tenantIds = tenantRows.map((row) => row.id);
+    const [memberCounts, officeCounts, ownerRows] = await Promise.all([
       this.db
         .select({
           tenantId: tenantMemberships.tenantId,
           total: count(),
         })
         .from(tenantMemberships)
-        .where(eq(tenantMemberships.status, 'active'))
+        .where(
+          and(
+            inArray(tenantMemberships.tenantId, tenantIds),
+            eq(tenantMemberships.status, 'active'),
+          ),
+        )
         .groupBy(tenantMemberships.tenantId),
       this.db
         .select({
@@ -1518,22 +1548,119 @@ export class DrizzleTenancyRepository
           total: count(),
         })
         .from(offices)
-        .where(eq(offices.status, 'active'))
+        .where(and(inArray(offices.tenantId, tenantIds), eq(offices.status, 'active')))
         .groupBy(offices.tenantId),
+      this.db
+        .select({
+          tenantId: tenantMemberships.tenantId,
+          name: tenantMemberships.name,
+        })
+        .from(tenantMemberships)
+        .where(
+          and(
+            inArray(tenantMemberships.tenantId, tenantIds),
+            eq(tenantMemberships.roleId, ownerRoleId),
+            eq(tenantMemberships.status, 'active'),
+          ),
+        )
+        .orderBy(asc(tenantMemberships.createdAt), asc(tenantMemberships.id)),
     ]);
 
     const membersMap = new Map(memberCounts.map((row) => [row.tenantId, Number(row.total)]));
     const officesMap = new Map(officeCounts.map((row) => [row.tenantId, Number(row.total)]));
+    const ownersMap = new Map<string, string>();
+    for (const owner of ownerRows) {
+      if (!ownersMap.has(owner.tenantId)) {
+        ownersMap.set(owner.tenantId, owner.name);
+      }
+    }
 
-    return tenantRows.map((row) => ({
-      id: asTenantId(row.id),
-      name: row.name,
-      slug: row.slug,
-      status: row.status,
-      memberCount: membersMap.get(row.id) ?? 0,
-      officeCount: officesMap.get(row.id) ?? 0,
-      createdAt: row.createdAt,
-    }));
+    return {
+      items: tenantRows.map((row) => ({
+        id: asTenantId(row.id),
+        name: row.name,
+        slug: row.slug,
+        status: row.status,
+        memberCount: membersMap.get(row.id) ?? 0,
+        officeCount: officesMap.get(row.id) ?? 0,
+        ownerName: ownersMap.get(row.id) ?? '',
+        planKey: 'enterprise',
+        lifecycleStatus: row.status === 'suspended' ? 'suspended' : 'active',
+        createdAt: row.createdAt,
+      })),
+      meta: {
+        page: pagination.page,
+        pageSize: pagination.pageSize,
+        totalItems,
+        totalPages,
+      },
+    };
+  }
+
+  async listTenantOfficesWithStats(
+    tenantId: TenantId,
+    pagination: TenancyPaginationInput,
+  ): Promise<TenancyPaginatedResult<PlatformTenantOfficeStatsRecord>> {
+    const offset = (pagination.page - 1) * pagination.pageSize;
+    const [totalRow] = await this.db
+      .select({ value: count() })
+      .from(offices)
+      .where(eq(offices.tenantId, tenantId));
+    const totalItems = Number(totalRow?.value ?? 0);
+    const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pagination.pageSize);
+
+    const officeRows = await this.db
+      .select()
+      .from(offices)
+      .where(eq(offices.tenantId, tenantId))
+      .orderBy(desc(offices.createdAt), desc(offices.id))
+      .limit(pagination.pageSize)
+      .offset(offset);
+
+    if (officeRows.length === 0) {
+      return {
+        items: [],
+        meta: { page: pagination.page, pageSize: pagination.pageSize, totalItems, totalPages },
+      };
+    }
+
+    const officeIds = officeRows.map((row) => row.id);
+    const staffCounts = await this.db
+      .select({
+        officeId: officeAssignments.officeId,
+        total: count(),
+      })
+      .from(officeAssignments)
+      .where(
+        and(
+          eq(officeAssignments.tenantId, tenantId),
+          inArray(officeAssignments.officeId, officeIds),
+          eq(officeAssignments.status, 'active'),
+        ),
+      )
+      .groupBy(officeAssignments.officeId);
+
+    const staffMap = new Map(staffCounts.map((row) => [row.officeId, Number(row.total)]));
+
+    return {
+      items: officeRows.map((row) => ({
+        id: asOfficeId(row.id),
+        tenantId: asTenantId(row.tenantId),
+        name: row.name,
+        slug: row.slug,
+        status: row.status,
+        location: '',
+        staffCount: staffMap.get(row.id) ?? 0,
+        lifecycleStatus: row.status === 'archived' ? 'archived' : 'active',
+        createdAt: row.createdAt,
+      })),
+      meta: {
+        page: pagination.page,
+        pageSize: pagination.pageSize,
+        totalItems,
+        totalPages,
+      },
+    };
   }
 
   private toTenantEntity(row: typeof tenants.$inferSelect): TenantEntity {
