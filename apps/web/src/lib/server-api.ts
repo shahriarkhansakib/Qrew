@@ -4,9 +4,10 @@ import type {
   HealthResponse,
   InvitationPreviewDto,
   OfficeWithRoleDto,
+  PaginatedPlatformTenantsResponse,
   PlatformAdminListItemDto,
   PlatformStatusDto,
-  PlatformTenantSummaryDto,
+  PlatformTenantListItemDto,
   SessionResponseDto,
   TenantPortalAccessContextDto,
   TenantPortalSummaryDto,
@@ -149,18 +150,19 @@ export async function getServerPlatformAdmins(): Promise<PlatformAdminListItemDt
   return (await res.json()) as PlatformAdminListItemDto[];
 }
 
-export async function getServerPlatformTenants(): Promise<PlatformTenantSummaryDto[]> {
+export async function getServerPlatformTenants(): Promise<PlatformTenantListItemDto[]> {
   const cookieHeader = await getCookieHeader();
   if (!cookieHeader) {
     return [];
   }
 
-  const res = await fetchInternalGet('/api/v1/platform/tenants', cookieHeader);
+  const res = await fetchInternalGet('/api/v1/platform/tenants?page=1&pageSize=100', cookieHeader);
   if (!res?.ok) {
     return [];
   }
 
-  return (await res.json()) as PlatformTenantSummaryDto[];
+  const data = (await res.json()) as PaginatedPlatformTenantsResponse;
+  return data.items;
 }
 
 export async function getServerHealth(): Promise<HealthResponse | null> {

@@ -4,6 +4,7 @@ import type {
   AuditLogDto,
   AuthenticatedUserDto,
   HealthResponse,
+  PaginatedPlatformTenantsResponse,
   PlatformAdminListItemDto,
   PlatformRoleKeyDto,
   PlatformStatusDto,
@@ -71,7 +72,10 @@ export function PlatformMonitoringPanel({
         fetch('/api/health', { method: 'GET', cache: 'no-store' }),
         fetch('/api/v1/platform/status', { method: 'GET', credentials: 'same-origin' }),
         fetch('/api/v1/platform/admins', { method: 'GET', credentials: 'same-origin' }),
-        fetch('/api/v1/platform/tenants', { method: 'GET', credentials: 'same-origin' }),
+        fetch('/api/v1/platform/tenants?page=1&pageSize=100', {
+          method: 'GET',
+          credentials: 'same-origin',
+        }),
         fetch('/api/v1/platform/audit-logs?limit=100', {
           method: 'GET',
           credentials: 'same-origin',
@@ -83,7 +87,10 @@ export function PlatformMonitoringPanel({
       }
       if (statusRes.ok) setStatus((await statusRes.json()) as PlatformStatusDto);
       if (adminsRes.ok) setAdmins((await adminsRes.json()) as PlatformAdminListItemDto[]);
-      if (tenantsRes.ok) setTenants((await tenantsRes.json()) as PlatformTenantSummaryDto[]);
+      if (tenantsRes.ok) {
+        const data = (await tenantsRes.json()) as PaginatedPlatformTenantsResponse;
+        setTenants(data.items);
+      }
       if (auditRes.ok) setAuditLogs((await auditRes.json()) as AuditLogDto[]);
     } finally {
       setRefreshing(false);

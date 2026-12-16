@@ -146,6 +146,9 @@ export interface PlatformTenantStatsRecord {
   readonly status: 'active' | 'suspended';
   readonly memberCount: number;
   readonly officeCount: number;
+  readonly ownerName: string;
+  readonly planKey: string;
+  readonly lifecycleStatus: 'active' | 'trial' | 'expired' | 'pending' | 'suspended' | 'cancelled';
   readonly createdAt: Date;
 }
 
@@ -163,6 +166,33 @@ export interface ActiveMembershipOfficeAssignment {
   readonly officeId: OfficeId;
   readonly roleId: string;
   readonly additionalRoleIds: readonly string[];
+}
+
+export interface PlatformTenantOfficeStatsRecord {
+  readonly id: OfficeId;
+  readonly tenantId: TenantId;
+  readonly name: string;
+  readonly slug: string;
+  readonly status: 'active' | 'archived';
+  readonly location: string;
+  readonly staffCount: number;
+  readonly lifecycleStatus: 'active' | 'suspended' | 'archived';
+  readonly createdAt: Date;
+}
+
+export interface TenancyPaginationInput {
+  readonly page: number;
+  readonly pageSize: number;
+}
+
+export interface TenancyPaginatedResult<T> {
+  readonly items: readonly T[];
+  readonly meta: {
+    readonly page: number;
+    readonly pageSize: number;
+    readonly totalItems: number;
+    readonly totalPages: number;
+  };
 }
 
 export interface TenancyRepositoryPort {
@@ -436,7 +466,14 @@ export interface TenancyRepositoryPort {
     tenantId: TenantId,
     membershipId: string,
   ): Promise<readonly ActiveMembershipOfficeAssignment[]>;
-  listAllTenantsWithStats(): Promise<readonly PlatformTenantStatsRecord[]>;
+  listAllTenantsWithStats(
+    pagination: TenancyPaginationInput,
+    ownerRoleId: string,
+  ): Promise<TenancyPaginatedResult<PlatformTenantStatsRecord>>;
+  listTenantOfficesWithStats(
+    tenantId: TenantId,
+    pagination: TenancyPaginationInput,
+  ): Promise<TenancyPaginatedResult<PlatformTenantOfficeStatsRecord>>;
 }
 
 /** Implemented by `modules/commerce`, which owns orders. */

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AuthenticatedUserDtoSchema } from './auth.js';
-import { UuidV7Schema } from './common.js';
-import { TenantDtoSchema } from './tenancy.js';
+import { createPaginatedResponseSchema, UuidV7Schema } from './common.js';
+import { OfficeDtoSchema, TenantDtoSchema } from './tenancy.js';
 
 export const PrincipalTypeSchema = z.enum(['admin', 'user']);
 export type PrincipalType = z.infer<typeof PrincipalTypeSchema>;
@@ -101,6 +101,53 @@ export const PlatformTenantSummaryDtoSchema = z.object({
 });
 
 export type PlatformTenantSummaryDto = z.infer<typeof PlatformTenantSummaryDtoSchema>;
+
+export const TenantLifecycleStatusSchema = z.enum([
+  'active',
+  'trial',
+  'expired',
+  'pending',
+  'suspended',
+  'cancelled',
+]);
+
+export type TenantLifecycleStatus = z.infer<typeof TenantLifecycleStatusSchema>;
+
+export const PlatformTenantListItemDtoSchema = PlatformTenantSummaryDtoSchema.extend({
+  ownerName: z.string(),
+  planKey: z.string(),
+  lifecycleStatus: TenantLifecycleStatusSchema,
+});
+
+export type PlatformTenantListItemDto = z.infer<typeof PlatformTenantListItemDtoSchema>;
+
+export const PaginatedPlatformTenantsResponseSchema = createPaginatedResponseSchema(
+  PlatformTenantListItemDtoSchema,
+);
+
+export type PaginatedPlatformTenantsResponse = z.infer<
+  typeof PaginatedPlatformTenantsResponseSchema
+>;
+
+export const OfficeLifecycleStatusSchema = z.enum(['active', 'suspended', 'archived']);
+
+export type OfficeLifecycleStatus = z.infer<typeof OfficeLifecycleStatusSchema>;
+
+export const PlatformTenantOfficeDtoSchema = OfficeDtoSchema.extend({
+  location: z.string(),
+  staffCount: z.number().int().nonnegative(),
+  lifecycleStatus: OfficeLifecycleStatusSchema,
+});
+
+export type PlatformTenantOfficeDto = z.infer<typeof PlatformTenantOfficeDtoSchema>;
+
+export const PaginatedPlatformTenantOfficesResponseSchema = createPaginatedResponseSchema(
+  PlatformTenantOfficeDtoSchema,
+);
+
+export type PaginatedPlatformTenantOfficesResponse = z.infer<
+  typeof PaginatedPlatformTenantOfficesResponseSchema
+>;
 
 export const UpdatePlatformTenantStatusRequestSchema = z.object({
   status: z.enum(['active', 'suspended']),

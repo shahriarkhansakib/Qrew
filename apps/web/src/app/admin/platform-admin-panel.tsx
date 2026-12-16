@@ -2,6 +2,7 @@
 
 import type {
   AuthenticatedUserDto,
+  PaginatedPlatformTenantsResponse,
   PlatformAdminListItemDto,
   PlatformRoleKeyDto,
   PlatformSecuritySettingsDto,
@@ -107,13 +108,13 @@ export function PlatformAdminPanel({
   }
 
   async function refreshTenants() {
-    const res = await fetch('/api/v1/platform/tenants', {
+    const res = await fetch('/api/v1/platform/tenants?page=1&pageSize=100', {
       method: 'GET',
       credentials: 'same-origin',
     });
     if (res.ok) {
-      const updated = (await res.json()) as PlatformTenantSummaryDto[];
-      setTenants(updated);
+      const updated = (await res.json()) as PaginatedPlatformTenantsResponse;
+      setTenants(updated.items);
     }
   }
 
