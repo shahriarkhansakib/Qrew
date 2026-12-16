@@ -62,7 +62,7 @@ export class DrizzleCommerceAnalyticsRepository implements CommerceAnalyticsRepo
         this.db.execute<RevenueDaySqlRow>(sql`
           SELECT
             to_char(created_at AT TIME ZONE ${range.timeZone}, 'YYYY-MM-DD') AS date,
-            COALESCE(SUM(total_minor), 0)::bigint AS revenue_minor,
+            COALESCE(SUM(subtotal_minor - discount_minor), 0)::bigint AS revenue_minor,
             COUNT(*)::int AS order_count
           FROM orders
           WHERE tenant_id = ${office.tenantId}

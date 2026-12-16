@@ -407,6 +407,89 @@ describe('Commerce analytics endpoint', () => {
       expect(body.lowStockCount).toBe(2);
     });
 
+    it('computes goods-only revenue (net of discount, excluding delivery fee) and excludes cancelled orders', async () => {
+      const { tenant, north, ownerCookie } = await seedShop('analytics-goods-revenue');
+      const prod = await createProduct(ownerCookie, tenant.id, north.id, {
+        name: 'Canvas Bag',
+        variants: [{ sku: 'BAG-1', priceMinor: 1000, openingStock: 20 }],
+      });
+      const cust = await createCustomer(
+        ownerCookie,
+        tenant.id,
+        north.id,
+        'Tariq',
+        '+8801711000020',
+      );
+      const variantId = prod.variants[0]!.id;
+
+      // Non-cancelled (pending) order: subtotal 2000, discount 200, delivery fee 150 => total 1950, goods revenue 1800
+      const activeOrder = await createOrder(
+        ownerCookie,
+        tenant.id,
+        north.id,
+        cust.id,
+        [{ variantId, quantity: 2 }],
+        { discountMinor: 200, deliveryFeeMinor: 150 },
+      );
+      expect(activeOrder.totalMinor).toBe(1950);
+
+      // Cancelled order on the same day: must add nothing to revenue, orderCount, or topVariants
+      const cancelledOrder = await createOrder(
+        ownerCookie,
+        tenant.id,
+        north.id,
+        cust.id,
+        [{ variantId, quantity: 1 }],
+        { discountMinor: 100, deliveryFeeMinor: 150 },
+      );
+      const cancelRes = await request(
+        ownerCookie,
+        'POST',
+        `/api/v1/tenants/${tenant.id}/offices/${north.id}/commerce/orders/${cancelledOrder.id}/cancel`,
+        { reason: 'Customer cancelled' },
+      );
+      expect(cancelRes.status).toBe(200);
+
+      await harness.container.db
+        .update(orders)
+        .set({ createdAt: new Date('2026-12-12T06:00:00.000Z') })
+        .where(eq(orders.id, activeOrder.id));
+      await harness.container.db
+        .update(orders)
+        .set({ createdAt: new Date('2026-12-12T08:00:00.000Z') })
+        .where(eq(orders.id, cancelledOrder.id));
+
+      const res = await request(
+        ownerCookie,
+        'GET',
+        `/api/v1/tenants/${tenant.id}/offices/${north.id}/commerce/analytics?from=2026-12-12&to=2026-12-12`,
+      );
+      expect(res.status).toBe(200);
+      const body = CommerceAnalyticsDtoSchema.parse(await res.json());
+
+      expect(body.revenueByDay).toEqual([
+        { date: '2026-12-12', revenueMinor: 1800, orderCount: 1 },
+      ]);
+      expect(body.totals).toMatchObject({
+        revenueMinor: 1800,
+        orderCount: 1,
+        averageOrderMinor: 1800,
+      });
+      expect(body.ordersByStatus).toEqual({
+        pending: 1,
+        confirmed: 0,
+        shipped: 0,
+        delivered: 0,
+        cancelled: 1,
+      });
+      expect(body.topVariants).toHaveLength(1);
+      expect(body.topVariants[0]).toMatchObject({
+        variantId,
+        quantity: 2,
+        revenueMinor: 2000,
+      });
+    });
+
     it('allows a /t/{slug} tenant member holding both order.read and stock.read', async () => {
       const { tenant, north } = await seedShop('analytics-member');
       const memberCookie = await createTenantMemberCookie({
