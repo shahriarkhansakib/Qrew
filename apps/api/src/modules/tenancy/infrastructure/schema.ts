@@ -22,10 +22,14 @@ export const tenants = pgTable(
     status: text('status', { enum: ['active', 'suspended'] })
       .notNull()
       .default('active'),
+    planKey: text('plan_key').notNull().default('enterprise'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('tenants_slug_uq').on(t.slug)],
+  (t) => [
+    uniqueIndex('tenants_slug_uq').on(t.slug),
+    index('tenants_plan_key_lower_idx').on(sql`lower(${t.planKey})`),
+  ],
 );
 
 export const offices = pgTable(

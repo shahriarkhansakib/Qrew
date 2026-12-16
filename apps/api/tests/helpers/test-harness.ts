@@ -71,6 +71,7 @@ export async function createTestHarness(
         "tenant_memberships",
         "tenants",
         "platform_security_settings",
+        "subscription_plans",
         "platform_role_assignments",
         "role_permissions",
         "roles",

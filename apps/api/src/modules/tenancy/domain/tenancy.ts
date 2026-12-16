@@ -470,6 +470,21 @@ export interface TenancyRepositoryPort {
     pagination: TenancyPaginationInput,
     ownerRoleId: string,
   ): Promise<TenancyPaginatedResult<PlatformTenantStatsRecord>>;
+  listTenantsByPlanKey(
+    planKey: string,
+    pagination: TenancyPaginationInput,
+    ownerRoleId: string,
+    tx?: TransactionContext,
+  ): Promise<TenancyPaginatedResult<PlatformTenantStatsRecord>>;
+  countTenantsByPlanKeys(
+    planKeys: readonly string[],
+    tx?: TransactionContext,
+  ): Promise<ReadonlyMap<string, number>>;
+  reassignTenantsPlanKey(
+    fromPlanKeys: readonly string[],
+    toPlanKey: string,
+    tx?: TransactionContext,
+  ): Promise<number>;
   listTenantOfficesWithStats(
     tenantId: TenantId,
     pagination: TenancyPaginationInput,

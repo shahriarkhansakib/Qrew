@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, or, sql } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import { generateId } from '../../../shared/id.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
@@ -1625,6 +1625,48 @@ export class DrizzleTenancyRepository
       .limit(pagination.pageSize)
       .offset(offset);
 
+    return this.buildTenantStatsPage(tenantRows, pagination, totalItems, totalPages, ownerRoleId);
+  }
+
+  async listTenantsByPlanKey(
+    planKey: string,
+    pagination: TenancyPaginationInput,
+    ownerRoleId: string,
+    tx?: TransactionContext,
+  ): Promise<TenancyPaginatedResult<PlatformTenantStatsRecord>> {
+    const executor = resolveDbExecutor(this.db, tx);
+    const offset = (pagination.page - 1) * pagination.pageSize;
+    const condition = eq(sql`lower(${tenants.planKey})`, planKey.toLowerCase());
+    const [totalRow] = await executor.select({ value: count() }).from(tenants).where(condition);
+    const totalItems = Number(totalRow?.value ?? 0);
+    const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pagination.pageSize);
+
+    const tenantRows = await executor
+      .select()
+      .from(tenants)
+      .where(condition)
+      .orderBy(desc(tenants.createdAt), desc(tenants.id))
+      .limit(pagination.pageSize)
+      .offset(offset);
+
+    return this.buildTenantStatsPage(
+      tenantRows,
+      pagination,
+      totalItems,
+      totalPages,
+      ownerRoleId,
+      tx,
+    );
+  }
+
+  private async buildTenantStatsPage(
+    tenantRows: readonly (typeof tenants.$inferSelect)[],
+    pagination: TenancyPaginationInput,
+    totalItems: number,
+    totalPages: number,
+    ownerRoleId: string,
+    tx?: TransactionContext,
+  ): Promise<TenancyPaginatedResult<PlatformTenantStatsRecord>> {
     if (tenantRows.length === 0) {
       return {
         items: [],
@@ -1632,9 +1674,10 @@ export class DrizzleTenancyRepository
       };
     }
 
+    const executor = resolveDbExecutor(this.db, tx);
     const tenantIds = tenantRows.map((row) => row.id);
     const [memberCounts, officeCounts, ownerRows] = await Promise.all([
-      this.db
+      executor
         .select({
           tenantId: tenantMemberships.tenantId,
           total: count(),
@@ -1647,7 +1690,7 @@ export class DrizzleTenancyRepository
           ),
         )
         .groupBy(tenantMemberships.tenantId),
-      this.db
+      executor
         .select({
           tenantId: offices.tenantId,
           total: count(),
@@ -1655,7 +1698,7 @@ export class DrizzleTenancyRepository
         .from(offices)
         .where(and(inArray(offices.tenantId, tenantIds), eq(offices.status, 'active')))
         .groupBy(offices.tenantId),
-      this.db
+      executor
         .select({
           tenantId: tenantMemberships.tenantId,
           name: tenantMemberships.name,
@@ -1689,7 +1732,7 @@ export class DrizzleTenancyRepository
         memberCount: membersMap.get(row.id) ?? 0,
         officeCount: officesMap.get(row.id) ?? 0,
         ownerName: ownersMap.get(row.id) ?? '',
-        planKey: 'enterprise',
+        planKey: row.planKey,
         lifecycleStatus: row.status === 'suspended' ? 'suspended' : 'active',
         createdAt: row.createdAt,
       })),
@@ -1700,6 +1743,45 @@ export class DrizzleTenancyRepository
         totalPages,
       },
     };
+  }
+
+  async countTenantsByPlanKeys(
+    planKeys: readonly string[],
+    tx?: TransactionContext,
+  ): Promise<ReadonlyMap<string, number>> {
+    const normalized = Array.from(new Set(planKeys.map((k) => k.toLowerCase())));
+    if (normalized.length === 0) {
+      return new Map();
+    }
+    const executor = resolveDbExecutor(this.db, tx);
+    const rows = await executor
+      .select({
+        planKeyLower: sql<string>`lower(${tenants.planKey})`,
+        total: count(),
+      })
+      .from(tenants)
+      .where(inArray(sql`lower(${tenants.planKey})`, normalized))
+      .groupBy(sql`lower(${tenants.planKey})`);
+
+    return new Map(rows.map((row) => [row.planKeyLower, Number(row.total)]));
+  }
+
+  async reassignTenantsPlanKey(
+    fromPlanKeys: readonly string[],
+    toPlanKey: string,
+    tx?: TransactionContext,
+  ): Promise<number> {
+    const normalized = Array.from(new Set(fromPlanKeys.map((k) => k.toLowerCase())));
+    if (normalized.length === 0) {
+      return 0;
+    }
+    const executor = resolveDbExecutor(this.db, tx);
+    const updated = await executor
+      .update(tenants)
+      .set({ planKey: toPlanKey, updatedAt: new Date() })
+      .where(inArray(sql`lower(${tenants.planKey})`, normalized))
+      .returning({ id: tenants.id });
+    return updated.length;
   }
 
   async listTenantOfficesWithStats(

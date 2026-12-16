@@ -494,6 +494,13 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       updateTenantStatus: container.updatePlatformTenantStatus,
       updateSecuritySettings: container.updatePlatformSecuritySettings,
       listAuditLogs: container.listPlatformAuditLogs,
+      listSubscriptionPlans: container.listSubscriptionPlans,
+      getSubscriptionPlan: container.getSubscriptionPlan,
+      listSubscriptionPlanTenants: container.listSubscriptionPlanTenants,
+      createSubscriptionPlan: container.createSubscriptionPlan,
+      updateSubscriptionPlan: container.updateSubscriptionPlan,
+      deleteSubscriptionPlan: container.deleteSubscriptionPlan,
+      resetSubscriptionPlans: container.resetSubscriptionPlans,
       tenantStats: container.tenancyRepo,
     }),
   );
