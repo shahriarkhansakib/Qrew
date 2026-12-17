@@ -474,7 +474,15 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
       }),
     auditLog,
     recipients: {
-      listPermittedOfficeMemberEmails: async ({ tenantId, officeId, permission }) => {
+      listPermittedOfficeMemberEmails: async ({
+        tenantId,
+        officeId,
+        permission,
+      }: {
+        readonly tenantId: TenantId;
+        readonly officeId: OfficeId;
+        readonly permission: string;
+      }) => {
         const members = await tenancyRepo.listActiveOfficeMemberRoles(tenantId, officeId);
         if (members.length === 0) return [];
         const rolesMap = await authzRepo.findRolesWithPermissionsByIds(

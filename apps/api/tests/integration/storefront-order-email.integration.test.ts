@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runStorefrontChannel } from '../../src/cli/storefront/run-storefront-channel.js';
+import { asUserId } from '../../src/modules/authn/index.js';
 import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
 import { PERMISSIONS } from '../../src/modules/authz/index.js';
 import type { EmailMessage } from '../../src/shared/email-port.js';
@@ -46,7 +47,7 @@ describe('Storefront web order staff email notification (#66)', () => {
     });
     const ownerMembership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
-      userId: ownerUserId,
+      userId: asUserId(ownerUserId),
       email: 'owner@shop.test',
       name: 'Shop Owner',
       passwordHash: null,
@@ -156,7 +157,6 @@ describe('Storefront web order staff email notification (#66)', () => {
         officeId: office.id,
         key: 'order_watcher',
         name: 'Order Watcher',
-        description: 'Reads orders',
         permissions: [PERMISSIONS.OFFICE_COMMERCE_ORDER_READ],
       });
       const watcher = await tenancyRepo.insertMembership({
@@ -207,7 +207,6 @@ describe('Storefront web order staff email notification (#66)', () => {
         officeId: office.id,
         key: 'catalog_only',
         name: 'Catalog Only',
-        description: 'No order read',
         permissions: [PERMISSIONS.OFFICE_COMMERCE_PRODUCT_READ],
       });
       // Non-permitted active member (use a custom tenant role without order.read too)
@@ -217,7 +216,6 @@ describe('Storefront web order staff email notification (#66)', () => {
         officeId: null,
         key: 'tenant_catalog_only',
         name: 'Tenant Catalog Only',
-        description: 'No order read',
         permissions: [PERMISSIONS.OFFICE_COMMERCE_PRODUCT_READ],
       });
       const noPermMember = await tenancyRepo.insertMembership({
@@ -341,6 +339,7 @@ describe('Storefront web order staff email notification (#66)', () => {
         customer: {
           name: 'Walk-in',
           phone: '01811000000',
+          email: null,
           fields: {},
         },
       });
@@ -351,6 +350,8 @@ describe('Storefront web order staff email notification (#66)', () => {
         request: {
           customerId: customer.customer.id,
           items: [{ variantId: variant.id, quantity: 1 }],
+          shippingAddress: null,
+          note: null,
           discountMinor: 0,
           deliveryFeeMinor: 0,
         },
