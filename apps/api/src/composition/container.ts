@@ -74,6 +74,7 @@ import {
   StockService,
   type StoreDirectoryPort,
   StorefrontCheckoutUseCase,
+  type StorefrontUseCaseDeps,
   type TurnstileVerifierPort,
   UpdateCustomerUseCase,
   UpdateFieldDefinitionUseCase,
@@ -454,7 +455,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     },
   };
   const storefrontChannelRepo = new DrizzleStorefrontChannelRepository(db);
-  const storefrontDeps = {
+  const storefrontDeps: StorefrontUseCaseDeps = {
     images: productImageRepo,
     storage: objectStorage,
     channels: storefrontChannelRepo,
@@ -474,15 +475,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
       }),
     auditLog,
     recipients: {
-      listPermittedOfficeMemberEmails: async ({
-        tenantId,
-        officeId,
-        permission,
-      }: {
-        readonly tenantId: TenantId;
-        readonly officeId: OfficeId;
-        readonly permission: string;
-      }) => {
+      listPermittedOfficeMemberEmails: async ({ tenantId, officeId, permission }) => {
         const members = await tenancyRepo.listActiveOfficeMemberRoles(tenantId, officeId);
         if (members.length === 0) return [];
         const rolesMap = await authzRepo.findRolesWithPermissionsByIds(
