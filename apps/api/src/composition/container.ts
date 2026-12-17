@@ -50,6 +50,7 @@ import {
   DeleteProductImageUseCase,
   DisableOfficeModuleUseCase,
   EnableOfficeModuleUseCase,
+  GetCommerceAnalyticsUseCase,
   GetCustomerUseCase,
   GetOfficeSettingsUseCase,
   GetOfficeSummaryUseCase,
@@ -81,6 +82,7 @@ import {
   UpdateProductUseCase,
   UpdateVariantUseCase,
 } from '../modules/commerce/index.js';
+import { DrizzleCommerceAnalyticsRepository } from '../modules/commerce/infrastructure/analytics-repository.js';
 import {
   DrizzleFieldDefinitionRepository,
   DrizzleOfficeModuleRepository,
@@ -182,6 +184,7 @@ export interface AppContainer {
   readonly authzRepo: AuthzRepositoryPort;
   readonly authorizationEngine: AuthorizationEnginePort;
   readonly tenancyRepo: DrizzleTenancyRepository;
+  readonly subscriptionPlansRepo: DrizzleSubscriptionPlansRepository;
   readonly bootstrapSuperAdmin: BootstrapSuperAdminUseCase;
   readonly getPlatformSummary: GetPlatformSummaryUseCase;
   readonly provisionPlatformAdmin: ProvisionPlatformAdminUseCase;
@@ -240,6 +243,7 @@ export interface AppContainer {
   readonly attachOfficeCustomRole: AttachOfficeMemberCustomRoleUseCase;
   readonly detachOfficeCustomRole: DetachOfficeMemberCustomRoleUseCase;
   readonly officeModuleRepo: DrizzleOfficeModuleRepository;
+  readonly getCommerceAnalytics: GetCommerceAnalyticsUseCase;
   readonly getOfficeSummary: GetOfficeSummaryUseCase;
   readonly listOfficeModules: ListOfficeModulesUseCase;
   readonly enableOfficeModule: EnableOfficeModuleUseCase;
@@ -483,6 +487,8 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     auditLog,
   };
   const getOfficeSettings = new GetOfficeSettingsUseCase(officeSettingsRepo);
+  const analyticsRepo = new DrizzleCommerceAnalyticsRepository(db);
+  const getCommerceAnalytics = new GetCommerceAnalyticsUseCase(analyticsRepo);
   const listCustomers = new ListCustomersUseCase(customerDeps);
   const getCustomer = new GetCustomerUseCase(customerDeps);
   const createCustomer = new CreateCustomerUseCase(customerDeps);
@@ -742,6 +748,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     listTenantAuditLogs,
     listOfficeAuditLogs,
     listPlatformAuditLogs,
+    subscriptionPlansRepo,
     listSubscriptionPlans,
     getSubscriptionPlan,
     listSubscriptionPlanTenants,
@@ -781,6 +788,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     attachOfficeCustomRole,
     detachOfficeCustomRole,
     officeModuleRepo,
+    getCommerceAnalytics,
     getOfficeSummary,
     listOfficeModules,
     enableOfficeModule,

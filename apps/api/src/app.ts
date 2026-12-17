@@ -19,6 +19,7 @@ import {
   createAuthzRoleRouter,
 } from './modules/authz/index.js';
 import {
+  createAnalyticsRouter,
   createCommerceRouter,
   createCustomerRouter,
   createOrderRouter,
@@ -478,6 +479,15 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       receiveStock: container.receiveStock,
       listStockMovements: container.listStockMovements,
       listLowStock: container.listLowStock,
+    }),
+  );
+  app.route(
+    '/',
+    createAnalyticsRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      getCommerceAnalytics: container.getCommerceAnalytics,
     }),
   );
   app.route(

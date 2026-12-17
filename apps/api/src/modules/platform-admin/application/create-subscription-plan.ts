@@ -26,7 +26,6 @@ export class CreateSubscriptionPlanUseCase {
     readonly body: CreateSubscriptionPlanRequest;
   }): Promise<SubscriptionPlanDto> {
     return this.unitOfWork.execute(async (tx) => {
-      await this.plansRepo.ensureBuiltInPlansSeeded(tx);
       const key = input.body.key ?? input.body.name;
       await assertNoPlanNameOrKeyConflict(this.plansRepo, { name: input.body.name, key }, tx);
 

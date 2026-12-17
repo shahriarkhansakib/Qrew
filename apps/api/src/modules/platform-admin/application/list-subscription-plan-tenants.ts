@@ -20,7 +20,6 @@ export class ListSubscriptionPlanTenantsUseCase {
     planId: string,
     pagination: PaginationInput,
   ): Promise<PaginatedResult<PlatformTenantSummaryRecord>> {
-    await this.plansRepo.ensureBuiltInPlansSeeded();
     const plan = await this.plansRepo.findPlanById(planId);
     if (!plan) {
       throw new NotFoundError(

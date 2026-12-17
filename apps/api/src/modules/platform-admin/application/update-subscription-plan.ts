@@ -28,7 +28,6 @@ export class UpdateSubscriptionPlanUseCase {
     readonly body: UpdateSubscriptionPlanRequest;
   }): Promise<SubscriptionPlanDto> {
     return this.unitOfWork.execute(async (tx) => {
-      await this.plansRepo.ensureBuiltInPlansSeeded(tx);
       const existing = await this.plansRepo.findPlanById(input.planId, tx);
       if (!existing) {
         throw new NotFoundError(

@@ -1,3 +1,4 @@
+export { GetCommerceAnalyticsUseCase } from './application/analytics.js';
 export {
   ArchiveCustomerUseCase,
   CreateCustomerUseCase,
@@ -69,6 +70,14 @@ export {
   type StorefrontChannelAdminDeps,
 } from './application/storefront-channels.js';
 export type {
+  AnalyticsDateRange,
+  AnalyticsOrdersByStatus,
+  AnalyticsRevenueByDayRow,
+  AnalyticsTopVariantRow,
+  CommerceAnalyticsAggregate,
+  CommerceAnalyticsRepositoryPort,
+} from './domain/analytics.js';
+export type {
   CommerceSummaryRepositoryPort,
   FieldDefinitionRecord,
   FieldDefinitionRepositoryPort,
@@ -88,6 +97,7 @@ export type {
   StorefrontChannelRecord,
   TurnstileVerifierPort,
 } from './domain/storefront.js';
+export { createAnalyticsRouter } from './http/analytics-routes.js';
 export { createCustomerRouter } from './http/customer-routes.js';
 export { createOrderRouter } from './http/order-routes.js';
 export { createProductImageRouter } from './http/product-image-routes.js';

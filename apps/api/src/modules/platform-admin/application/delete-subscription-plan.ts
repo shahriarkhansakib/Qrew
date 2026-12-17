@@ -20,7 +20,6 @@ export class DeleteSubscriptionPlanUseCase {
     readonly reassignTo?: string;
   }): Promise<void> {
     await this.unitOfWork.execute(async (tx) => {
-      await this.plansRepo.ensureBuiltInPlansSeeded(tx);
       const existing = await this.plansRepo.findPlanById(input.planId, tx);
       if (!existing) {
         throw new NotFoundError(

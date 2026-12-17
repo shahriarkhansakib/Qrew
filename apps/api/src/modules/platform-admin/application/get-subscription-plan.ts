@@ -11,7 +11,6 @@ export class GetSubscriptionPlanUseCase {
   ) {}
 
   async execute(planId: string): Promise<SubscriptionPlanDto> {
-    await this.plansRepo.ensureBuiltInPlansSeeded();
     const plan = await this.plansRepo.findPlanById(planId);
     if (!plan) {
       throw new NotFoundError(

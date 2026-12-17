@@ -1,5 +1,5 @@
 {
-  "id": "6896d092-4d1e-4358-9c70-9120351e1f93",
+  "id": "79d6f164-5f56-46be-a0f3-139098c19cd6",
   "prevId": "7a7dbdf1-bc94-4b91-ba85-e533a662ff91",
   "version": "7",
   "dialect": "postgresql",
@@ -1346,6 +1346,33 @@
             },
             {
               "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "customers_office_created_idx": {
+          "name": "customers_office_created_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "office_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -3105,183 +3132,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.subscription_plans": {
-      "name": "subscription_plans",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tagline": {
-          "name": "tagline",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "badge": {
-          "name": "badge",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "accent_color": {
-          "name": "accent_color",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "currency": {
-          "name": "currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "monthly_price_minor": {
-          "name": "monthly_price_minor",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "annual_price_minor": {
-          "name": "annual_price_minor",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "is_popular": {
-          "name": "is_popular",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "is_custom": {
-          "name": "is_custom",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "audit_retention": {
-          "name": "audit_retention",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'1 Year'"
-        },
-        "support_sla": {
-          "name": "support_sla",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'4h Priority'"
-        },
-        "quotas": {
-          "name": "quotas",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "entitlements": {
-          "name": "entitlements",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 100
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "subscription_plans_key_lower_uq": {
-          "name": "subscription_plans_key_lower_uq",
-          "columns": [
-            {
-              "expression": "lower(\"key\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "subscription_plans_name_lower_uq": {
-          "name": "subscription_plans_name_lower_uq",
-          "columns": [
-            {
-              "expression": "lower(\"name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "subscription_plans_single_popular_uq": {
-          "name": "subscription_plans_single_popular_uq",
-          "columns": [
-            {
-              "expression": "is_popular",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"subscription_plans\".\"is_popular\" = true",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.office_assignment_roles": {
       "name": "office_assignment_roles",
       "schema": "",
@@ -4750,13 +4600,6 @@
           "notNull": true,
           "default": "'active'"
         },
-        "plan_key": {
-          "name": "plan_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'enterprise'"
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4784,21 +4627,6 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "tenants_plan_key_lower_idx": {
-          "name": "tenants_plan_key_lower_idx",
-          "columns": [
-            {
-              "expression": "lower(\"plan_key\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

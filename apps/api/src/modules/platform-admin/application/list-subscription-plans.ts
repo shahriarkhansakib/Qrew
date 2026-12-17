@@ -14,7 +14,6 @@ export class ListSubscriptionPlansUseCase {
   ) {}
 
   async execute(pagination: PaginationInput): Promise<PaginatedResult<SubscriptionPlanDto>> {
-    await this.plansRepo.ensureBuiltInPlansSeeded();
     const result = await this.plansRepo.listPlans(pagination);
     const items = await hydratePlanDtos(result.items, this.tenantOversight);
     return { items, meta: result.meta };

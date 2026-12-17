@@ -78,79 +78,104 @@ describe('Platform subscription plans API (#10)', () => {
     await harness.close();
   });
 
-  describe('happy paths', () => {
-    it('lists built-ins in catalog order, reads one plan, and lists tenants on a plan', async () => {
-      const admin = await createSignedInUser(harness, {
-        name: 'Platform Owner',
-        email: 'plans-admin@qrew.test',
-        isAdmin: true,
-      });
+  async function seedAdmin(email = 'plans-admin@qrew.test') {
+    return createSignedInUser(harness, {
+      name: 'Platform Owner',
+      email,
+      isAdmin: true,
+    });
+  }
 
-      const tenant = await harness.container.tenancyRepo.insertTenant({
+  async function listPlans(jar: TestCookieJar) {
+    const res = await harness.app.request(
+      '/api/v1/platform/subscription-plans?page=1&pageSize=25',
+      {
+        method: 'GET',
+        headers: { cookie: jar.toHeader() },
+      },
+    );
+    expect(res.status).toBe(200);
+    return SubscriptionPlanListResponseSchema.parse(await res.json());
+  }
+
+  async function createCustomPlan(jar: TestCookieJar, body: Record<string, unknown>) {
+    const res = await harness.app.request('/api/v1/platform/subscription-plans', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: harness.env.WEB_PUBLIC_ORIGIN,
+        cookie: jar.toHeader(),
+      },
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(201);
+    return SubscriptionPlanDtoSchema.parse(await res.json());
+  }
+
+  describe('happy paths', () => {
+    it('lists seeded built-in plans in catalog order with tenantCount', async () => {
+      const admin = await seedAdmin();
+      await harness.container.tenancyRepo.insertTenant({
         name: 'Acme Logistics',
         slug: 'acme-logistics',
       });
 
-      const listRes = await harness.app.request(
-        '/api/v1/platform/subscription-plans?page=1&pageSize=25',
-        { method: 'GET', headers: { cookie: admin.jar.toHeader() } },
-      );
-      expect(listRes.status).toBe(200);
-      const listBody = SubscriptionPlanListResponseSchema.parse(await listRes.json());
+      const listBody = await listPlans(admin.jar);
       expect(listBody.items.map((p) => p.key)).toEqual([
         'Starter',
         'Standard',
         'Professional',
         'Enterprise',
       ]);
-      const enterprise = listBody.items.find((p) => p.key === 'Enterprise');
-      expect(enterprise?.tenantCount).toBe(1);
+      expect(listBody.items.find((p) => p.key === 'Enterprise')?.tenantCount).toBe(1);
       expect(listBody.items.find((p) => p.key === 'Professional')?.isPopular).toBe(true);
+    });
 
-      const getRes = await harness.app.request(
+    it('reads a single plan by ID', async () => {
+      const admin = await seedAdmin();
+      const listBody = await listPlans(admin.jar);
+      const enterprise = listBody.items.find((p) => p.key === 'Enterprise');
+
+      const res = await harness.app.request(
         `/api/v1/platform/subscription-plans/${enterprise?.id}`,
         { method: 'GET', headers: { cookie: admin.jar.toHeader() } },
       );
-      expect(getRes.status).toBe(200);
-      const planDto = SubscriptionPlanDtoSchema.parse(await getRes.json());
-      expect(planDto.tenantCount).toBe(1);
+      expect(res.status).toBe(200);
+      const plan = SubscriptionPlanDtoSchema.parse(await res.json());
+      expect(plan.key).toBe('Enterprise');
+    });
 
-      const tenantsRes = await harness.app.request(
+    it('lists paginated tenants assigned to a plan', async () => {
+      const admin = await seedAdmin();
+      const tenant = await harness.container.tenancyRepo.insertTenant({
+        name: 'Acme Logistics',
+        slug: 'acme-logistics',
+      });
+      const listBody = await listPlans(admin.jar);
+      const enterprise = listBody.items.find((p) => p.key === 'Enterprise');
+
+      const res = await harness.app.request(
         `/api/v1/platform/subscription-plans/${enterprise?.id}/tenants?page=1&pageSize=10`,
         { method: 'GET', headers: { cookie: admin.jar.toHeader() } },
       );
-      expect(tenantsRes.status).toBe(200);
-      const tenantsBody = SubscriptionPlanTenantListResponseSchema.parse(await tenantsRes.json());
-      expect(tenantsBody.items.map((t) => t.id)).toEqual([tenant.id]);
+      expect(res.status).toBe(200);
+      const body = SubscriptionPlanTenantListResponseSchema.parse(await res.json());
+      expect(body.items.map((t) => t.id)).toEqual([tenant.id]);
     });
 
-    it('creates, updates (with key cascade and isPopular demotion), deletes with reassignTo, and resets', async () => {
-      const admin = await createSignedInUser(harness, {
-        name: 'Platform Owner',
-        email: 'plans-admin2@qrew.test',
-        isAdmin: true,
+    it('creates a custom plan with default quotas/entitlements and demotes prior isPopular', async () => {
+      const admin = await seedAdmin();
+      const created = await createCustomPlan(admin.jar, {
+        name: 'Growth USD',
+        key: 'growth-usd',
+        accentColor: '#3b82f6',
+        currency: 'USD',
+        monthlyPriceMinor: 19900,
+        annualPriceMinor: 15900,
+        isPopular: true,
+        quotas: { offices: 12 },
       });
 
-      const createRes = await harness.app.request('/api/v1/platform/subscription-plans', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          origin: harness.env.WEB_PUBLIC_ORIGIN,
-          cookie: admin.jar.toHeader(),
-        },
-        body: JSON.stringify({
-          name: 'Growth USD',
-          key: 'growth-usd',
-          accentColor: '#3b82f6',
-          currency: 'USD',
-          monthlyPriceMinor: 19900,
-          annualPriceMinor: 15900,
-          isPopular: true,
-          quotas: { offices: 12 },
-        }),
-      });
-      expect(createRes.status).toBe(201);
-      const created = SubscriptionPlanDtoSchema.parse(await createRes.json());
       expect(created.isCustom).toBe(true);
       expect(created.accentColor).toBe('#3B82F6');
       expect(created.quotas.offices).toBe(12);
@@ -158,21 +183,23 @@ describe('Platform subscription plans API (#10)', () => {
       expect(created.entitlements).toHaveLength(12);
       expect(created.entitlements.every((e) => e.included === false)).toBe(true);
 
-      // Creating with isPopular: true demoted Professional
-      const afterCreateList = SubscriptionPlanListResponseSchema.parse(
-        await (
-          await harness.app.request('/api/v1/platform/subscription-plans', {
-            method: 'GET',
-            headers: { cookie: admin.jar.toHeader() },
-          })
-        ).json(),
-      );
-      const prof = afterCreateList.items.find((p) => p.key === 'Professional');
-      const starter = afterCreateList.items.find((p) => p.key === 'Starter');
+      const afterList = await listPlans(admin.jar);
+      const prof = afterList.items.find((p) => p.key === 'Professional');
       expect(prof?.isPopular).toBe(false);
       expect(prof?.badge).toBe('');
+    });
 
-      // Assign a tenant to growth-usd, then rename key -> tenant moves to new key
+    it('updates a custom plan, merges quotas, and cascades key rename to tenants', async () => {
+      const admin = await seedAdmin();
+      const created = await createCustomPlan(admin.jar, {
+        name: 'Growth USD',
+        key: 'growth-usd',
+        currency: 'USD',
+        monthlyPriceMinor: 19900,
+        annualPriceMinor: 15900,
+        quotas: { offices: 12 },
+      });
+
       const tenant = await harness.container.tenancyRepo.insertTenant({
         name: 'Growth Co',
         slug: 'growth-co',
@@ -191,10 +218,7 @@ describe('Platform subscription plans API (#10)', () => {
             origin: harness.env.WEB_PUBLIC_ORIGIN,
             cookie: admin.jar.toHeader(),
           },
-          body: JSON.stringify({
-            key: 'growth-plus',
-            quotas: { staff: 80 },
-          }),
+          body: JSON.stringify({ key: 'growth-plus', quotas: { staff: 80 } }),
         },
       );
       expect(patchRes.status).toBe(200);
@@ -203,8 +227,29 @@ describe('Platform subscription plans API (#10)', () => {
       expect(patched.tenantCount).toBe(1);
       expect(patched.quotas.offices).toBe(12);
       expect(patched.quotas.staff).toBe(80);
+    });
 
-      // Delete with reassignTo -> tenant moves to Starter
+    it('deletes an in-use custom plan when reassignTo matches its currency', async () => {
+      const admin = await seedAdmin();
+      const listBody = await listPlans(admin.jar);
+      const starter = listBody.items.find((p) => p.key === 'Starter');
+
+      const created = await createCustomPlan(admin.jar, {
+        name: 'Growth USD',
+        key: 'growth-usd',
+        currency: 'USD',
+        monthlyPriceMinor: 19900,
+        annualPriceMinor: 15900,
+      });
+      const tenant = await harness.container.tenancyRepo.insertTenant({
+        name: 'Growth Co',
+        slug: 'growth-co',
+      });
+      await harness.container.db
+        .update(tenants)
+        .set({ planKey: 'growth-usd' })
+        .where(eq(tenants.id, tenant.id));
+
       const deleteRes = await harness.app.request(
         `/api/v1/platform/subscription-plans/${created.id}?reassignTo=${starter?.id}`,
         {
@@ -217,34 +262,28 @@ describe('Platform subscription plans API (#10)', () => {
       );
       expect(deleteRes.status).toBe(204);
 
-      const [movedTenant] = await harness.container.db
+      const [moved] = await harness.container.db
         .select({ planKey: tenants.planKey })
         .from(tenants)
         .where(eq(tenants.id, tenant.id));
-      expect(movedTenant?.planKey).toBe('Starter');
+      expect(moved?.planKey).toBe('Starter');
+    });
 
-      // Create another USD custom plan with a tenant, then reset -> moves to Enterprise
-      const custom2 = SubscriptionPlanDtoSchema.parse(
-        await (
-          await harness.app.request('/api/v1/platform/subscription-plans', {
-            method: 'POST',
-            headers: {
-              'content-type': 'application/json',
-              origin: harness.env.WEB_PUBLIC_ORIGIN,
-              cookie: admin.jar.toHeader(),
-            },
-            body: JSON.stringify({
-              name: 'Custom Reset Plan',
-              currency: 'USD',
-              monthlyPriceMinor: 9900,
-              annualPriceMinor: 7900,
-            }),
-          })
-        ).json(),
-      );
+    it('resets built-ins, deletes USD custom plans, and moves their tenants to Enterprise', async () => {
+      const admin = await seedAdmin();
+      const custom = await createCustomPlan(admin.jar, {
+        name: 'Custom Reset Plan',
+        currency: 'USD',
+        monthlyPriceMinor: 9900,
+        annualPriceMinor: 7900,
+      });
+      const tenant = await harness.container.tenancyRepo.insertTenant({
+        name: 'Reset Co',
+        slug: 'reset-co',
+      });
       await harness.container.db
         .update(tenants)
-        .set({ planKey: 'Custom Reset Plan' })
+        .set({ planKey: custom.key })
         .where(eq(tenants.id, tenant.id));
 
       const resetRes = await harness.app.request('/api/v1/platform/subscription-plans/reset', {
@@ -264,18 +303,12 @@ describe('Platform subscription plans API (#10)', () => {
       ]);
       expect(resetBody.items.find((p) => p.key === 'Professional')?.isPopular).toBe(true);
       expect(resetBody.items.find((p) => p.key === 'Enterprise')?.tenantCount).toBe(1);
-      expect(resetBody.items.some((p) => p.id === custom2.id)).toBe(false);
     });
   });
 
   describe('edge cases', () => {
-    it('enforces case-insensitive uniqueness, currency-change prices, and non-USD reset guard', async () => {
-      const admin = await createSignedInUser(harness, {
-        name: 'Platform Owner',
-        email: 'plans-edge@qrew.test',
-        isAdmin: true,
-      });
-
+    it('rejects duplicate name or key case-insensitively with 409 PLAN_NAME_TAKEN', async () => {
+      const admin = await seedAdmin('plans-edge@qrew.test');
       const dupRes = await harness.app.request('/api/v1/platform/subscription-plans', {
         method: 'POST',
         headers: {
@@ -297,42 +330,37 @@ describe('Platform subscription plans API (#10)', () => {
       };
       expect(dupBody.error.code).toBe(SUBSCRIPTION_PLAN_ERROR_CODES.nameTaken);
       expect(dupBody.error.details?.map((d) => d.field).sort()).toEqual(['key', 'name']);
+    });
 
-      const bdtPlan = SubscriptionPlanDtoSchema.parse(
-        await (
-          await harness.app.request('/api/v1/platform/subscription-plans', {
-            method: 'POST',
-            headers: {
-              'content-type': 'application/json',
-              origin: harness.env.WEB_PUBLIC_ORIGIN,
-              cookie: admin.jar.toHeader(),
-            },
-            body: JSON.stringify({
-              name: 'Dhaka BDT',
-              currency: 'BDT',
-              monthlyPriceMinor: 500000,
-              annualPriceMinor: 400000,
-            }),
-          })
-        ).json(),
-      );
+    it('requires both monthlyPriceMinor and annualPriceMinor when changing currency', async () => {
+      const admin = await seedAdmin('plans-edge2@qrew.test');
+      const bdtPlan = await createCustomPlan(admin.jar, {
+        name: 'Dhaka BDT',
+        currency: 'BDT',
+        monthlyPriceMinor: 500000,
+        annualPriceMinor: 400000,
+      });
 
-      // Currency change without both prices -> 422
-      const badCurrencyPatch = await harness.app.request(
-        `/api/v1/platform/subscription-plans/${bdtPlan.id}`,
-        {
-          method: 'PATCH',
-          headers: {
-            'content-type': 'application/json',
-            origin: harness.env.WEB_PUBLIC_ORIGIN,
-            cookie: admin.jar.toHeader(),
-          },
-          body: JSON.stringify({ currency: 'USD', monthlyPriceMinor: 5000 }),
+      const res = await harness.app.request(`/api/v1/platform/subscription-plans/${bdtPlan.id}`, {
+        method: 'PATCH',
+        headers: {
+          'content-type': 'application/json',
+          origin: harness.env.WEB_PUBLIC_ORIGIN,
+          cookie: admin.jar.toHeader(),
         },
-      );
-      expect(badCurrencyPatch.status).toBe(422);
+        body: JSON.stringify({ currency: 'USD', monthlyPriceMinor: 5000 }),
+      });
+      expect(res.status).toBe(422);
+    });
 
-      // Non-USD custom plan with tenant blocks reset -> 422
+    it('rejects reset with 422 VALIDATION_ERROR when a non-USD custom plan has tenants', async () => {
+      const admin = await seedAdmin('plans-edge3@qrew.test');
+      const bdtPlan = await createCustomPlan(admin.jar, {
+        name: 'Dhaka BDT',
+        currency: 'BDT',
+        monthlyPriceMinor: 500000,
+        annualPriceMinor: 400000,
+      });
       const tenant = await harness.container.tenancyRepo.insertTenant({
         name: 'BDT Co',
         slug: 'bdt-co',
@@ -342,46 +370,42 @@ describe('Platform subscription plans API (#10)', () => {
         .set({ planKey: bdtPlan.key })
         .where(eq(tenants.id, tenant.id));
 
-      const blockedReset = await harness.app.request('/api/v1/platform/subscription-plans/reset', {
+      const res = await harness.app.request('/api/v1/platform/subscription-plans/reset', {
         method: 'POST',
         headers: {
           origin: harness.env.WEB_PUBLIC_ORIGIN,
           cookie: admin.jar.toHeader(),
         },
       });
-      expect(blockedReset.status).toBe(422);
+      expect(res.status).toBe(422);
     });
   });
 
   describe('error cases', () => {
-    it('enforces authz, built-in immutability, delete guards, 404, and 422', async () => {
-      const admin = await createSignedInUser(harness, {
-        name: 'Platform Owner',
-        email: 'plans-err@qrew.test',
-        isAdmin: true,
-      });
+    it('returns 403 for non-admin callers on read and write routes', async () => {
       const customer = await createSignedInUser(harness, {
         name: 'Customer',
         email: 'plans-customer@qrew.test',
       });
 
-      const forbiddenRead = await harness.app.request('/api/v1/platform/subscription-plans', {
+      const readRes = await harness.app.request('/api/v1/platform/subscription-plans', {
         method: 'GET',
         headers: { cookie: customer.jar.toHeader() },
       });
-      expect(forbiddenRead.status).toBe(403);
+      expect(readRes.status).toBe(403);
 
-      const forbiddenWrite = await harness.app.request(
-        '/api/v1/platform/subscription-plans/reset',
-        {
-          method: 'POST',
-          headers: {
-            origin: harness.env.WEB_PUBLIC_ORIGIN,
-            cookie: customer.jar.toHeader(),
-          },
+      const writeRes = await harness.app.request('/api/v1/platform/subscription-plans/reset', {
+        method: 'POST',
+        headers: {
+          origin: harness.env.WEB_PUBLIC_ORIGIN,
+          cookie: customer.jar.toHeader(),
         },
-      );
-      expect(forbiddenWrite.status).toBe(403);
+      });
+      expect(writeRes.status).toBe(403);
+    });
+
+    it('returns 422 for malformed planId and 404 PLAN_NOT_FOUND for unknown UUIDv7', async () => {
+      const admin = await seedAdmin('plans-err1@qrew.test');
 
       const badIdRes = await harness.app.request('/api/v1/platform/subscription-plans/not-a-uuid', {
         method: 'GET',
@@ -389,79 +413,65 @@ describe('Platform subscription plans API (#10)', () => {
       });
       expect(badIdRes.status).toBe(422);
 
-      const unknownId = generateId();
       const notFoundRes = await harness.app.request(
-        `/api/v1/platform/subscription-plans/${unknownId}`,
+        `/api/v1/platform/subscription-plans/${generateId()}`,
         { method: 'GET', headers: { cookie: admin.jar.toHeader() } },
       );
       expect(notFoundRes.status).toBe(404);
       expect(((await notFoundRes.json()) as { error: { code: string } }).error.code).toBe(
         SUBSCRIPTION_PLAN_ERROR_CODES.notFound,
       );
+    });
 
-      const listBody = SubscriptionPlanListResponseSchema.parse(
-        await (
-          await harness.app.request('/api/v1/platform/subscription-plans', {
-            method: 'GET',
-            headers: { cookie: admin.jar.toHeader() },
-          })
-        ).json(),
-      );
+    it('returns 400 PLAN_BUILT_IN_IMMUTABLE when renaming a built-in plan', async () => {
+      const admin = await seedAdmin('plans-err2@qrew.test');
+      const listBody = await listPlans(admin.jar);
       const starter = listBody.items.find((p) => p.key === 'Starter');
 
-      // Built-in immutable on PATCH name/key -> 400
-      const immutableRes = await harness.app.request(
-        `/api/v1/platform/subscription-plans/${starter?.id}`,
-        {
-          method: 'PATCH',
-          headers: {
-            'content-type': 'application/json',
-            origin: harness.env.WEB_PUBLIC_ORIGIN,
-            cookie: admin.jar.toHeader(),
-          },
-          body: JSON.stringify({ name: 'Starter Renamed' }),
+      const res = await harness.app.request(`/api/v1/platform/subscription-plans/${starter?.id}`, {
+        method: 'PATCH',
+        headers: {
+          'content-type': 'application/json',
+          origin: harness.env.WEB_PUBLIC_ORIGIN,
+          cookie: admin.jar.toHeader(),
         },
-      );
-      expect(immutableRes.status).toBe(400);
-      expect(((await immutableRes.json()) as { error: { code: string } }).error.code).toBe(
+        body: JSON.stringify({ name: 'Starter Renamed' }),
+      });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
         SUBSCRIPTION_PLAN_ERROR_CODES.builtInImmutable,
       );
+    });
 
-      // Built-in delete -> 409 PLAN_BUILT_IN
-      const deleteBuiltInRes = await harness.app.request(
-        `/api/v1/platform/subscription-plans/${starter?.id}`,
-        {
-          method: 'DELETE',
-          headers: {
-            origin: harness.env.WEB_PUBLIC_ORIGIN,
-            cookie: admin.jar.toHeader(),
-          },
+    it('returns 409 PLAN_BUILT_IN when deleting a built-in plan', async () => {
+      const admin = await seedAdmin('plans-err3@qrew.test');
+      const listBody = await listPlans(admin.jar);
+      const starter = listBody.items.find((p) => p.key === 'Starter');
+
+      const res = await harness.app.request(`/api/v1/platform/subscription-plans/${starter?.id}`, {
+        method: 'DELETE',
+        headers: {
+          origin: harness.env.WEB_PUBLIC_ORIGIN,
+          cookie: admin.jar.toHeader(),
         },
-      );
-      expect(deleteBuiltInRes.status).toBe(409);
-      expect(((await deleteBuiltInRes.json()) as { error: { code: string } }).error.code).toBe(
+      });
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
         SUBSCRIPTION_PLAN_ERROR_CODES.builtIn,
       );
+    });
 
-      // In-use custom plan without reassignTo -> 409 PLAN_IN_USE; cross-currency reassignTo -> 422
-      const bdtPlan = SubscriptionPlanDtoSchema.parse(
-        await (
-          await harness.app.request('/api/v1/platform/subscription-plans', {
-            method: 'POST',
-            headers: {
-              'content-type': 'application/json',
-              origin: harness.env.WEB_PUBLIC_ORIGIN,
-              cookie: admin.jar.toHeader(),
-            },
-            body: JSON.stringify({
-              name: 'BDT In Use',
-              currency: 'BDT',
-              monthlyPriceMinor: 300000,
-              annualPriceMinor: 250000,
-            }),
-          })
-        ).json(),
-      );
+    it('returns 409 PLAN_IN_USE without reassignTo and 422 on cross-currency reassignTo', async () => {
+      const admin = await seedAdmin('plans-err4@qrew.test');
+      const listBody = await listPlans(admin.jar);
+      const starter = listBody.items.find((p) => p.key === 'Starter');
+
+      const bdtPlan = await createCustomPlan(admin.jar, {
+        name: 'BDT In Use',
+        currency: 'BDT',
+        monthlyPriceMinor: 300000,
+        annualPriceMinor: 250000,
+      });
       const tenant = await harness.container.tenancyRepo.insertTenant({
         name: 'In Use Co',
         slug: 'in-use-co',

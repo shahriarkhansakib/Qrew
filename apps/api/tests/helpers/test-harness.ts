@@ -85,6 +85,7 @@ export async function createTestHarness(
         "user"
       RESTART IDENTITY CASCADE`,
     );
+    await container.subscriptionPlansRepo.ensureBuiltInPlansSeeded();
   };
 
   return {
