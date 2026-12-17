@@ -1,0 +1,1 @@
+CREATE INDEX "customers_office_created_idx" ON "customers" USING btree ("tenant_id","office_id","created_at");

@@ -259,6 +259,7 @@ export const customers = pgTable(
       .on(t.officeId, t.phone)
       .where(sql`${t.status} = 'active' AND ${t.phone} IS NOT NULL`),
     index('customers_office_status_idx').on(t.tenantId, t.officeId, t.status, t.id),
+    index('customers_office_created_idx').on(t.tenantId, t.officeId, t.createdAt),
   ],
 );
 
