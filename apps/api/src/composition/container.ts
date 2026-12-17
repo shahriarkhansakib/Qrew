@@ -473,6 +473,28 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
         logger,
       }),
     auditLog,
+    recipients: {
+      listPermittedOfficeMemberEmails: async ({ tenantId, officeId, permission }) => {
+        const members = await tenancyRepo.listActiveOfficeMemberRoles(tenantId, officeId);
+        if (members.length === 0) return [];
+        const rolesMap = await authzRepo.findRolesWithPermissionsByIds(
+          members.flatMap((member) => member.roleIds),
+        );
+        const emails = new Set<string>();
+        for (const member of members) {
+          const permitted = member.roleIds.some((roleId) =>
+            rolesMap.get(roleId)?.permissions.includes(permission),
+          );
+          if (permitted && member.email.trim()) {
+            emails.add(member.email.trim().toLowerCase());
+          }
+        }
+        return [...emails];
+      },
+    },
+    emailPort,
+    webPublicOrigin: env.WEB_PUBLIC_ORIGIN,
+    logger,
   };
   const authenticateStorefront = new AuthenticateStorefrontUseCase(storefrontDeps);
   const getStorefrontCatalog = new GetStorefrontCatalogUseCase(storefrontDeps);

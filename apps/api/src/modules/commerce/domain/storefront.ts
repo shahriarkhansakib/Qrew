@@ -74,6 +74,14 @@ export interface StorefrontCataloguePort {
   findProduct(office: OfficeRef, id: string): Promise<CatalogueProduct | null>;
 }
 
+export interface OrderNotificationRecipientPort {
+  listPermittedOfficeMemberEmails(input: {
+    readonly tenantId: TenantId;
+    readonly officeId: OfficeId;
+    readonly permission: string;
+  }): Promise<readonly string[]>;
+}
+
 /** Implemented over `modules/tenancy` in the composition root. */
 export interface StoreDirectoryPort {
   /** Null when the tenant is not active or the office is archived. */
