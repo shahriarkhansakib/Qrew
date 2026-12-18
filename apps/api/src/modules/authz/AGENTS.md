@@ -4,7 +4,7 @@ Authorization for Qrew: decides what a signed-in actor may do at `platform`, `te
 
 ## What
 
-- [domain/permission-catalog.ts](domain/permission-catalog.ts): the permission catalog (`PERMISSION_CATALOG`, `PERMISSION_CATALOG_BY_KEY`) and `PERMISSION_CATALOG_VERSION`. Bump the version when a key is added (minor) or removed/renamed (major).
+- [domain/permission-catalog.ts](domain/permission-catalog.ts): the permission catalog (`PERMISSION_CATALOG`, `PERMISSION_CATALOG_BY_KEY`) and `PERMISSION_CATALOG_VERSION` (`1.1.0` in Phase 1). Bump the version when a key is added (minor) or removed/renamed (major).
 - [domain/policy.ts](domain/policy.ts): `PERMISSIONS`, `SYSTEM_ROLE_DEFINITIONS`, `PLATFORM_ROLE_PERMISSIONS`, scopes, `ActorPrincipal`, and the ports: `AuthzRepositoryPort`, `AuthorizationEnginePort`, `TenantScopeMembershipLookupPort`, `AccessSnapshotLookupPort` (those two are implemented by `modules/tenancy`) and `OfficeModuleLookupPort` (implemented by `modules/commerce`).
 - [application/authorization-engine.ts](application/authorization-engine.ts): `AuthorizationEngine.authorize` (the only enforcement point) and `resolveAccessContext`.
 - [application/get-access-snapshot.ts](application/get-access-snapshot.ts): `GetAccessSnapshotUseCase`, which flattens what an actor may do into one grant per scope.
@@ -33,6 +33,17 @@ Authorization for Qrew: decides what a signed-in actor may do at `platform`, `te
 - **Admin vs. customer** ([ADR-0006](../../../../../docs/adr/0006-platform-admin-principal-separation.md)): platform administrators never hold customer tenant or office grants.
 - **Tenant-member identities** ([ADR-0007](../../../../../docs/adr/0007-tenant-scoped-member-identities-and-subplatform.md)): `/t/{tenantSlug}` member sessions have no `user` row, so they are addressed by membership id and never see another tenant.
 - **The snapshot is UX only:** the frontend uses it to hide navigation and disable actions. Every endpoint still authorizes on its own through the guard middleware, so the snapshot must never list a key that `authorize` would refuse.
+- **Colon-to-dot migration (Phase 1, additive):** All 10 legacy colon keys and their existing route guards remain active alongside their dot equivalents so `wiring.qrew` can switch without 403s before Phase 2 retires the colon keys (`TENANT_READ_DOT`, `OFFICE_CREATE_DOT`, and `OFFICE_READ_DOT` in `PERMISSIONS` are temporary aliases for the 3 constant-name collisions):
+  - `platform:status:read` -> `platform.read`
+  - `platform:admins:manage` -> `platform.member.add`, `platform.member.assign_role`, `platform.member.remove`
+  - `platform:tenants:read` -> `platform.tenant.read`
+  - `platform:tenants:manage` -> `platform.tenant.manage`
+  - `tenant:read` -> `tenant.read`
+  - `tenant:manage` -> `tenant.update`
+  - `office:create` -> `office.create`
+  - `office:list` -> `office.read` (tenant scope)
+  - `office:read` -> `office.profile.read` (office scope)
+  - `office:manage` -> `office.profile.update` (office scope; `office:manage` holders also receive `office.settings.read` and `office.settings.update`)
 
 ## Guardrails
 

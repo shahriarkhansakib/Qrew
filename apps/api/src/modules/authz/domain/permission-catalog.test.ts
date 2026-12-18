@@ -1,0 +1,206 @@
+import { describe, expect, it } from 'vitest';
+import {
+  isPermissionEligibleForCustomRole,
+  PERMISSION_CATALOG,
+  PERMISSION_CATALOG_BY_KEY,
+  PERMISSION_CATALOG_VERSION,
+} from './permission-catalog.js';
+import {
+  PERMISSIONS,
+  PLATFORM_ROLE_PERMISSIONS,
+  type PlatformRoleKey,
+  SYSTEM_ROLE_DEFINITIONS,
+  type SystemTenantRoleKey,
+} from './policy.js';
+
+const DOT_KEY_REGEX = /^(platform|tenant|office|shared)\.[a-z_]+(\.[a-z_]+)*$/;
+
+const TABLE_A_MAPPING: ReadonlyArray<readonly [colonKey: string, dotKeys: readonly string[]]> = [
+  ['platform:status:read', ['platform.read']],
+  [
+    'platform:admins:manage',
+    ['platform.member.add', 'platform.member.assign_role', 'platform.member.remove'],
+  ],
+  ['platform:tenants:read', ['platform.tenant.read']],
+  ['platform:tenants:manage', ['platform.tenant.manage']],
+  ['tenant:read', ['tenant.read']],
+  ['tenant:manage', ['tenant.update']],
+  ['office:create', ['office.create']],
+  ['office:list', ['office.read']],
+  ['office:read', ['office.profile.read']],
+  ['office:manage', ['office.profile.update']],
+];
+
+const TABLE_B_PLATFORM_KEYS = [
+  'platform.tenant.read_archived',
+  'platform.office.manage',
+  'platform.blueprint.read',
+  'platform.theme.read',
+  'platform.theme.manage',
+  'platform.support.read',
+] as const;
+
+const TABLE_B_OFFICE_SETTINGS_KEYS = ['office.settings.read', 'office.settings.update'] as const;
+
+const TABLE_B_UNGRANTED_KEYS = [
+  'office.ops.file.read',
+  'office.ops.file.create',
+  'office.ops.file.update',
+  'office.ops.file.archive',
+  'office.ops.file.advance_stage',
+  'office.finance.requisition.read',
+  'office.finance.requisition.create',
+  'office.finance.requisition.update_amount',
+  'office.finance.requisition.approve',
+  'office.finance.requisition.reject',
+  'office.finance.requisition.disburse',
+  'office.finance.wallet.read',
+  'office.finance.invoice_template.read',
+  'office.finance.invoice_template.create',
+  'office.finance.invoice_template.update',
+  'office.finance.invoice_template.delete',
+  'office.finance.invoice_template.author_formula',
+  'office.commerce.supplier.read',
+  'office.commerce.supplier.create',
+  'office.commerce.supplier.update',
+  'office.commerce.supplier.archive',
+  'office.commerce.review.moderate',
+  'office.workspace.read',
+  'office.workspace.task.read',
+  'office.workspace.task.create',
+  'office.workspace.task.update',
+  'office.workspace.activity.read',
+] as const;
+
+const PRIOR_SYSTEM_COLON_GRANTS: Readonly<
+  Record<PlatformRoleKey | SystemTenantRoleKey, readonly string[]>
+> = {
+  super_admin: [
+    'platform:status:read',
+    'platform:admins:manage',
+    'platform:tenants:read',
+    'platform:tenants:manage',
+  ],
+  platform_admin: ['platform:status:read', 'platform:tenants:read', 'platform:tenants:manage'],
+  tenant_owner: [
+    'tenant:read',
+    'tenant:manage',
+    'office:create',
+    'office:list',
+    'office:read',
+    'office:manage',
+  ],
+  tenant_admin: ['tenant:read', 'office:create', 'office:list', 'office:read', 'office:manage'],
+  office_manager: ['office:read', 'office:manage'],
+  office_member: ['office:read'],
+};
+
+function getSystemRolePermissions(
+  roleKey: PlatformRoleKey | SystemTenantRoleKey,
+): ReadonlySet<string> {
+  if (roleKey === 'super_admin' || roleKey === 'platform_admin') {
+    return new Set(PLATFORM_ROLE_PERMISSIONS[roleKey]);
+  }
+  return new Set(SYSTEM_ROLE_DEFINITIONS[roleKey].permissions);
+}
+
+describe('Dot permission catalog (Phase 1 additive)', () => {
+  describe('happy paths', () => {
+    it('bumps PERMISSION_CATALOG_VERSION as a minor version (1.1.0)', () => {
+      expect(PERMISSION_CATALOG_VERSION).toBe('1.1.0');
+    });
+
+    it('includes all Table A and Table B dot keys in PERMISSION_CATALOG and PERMISSIONS with unique codes/keys', () => {
+      const allTableADotKeys = TABLE_A_MAPPING.flatMap(([, dotKeys]) => dotKeys);
+      const allRequiredDotKeys = [
+        ...allTableADotKeys,
+        ...TABLE_B_PLATFORM_KEYS,
+        ...TABLE_B_OFFICE_SETTINGS_KEYS,
+        ...TABLE_B_UNGRANTED_KEYS,
+      ];
+      const permissionValues = new Set<string>(Object.values(PERMISSIONS));
+
+      for (const key of allRequiredDotKeys) {
+        const entry = PERMISSION_CATALOG_BY_KEY.get(key);
+        expect(entry, `Missing catalog entry for ${key}`).toBeDefined();
+        expect(entry?.isActive).toBe(true);
+        expect(entry?.moduleKey.length).toBeGreaterThan(0);
+        expect(entry?.description.length).toBeGreaterThan(0);
+        expect(key).toMatch(DOT_KEY_REGEX);
+        expect(permissionValues.has(key), `Missing PERMISSIONS entry for ${key}`).toBe(true);
+      }
+
+      const codes = PERMISSION_CATALOG.map((e) => e.catalogCode);
+      const keys = PERMISSION_CATALOG.map((e) => e.key);
+      expect(new Set(codes).size).toBe(codes.length);
+      expect(new Set(keys).size).toBe(keys.length);
+    });
+
+    it('keeps every colon key on every system role and adds each replaced key dot equivalent(s)', () => {
+      const roles = Object.keys(PRIOR_SYSTEM_COLON_GRANTS) as Array<
+        PlatformRoleKey | SystemTenantRoleKey
+      >;
+
+      for (const roleKey of roles) {
+        const granted = getSystemRolePermissions(roleKey);
+        const expectedColons = PRIOR_SYSTEM_COLON_GRANTS[roleKey];
+
+        for (const colonKey of expectedColons) {
+          expect(granted.has(colonKey), `${roleKey} should still hold ${colonKey}`).toBe(true);
+          const mapping = TABLE_A_MAPPING.find(([c]) => c === colonKey);
+          expect(mapping).toBeDefined();
+          for (const dotKey of mapping?.[1] ?? []) {
+            expect(granted.has(dotKey), `${roleKey} should now also hold ${dotKey}`).toBe(true);
+          }
+        }
+      }
+    });
+
+    it('grants Table B platform keys only to platform admins and office.settings.* only to office:manage holders', () => {
+      const roles = Object.keys(PRIOR_SYSTEM_COLON_GRANTS) as Array<
+        PlatformRoleKey | SystemTenantRoleKey
+      >;
+
+      for (const roleKey of roles) {
+        const granted = getSystemRolePermissions(roleKey);
+        const isPlatform = roleKey === 'super_admin' || roleKey === 'platform_admin';
+        const hasOfficeManage = PRIOR_SYSTEM_COLON_GRANTS[roleKey].includes('office:manage');
+
+        for (const key of TABLE_B_PLATFORM_KEYS) {
+          expect(granted.has(key), `${roleKey} -> ${key}`).toBe(isPlatform);
+        }
+        for (const key of TABLE_B_OFFICE_SETTINGS_KEYS) {
+          expect(granted.has(key), `${roleKey} -> ${key}`).toBe(hasOfficeManage);
+        }
+        for (const key of TABLE_B_UNGRANTED_KEYS) {
+          expect(granted.has(key), `${roleKey} should not hold ${key}`).toBe(false);
+        }
+      }
+    });
+  });
+
+  describe('edge cases', () => {
+    it('allows new office-scope Table B keys for tenant and office custom roles, rejects platform keys, and keeps colon keys eligible in Phase 1', () => {
+      expect(isPermissionEligibleForCustomRole('office.settings.read', 'office')).toBe(true);
+      expect(isPermissionEligibleForCustomRole('office.settings.read', 'tenant')).toBe(true);
+      expect(isPermissionEligibleForCustomRole('office.ops.file.advance_stage', 'office')).toBe(
+        true,
+      );
+      expect(isPermissionEligibleForCustomRole('office.workspace.read', 'office')).toBe(true);
+      expect(isPermissionEligibleForCustomRole('platform.office.manage', 'tenant')).toBe(false);
+      expect(isPermissionEligibleForCustomRole('platform.office.manage', 'office')).toBe(false);
+      expect(isPermissionEligibleForCustomRole('office:read', 'office')).toBe(true);
+      expect(isPermissionEligibleForCustomRole('tenant:read', 'tenant')).toBe(true);
+    });
+  });
+
+  describe('error cases', () => {
+    it('rejects unknown or malformed dot keys', () => {
+      expect(PERMISSION_CATALOG_BY_KEY.get('office.nonexistent.read')).toBeUndefined();
+      expect(isPermissionEligibleForCustomRole('office.nonexistent.read', 'office')).toBe(false);
+      expect(
+        isPermissionEligibleForCustomRole('office.finance.requisition.teleport', 'tenant'),
+      ).toBe(false);
+    });
+  });
+});
