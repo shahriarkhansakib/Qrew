@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { asUserId } from '../../src/modules/authn/index.js';
 import {
   asTenantId,
   PLATFORM_ROLE_PERMISSIONS,
@@ -151,7 +152,7 @@ describe('Dot permission catalog migration & Phase 1 compatibility', () => {
       const user = await signInVerifiedUser('colon@beta.test');
       await tenancyRepo.insertMembership({
         tenantId: asTenantId(tenant.id),
-        userId: user.userId,
+        userId: asUserId(user.userId),
         email: 'colon@beta.test',
         name: 'Colon User',
         roleId: colonOnlyRole.id,
@@ -216,7 +217,7 @@ describe('Dot permission catalog migration & Phase 1 compatibility', () => {
       const user = await signInVerifiedUser('dot@delta.test');
       await tenancyRepo.insertMembership({
         tenantId: asTenantId(tenant.id),
-        userId: user.userId,
+        userId: asUserId(user.userId),
         email: 'dot@delta.test',
         name: 'Dot User',
         roleId: dotOnlyRole.id,
