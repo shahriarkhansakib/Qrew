@@ -70,7 +70,7 @@ describe('Storefront web order staff email notification (#66)', () => {
     await officeModuleRepo.enableModule({
       tenantId: tenant.id,
       officeId: office.id,
-      moduleKey: 'commerce',
+      moduleKey: 'products',
       enabledBy: ownerUserId,
     });
 

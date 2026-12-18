@@ -97,7 +97,7 @@ describe('Office commerce settings', () => {
     const cookie = jar.toHeader();
 
     for (const { id } of [north, south, bare]) {
-      const path = `/api/v1/tenants/${tenant.id}/offices/${id}/modules/commerce`;
+      const path = `/api/v1/tenants/${tenant.id}/offices/${id}/modules/products`;
       expect((await request(cookie, 'PUT', path)).status).toBe(200);
     }
     return { tenant, north, south, bare, cookie };

@@ -151,7 +151,7 @@ describe('Summary endpoints', () => {
       const modRes = await request(
         owner.cookie,
         'PUT',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/commerce`,
+        `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
       );
       expect(modRes.status).toBe(200);
     }

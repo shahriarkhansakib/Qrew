@@ -1,8 +1,10 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   foreignKey,
   index,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -23,6 +25,7 @@ export const tenants = pgTable(
       .notNull()
       .default('active'),
     planKey: text('plan_key').notNull().default('enterprise'),
+    allowModuleToggle: boolean('allow_module_toggle').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -276,5 +279,76 @@ export const tenantInvitations = pgTable(
     index('tenant_invitations_office_role_id_idx').on(t.officeRoleId),
     index('tenant_invitations_invited_by_idx').on(t.invitedByUserId),
     index('tenant_invitations_invited_by_membership_idx').on(t.invitedByMembershipId),
+  ],
+);
+
+export const tenantModuleGrants = pgTable(
+  'tenant_module_grants',
+  {
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    moduleKey: text('module_key').notNull(),
+    grantedAt: timestamp('granted_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Platform user id or null for CLI provisioning. No FK so history survives user deletion. */
+    grantedBy: uuid('granted_by'),
+  },
+  (t) => [primaryKey({ name: 'tenant_module_grants_pk', columns: [t.tenantId, t.moduleKey] })],
+);
+
+export const officeModuleGrants = pgTable(
+  'office_module_grants',
+  {
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').notNull(),
+    moduleKey: text('module_key').notNull(),
+    grantedAt: timestamp('granted_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Platform user id or null for CLI provisioning. No FK so history survives user deletion. */
+    grantedBy: uuid('granted_by'),
+  },
+  (t) => [
+    primaryKey({ name: 'office_module_grants_pk', columns: [t.officeId, t.moduleKey] }),
+    unique('office_module_grants_tenant_office_module_uq').on(t.tenantId, t.officeId, t.moduleKey),
+    foreignKey({
+      name: 'office_module_grants_tenant_office_fk',
+      columns: [t.tenantId, t.officeId],
+      foreignColumns: [offices.tenantId, offices.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'office_module_grants_tenant_grant_fk',
+      columns: [t.tenantId, t.moduleKey],
+      foreignColumns: [tenantModuleGrants.tenantId, tenantModuleGrants.moduleKey],
+    }).onDelete('cascade'),
+    index('office_module_grants_tenant_office_idx').on(t.tenantId, t.officeId),
+  ],
+);
+
+export const officeModules = pgTable(
+  'office_modules',
+  {
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').notNull(),
+    moduleKey: text('module_key').notNull(),
+    enabledAt: timestamp('enabled_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Tenant membership id. No FK, so deleting a member keeps the module enabled. */
+    enabledBy: uuid('enabled_by'),
+  },
+  (t) => [
+    primaryKey({ name: 'office_modules_pk', columns: [t.officeId, t.moduleKey] }),
+    foreignKey({
+      name: 'office_modules_tenant_office_fk',
+      columns: [t.tenantId, t.officeId],
+      foreignColumns: [offices.tenantId, offices.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'office_modules_office_grant_fk',
+      columns: [t.tenantId, t.officeId, t.moduleKey],
+      foreignColumns: [
+        officeModuleGrants.tenantId,
+        officeModuleGrants.officeId,
+        officeModuleGrants.moduleKey,
+      ],
+    }).onDelete('cascade'),
+    index('office_modules_tenant_office_idx').on(t.tenantId, t.officeId),
   ],
 );

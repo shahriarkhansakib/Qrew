@@ -81,8 +81,6 @@ export type {
   CommerceSummaryRepositoryPort,
   FieldDefinitionRecord,
   FieldDefinitionRepositoryPort,
-  OfficeModuleRecord,
-  OfficeModuleRepositoryPort,
   OfficeOrderSummary,
   OfficeRef,
   OfficeSettingsRepositoryPort,

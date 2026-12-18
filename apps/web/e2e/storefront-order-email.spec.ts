@@ -85,7 +85,7 @@ test('web order produces one Mailpit email with the admin link', async ({ reques
   const office = (await officeRes.json()) as { id: string };
 
   const enableRes = await request.put(
-    `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/commerce`,
+    `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
     { headers: { origin: WEB_PUBLIC_ORIGIN } },
   );
   expect(enableRes.ok()).toBe(true);

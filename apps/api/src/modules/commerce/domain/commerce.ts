@@ -1,16 +1,10 @@
-import type { CustomFieldEntity, CustomFieldType, OfficeModuleKey } from '@qrew/contracts';
+import type { CustomFieldEntity, CustomFieldType } from '@qrew/contracts';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type { OfficeId, TenantId } from '../../authz/index.js';
 
 export interface OfficeRef {
   readonly tenantId: TenantId;
   readonly officeId: OfficeId;
-}
-
-export interface OfficeModuleRecord extends OfficeRef {
-  readonly moduleKey: OfficeModuleKey;
-  readonly enabledAt: Date;
-  readonly enabledBy: string | null;
 }
 
 export interface FieldDefinitionRecord extends OfficeRef {
@@ -41,22 +35,6 @@ export interface FieldDefinitionChanges {
   readonly options?: readonly string[];
   readonly sortOrder?: number;
   readonly retiredAt?: Date;
-}
-
-export interface OfficeModuleRepositoryPort {
-  listModules(office: OfficeRef): Promise<readonly OfficeModuleRecord[]>;
-  isModuleEnabled(office: OfficeRef, moduleKey: OfficeModuleKey): Promise<boolean>;
-  /** `created` is false when the module was already enabled. */
-  enableModule(
-    input: OfficeRef & { readonly moduleKey: OfficeModuleKey; readonly enabledBy: string | null },
-    tx?: TransactionContext,
-  ): Promise<{ readonly record: OfficeModuleRecord; readonly created: boolean }>;
-  /** Returns false when the module was not enabled. */
-  disableModule(
-    office: OfficeRef,
-    moduleKey: OfficeModuleKey,
-    tx?: TransactionContext,
-  ): Promise<boolean>;
 }
 
 /** Every method is scoped to one office, so another office's id is simply not found. */

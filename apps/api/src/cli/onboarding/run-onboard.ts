@@ -2,11 +2,9 @@ import { parseArgs } from 'node:util';
 import type { AppContainer } from '../../composition/container.js';
 import { DrizzleAuditRepository, DrizzleUnitOfWork } from '../../db/client.js';
 import { withResetPasswordEmailFormatter } from '../../modules/authn/infrastructure/better-auth.js';
-import {
-  DrizzleFieldDefinitionRepository,
-  DrizzleOfficeModuleRepository,
-} from '../../modules/commerce/infrastructure/commerce-repository.js';
+import { DrizzleFieldDefinitionRepository } from '../../modules/commerce/infrastructure/commerce-repository.js';
 import { DrizzleOfficeSettingsRepository } from '../../modules/commerce/infrastructure/office-settings-repository.js';
+import { DrizzleOfficeModuleRepository } from '../../modules/tenancy/infrastructure/office-module-repository.js';
 import { ValidationError } from '../../shared/errors.js';
 import {
   OnboardShopInputSchema,

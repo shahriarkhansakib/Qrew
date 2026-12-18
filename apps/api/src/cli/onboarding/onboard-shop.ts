@@ -14,10 +14,13 @@ import {
 } from '../../modules/authz/index.js';
 import type {
   FieldDefinitionRepositoryPort,
-  OfficeModuleRepositoryPort,
   OfficeSettingsRepositoryPort,
 } from '../../modules/commerce/index.js';
-import { RESERVED_TENANT_SLUGS, type TenancyRepositoryPort } from '../../modules/tenancy/index.js';
+import {
+  type OfficeModuleRepositoryPort,
+  RESERVED_TENANT_SLUGS,
+  type TenancyRepositoryPort,
+} from '../../modules/tenancy/index.js';
 import type { AuditLogPort } from '../../shared/audit.js';
 import { ConflictError, ValidationError } from '../../shared/errors.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../shared/unit-of-work.js';

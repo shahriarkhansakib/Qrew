@@ -31,6 +31,8 @@ const WRITTEN_TABLES = [
   'tenant_memberships',
   'offices',
   'office_settings',
+  'tenant_module_grants',
+  'office_module_grants',
   'office_modules',
   'field_definitions',
   'roles',
@@ -139,7 +141,7 @@ describe('Onboarding CLI', () => {
         headers: { cookie: jar.toHeader() },
       });
       const snapshot = AccessSnapshotDtoSchema.parse(await res.json());
-      expect(snapshot.entitlements).toEqual([expect.objectContaining({ modules: ['commerce'] })]);
+      expect(snapshot.entitlements).toEqual([expect.objectContaining({ modules: ['products'] })]);
     });
 
     it('writes the office currency, roles and fields as ordinary rows', async () => {
@@ -173,7 +175,7 @@ describe('Onboarding CLI', () => {
 
       expect(result).toMatchObject({
         status: 'dry_run',
-        plan: { currency: 'USD', modules: ['commerce'] },
+        plan: { currency: 'USD', modules: ['products'] },
       });
       expect(await rowCounts()).toEqual(before);
       expect(harness.emailSpy.sent).toHaveLength(0);

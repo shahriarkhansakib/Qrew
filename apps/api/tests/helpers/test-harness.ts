@@ -66,6 +66,8 @@ export async function createTestHarness(
         "field_definitions",
         "office_settings",
         "office_modules",
+        "office_module_grants",
+        "tenant_module_grants",
         "tenant_invitations",
         "offices",
         "tenant_memberships",

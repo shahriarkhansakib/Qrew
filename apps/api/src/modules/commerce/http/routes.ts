@@ -22,6 +22,7 @@ import {
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
+import type { OfficeModuleRecord } from '../../tenancy/index.js';
 import type {
   CreateFieldDefinitionUseCase,
   ListFieldDefinitionsUseCase,
@@ -35,7 +36,7 @@ import type {
   OfficeDecision,
 } from '../application/office-modules.js';
 import type { GetOfficeSummaryUseCase } from '../application/office-summary.js';
-import type { FieldDefinitionRecord, OfficeModuleRecord } from '../domain/commerce.js';
+import type { FieldDefinitionRecord } from '../domain/commerce.js';
 import {
   createAuthorizeFieldRead,
   type FieldReadEnvVariables,

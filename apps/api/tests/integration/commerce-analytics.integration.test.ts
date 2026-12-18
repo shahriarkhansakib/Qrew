@@ -100,7 +100,7 @@ describe('Commerce analytics endpoint', () => {
       const modRes = await request(
         owner.cookie,
         'PUT',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/commerce`,
+        `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
       );
       expect(modRes.status).toBe(200);
     }
@@ -697,7 +697,7 @@ describe('Commerce analytics endpoint', () => {
       const disableRes = await request(
         ownerCookie,
         'DELETE',
-        `/api/v1/tenants/${tenant.id}/offices/${north.id}/modules/commerce`,
+        `/api/v1/tenants/${tenant.id}/offices/${north.id}/modules/products`,
       );
       expect(disableRes.status).toBe(200);
       await expectError(await request(ownerCookie, 'GET', base), 403, 'MODULE_NOT_ENABLED');

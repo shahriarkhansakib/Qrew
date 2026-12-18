@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
-import type { OfficeModuleRepositoryPort, OfficeRef } from '../domain/commerce.js';
+import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
+import type { OfficeRef } from '../domain/commerce.js';
 import {
   parseOrigin,
   type StorefrontChannelChanges,
@@ -46,7 +47,7 @@ export class ManageStorefrontChannelsUseCase {
       throw new ValidationError('A channel needs at least one origin');
     }
     const allowedOrigins = [...new Set(input.origins.map(parseOrigin))];
-    if (!(await this.deps.modules.isModuleEnabled(input.office, 'commerce'))) {
+    if (!(await this.deps.modules.isModuleEnabled(input.office, 'products'))) {
       throw new ConflictError('MODULE_NOT_ENABLED', 'The office has no commerce module');
     }
     if (input.dryRun) {

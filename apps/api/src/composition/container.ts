@@ -84,10 +84,7 @@ import {
   UpdateVariantUseCase,
 } from '../modules/commerce/index.js';
 import { DrizzleCommerceAnalyticsRepository } from '../modules/commerce/infrastructure/analytics-repository.js';
-import {
-  DrizzleFieldDefinitionRepository,
-  DrizzleOfficeModuleRepository,
-} from '../modules/commerce/infrastructure/commerce-repository.js';
+import { DrizzleFieldDefinitionRepository } from '../modules/commerce/infrastructure/commerce-repository.js';
 import { DrizzleCustomerRepository } from '../modules/commerce/infrastructure/customer-repository.js';
 import { DrizzleOfficeSettingsRepository } from '../modules/commerce/infrastructure/office-settings-repository.js';
 import { DrizzleOrderRepository } from '../modules/commerce/infrastructure/order-repository.js';
@@ -153,6 +150,7 @@ import {
   UpdateOfficeUseCase,
 } from '../modules/tenancy/index.js';
 import { CompositeActorSessionResolver } from '../modules/tenancy/infrastructure/member-session.js';
+import { DrizzleOfficeModuleRepository } from '../modules/tenancy/infrastructure/office-module-repository.js';
 import { DrizzleTenancyRepository } from '../modules/tenancy/infrastructure/tenancy-repository.js';
 import { createEmailPort, type EmailOutboundPort } from '../shared/email-port.js';
 import type { AppEnv } from '../shared/env.js';

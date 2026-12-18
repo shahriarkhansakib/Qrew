@@ -164,7 +164,7 @@ describe('GetAccessSnapshotUseCase', () => {
         officeRoleId: null,
       };
       const { useCase } = createUseCase({
-        modules: { [OFFICE_A2]: ['commerce'] },
+        modules: { [OFFICE_A2]: ['products'] },
         memberships: { [TENANT_A]: owner },
         offices: { [TENANT_A]: [OFFICE_A1, OFFICE_A2] },
         officeAccess: { [OFFICE_A1]: ownerOffice, [OFFICE_A2]: ownerOffice },
@@ -180,7 +180,7 @@ describe('GetAccessSnapshotUseCase', () => {
       ]);
       expect(snapshot.entitlements).toEqual([
         { tenantId: TENANT_A, officeId: OFFICE_A1, modules: [] },
-        { tenantId: TENANT_A, officeId: OFFICE_A2, modules: ['commerce'] },
+        { tenantId: TENANT_A, officeId: OFFICE_A2, modules: ['products'] },
       ]);
       expect(snapshot.catalogVersion).toBe(PERMISSION_CATALOG_VERSION);
       expect(snapshot.subject).toEqual({
