@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   CreateFieldDefinitionRequestSchema,
+  OFFICE_MODULE_DEPENDENCIES,
   OfficeModuleKeySchema,
   RoleKeySchema,
 } from '@qrew/contracts';
@@ -54,7 +55,22 @@ function isUnique(values: readonly string[]): boolean {
 }
 
 export const OnboardingTemplateSchema = z.strictObject({
-  modules: z.array(OfficeModuleKeySchema).refine(isUnique, 'Modules must be unique'),
+  modules: z
+    .array(OfficeModuleKeySchema)
+    .refine(isUnique, 'Modules must be unique')
+    .superRefine((modules, ctx) => {
+      const present = new Set(modules);
+      modules.forEach((moduleKey, index) => {
+        const missing = OFFICE_MODULE_DEPENDENCIES[moduleKey].filter((dep) => !present.has(dep));
+        if (missing.length > 0) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [index],
+            message: `'${moduleKey}' requires ${missing.map((dep) => `'${dep}'`).join(', ')}`,
+          });
+        }
+      });
+    }),
   roles: z
     .array(RoleSchema)
     .refine((roles) => isUnique(roles.map((role) => role.key)), 'Role keys must be unique'),

@@ -28,7 +28,17 @@ describe('Onboarding templates', () => {
     it('loads ecommerce-basic with its roles and fields', async () => {
       const template = await loadTemplate('ecommerce-basic');
 
-      expect(template.modules).toEqual(['products']);
+      expect(template.modules).toEqual([
+        'products',
+        'inventory',
+        'customers',
+        'orders',
+        'channels',
+        'roles',
+        'members',
+        'custom_fields',
+        'settings',
+      ]);
       expect(template.roles.map((r) => r.name)).toEqual([
         'Store Manager',
         'Order Staff',
@@ -60,13 +70,17 @@ describe('Onboarding templates', () => {
   });
 
   describe('edge cases', () => {
-    it('rejects duplicate role and field keys', () => {
+    it('accepts an empty modules list and rejects duplicate modules, roles, or fields', () => {
       const field = { ...select, options: ['S'] };
 
-      expect(issuesOf({ modules: [], roles: [role, role], fields: [field, field] })).toEqual([
-        'roles',
-        'fields',
-      ]);
+      expect(issuesOf({ modules: [], roles: [], fields: [] })).toEqual([]);
+      expect(
+        issuesOf({
+          modules: ['products', 'products'],
+          roles: [role, role],
+          fields: [field, field],
+        }),
+      ).toEqual(['modules', 'roles', 'fields']);
     });
 
     it('rejects options that do not match the field type', () => {
@@ -80,18 +94,29 @@ describe('Onboarding templates', () => {
   });
 
   describe('error cases', () => {
-    it('rejects unknown keys, ineligible scopes, system role keys and unknown modules', () => {
+    it('rejects unknown keys, ineligible scopes, system role keys and unknown or reserved modules', () => {
       const roles = [
         { ...role, permissions: ['office.commerce.order.teleport'] },
         { ...role, key: 'owner-copy', permissions: ['tenant.owner.transfer'], scope: 'tenant' },
         { ...role, key: 'tenant_owner' },
       ];
 
-      expect(issuesOf({ modules: ['payroll'], roles, fields: [] })).toEqual([
+      expect(issuesOf({ modules: ['payroll', 'analytics'], roles, fields: [] })).toEqual([
         'modules.0',
+        'modules.1',
         'roles.0.permissions.0',
         'roles.1.permissions.0',
         'roles.2.key',
+      ]);
+    });
+
+    it('rejects modules with missing dependencies', () => {
+      expect(issuesOf({ modules: ['orders'], roles: [], fields: [] })).toEqual(['modules.0']);
+      expect(
+        issuesOf({ modules: ['products', 'customers', 'orders'], roles: [], fields: [] }),
+      ).toEqual(['modules.2']);
+      expect(issuesOf({ modules: ['products', 'channels'], roles: [], fields: [] })).toEqual([
+        'modules.1',
       ]);
     });
 

@@ -24,7 +24,7 @@ import {
 import type { AuditLogPort } from '../../shared/audit.js';
 import { ConflictError, ValidationError } from '../../shared/errors.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../shared/unit-of-work.js';
-import type { OnboardingTemplate } from './template.js';
+import { type OnboardingTemplate, OnboardingTemplateSchema } from './template.js';
 
 const NameSchema = CreateTenantRequestSchema.shape.name;
 
@@ -76,6 +76,17 @@ export class OnboardShopUseCase {
     readonly dryRun: boolean;
   }): Promise<OnboardShopResult> {
     const { shop, template, dryRun } = input;
+    const validatedModules = OnboardingTemplateSchema.shape.modules.safeParse(template.modules);
+    if (!validatedModules.success) {
+      throw new ValidationError(
+        'Invalid template modules',
+        validatedModules.error.issues.map((issue) => ({
+          field: ['modules', ...issue.path].join('.'),
+          message: issue.message,
+          code: issue.code,
+        })),
+      );
+    }
     // Hashed outside the transaction. Nobody ever learns the password behind it.
     const passwordHash = await this.deps.passwordHasher.hash(randomBytes(48).toString('base64url'));
 
@@ -193,6 +204,24 @@ export class OnboardShopUseCase {
     });
 
     for (const moduleKey of template.modules) {
+      await modules.grantTenantModule({ tenantId, moduleKey, grantedBy: null }, tx);
+      await this.audit(
+        tenantId,
+        null,
+        'tenant.module.granted',
+        'tenant_module_grant',
+        moduleKey,
+        tx,
+      );
+      await modules.grantOfficeModule({ ...scope, moduleKey, grantedBy: null }, tx);
+      await this.audit(
+        tenantId,
+        officeId,
+        'office.module.granted',
+        'office_module_grant',
+        moduleKey,
+        tx,
+      );
       await modules.enableModule({ ...scope, moduleKey, enabledBy: null }, tx);
       await this.audit(tenantId, officeId, 'office.module.enabled', 'office_module', moduleKey, tx);
     }

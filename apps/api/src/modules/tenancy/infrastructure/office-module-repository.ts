@@ -68,6 +68,33 @@ export class DrizzleOfficeModuleRepository
     return rows.length > 0;
   }
 
+  async grantTenantModule(
+    input: {
+      readonly tenantId: TenantId;
+      readonly moduleKey: OfficeModuleKey;
+      readonly grantedBy: string | null;
+    },
+    tx?: TransactionContext,
+  ): Promise<void> {
+    await resolveDbExecutor(this.db, tx)
+      .insert(tenantModuleGrants)
+      .values(input)
+      .onConflictDoNothing();
+  }
+
+  async grantOfficeModule(
+    input: OfficeModuleRef & {
+      readonly moduleKey: OfficeModuleKey;
+      readonly grantedBy: string | null;
+    },
+    tx?: TransactionContext,
+  ): Promise<void> {
+    await resolveDbExecutor(this.db, tx)
+      .insert(officeModuleGrants)
+      .values(input)
+      .onConflictDoNothing();
+  }
+
   async enableModule(
     input: OfficeModuleRef & {
       readonly moduleKey: OfficeModuleKey;
