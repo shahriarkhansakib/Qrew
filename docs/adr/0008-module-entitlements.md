@@ -18,7 +18,7 @@ Today Qrew has a single module key, `commerce`, stored in `office_modules` (`mod
 
 ### 1. Clean Break & Database Reset
 
-There is no real client data, so **the database is reset (wiped) on deploy**. We do **not** keep a `commerce` alias, backfill existing `commerce` rows, or run any transition period. All schema changes remain forward-only SQL migrations generated via `pnpm db:generate` and applied via `pnpm db:migrate` (never `drizzle-kit push` and never editing applied migrations).
+There is no real client data, so **the database is reset (wiped) on deploy** and the test shop is re-created with `onboard-shop` after the wipe. We do **not** keep a `commerce` alias, backfill existing `commerce` rows, or run any transition period. All schema changes remain forward-only SQL migrations generated via `pnpm db:generate` and applied via `pnpm db:migrate` (never `drizzle-kit push` and never editing applied migrations).
 
 ### 2. Atomic Module Catalog & Dependency Graph
 
@@ -50,6 +50,8 @@ Modules are atomic—one key per feature and one key per office admin-panel page
 | `invoices` *(reserved)* | `orders`, `customers` |
 | `expenses` *(reserved)* | `finances` |
 
+*Why `orders` requires `customers`:* `orders.customer_id` is `NOT NULL` with a composite foreign key to `customers`, and guest storefront checkout (`CreateOrderUseCase.executeForStorefront`) finds or creates a `customers` row inside the order's transaction.
+
 ### 3. Three-Layer Grant & Enabled Model
 
 Entitlements are governed by three nested sets:
@@ -68,8 +70,8 @@ Every grant, revoke, toggle, and `allow_module_toggle` update runs inside a `Uni
 ### 4. Dependency Enforcement & Display-Only Quotas
 
 - **Enabling / Granting:** Adding a module at any level requires all of its dependencies to be present at that level (or included in the same request). Missing dependencies return **`409 MODULE_DEPENDENCY_MISSING`** with `{ missingDependencies: string[] }`.
-- **Disabling / Revoking:** Disabling an enabled module when an enabled dependent requires it returns **`409 MODULE_HAS_DEPENDENTS`** with `{ dependents: string[] }`.
-- **Shrinking platform grants:** Revoking a module from `tenant_module_grants` or `office_module_grants` cascades via foreign keys (and use-case audit logging) to remove lower-level grants and `office_modules` rows while preserving all domain data (`products`, `orders`, `customers`, etc.).
+- **Disabling / Revoking at every level:** Revoking a module from `tenant_module_grants` or `office_module_grants`, as well as disabling it in `office_modules`, checks for dependents at that level and refuses with **`409 MODULE_HAS_DEPENDENTS`** (`{ dependents: string[] }`) unless those dependents are revoked/disabled together in the same request.
+- **Structural cascade:** On valid revokes (single or batch), composite `ON DELETE CASCADE` foreign keys remove lower-level `office_module_grants` and `office_modules` rows inside the same `UnitOfWork` transaction (with audit logs) while preserving all domain data (`products`, `orders`, `customers`, etc.).
 - **Quotas stay display-only:** Subscription plan quotas and entitlement lines (#74) remain display-only. Quota enforcement and per-office overrides come later and reuse the same `/platform` admin-only pages.
 
 ### 5. Permissions, Authorization Engine & Memoised Lookup
@@ -82,6 +84,7 @@ Effective office access is **`permission AND module usable`**.
 - **Single enforcement point (`AuthorizationEngine.authorize`):** For `office` scope, `AuthorizationEngine.authorize` reads usable modules through `OfficeEntitlementLookupPort` (implemented by `modules/tenancy`) and refuses with **`403 MODULE_DISABLED`** when the permission's `entitlementModuleKey` is not usable. Per-route `requireModule` middleware is removed.
 - **One memoised query per request:** `OfficeEntitlementLookupPort.listUsableModules` executes a single query returning the usable module keys for the office (joining/intersecting `tenant_module_grants`, `office_module_grants`, and `office_modules`), memoised per request/office and shared with `GetAccessSnapshotUseCase`.
 - **Honest access snapshot (`GetAccessSnapshotUseCase`):** Omits any office-scope permission whose `entitlementModuleKey` is not usable in that office, keeping `access-snapshot.integration.test.ts` agreement intact. `entitlements[].modules` lists the usable atomic module keys per office. Roles and `role_permissions` are never mutated when modules toggle.
+- **Reserved modules:** Permissions mapped to reserved modules (`analytics`, `reviews`, `crm`, `finances`, `invoices`, `expenses`) cannot be granted yet and therefore stay denied (`403 MODULE_DISABLED`) and omitted from the access snapshot for everyone until those modules are activated (none have live HTTP routes today).
 - **Storefront:** `AuthenticateStorefrontUseCase` and `CreateStorefrontChannelUseCase` check the `channels` module.
 
 ### 6. Schema & Module Ownership (`modules/tenancy`)
@@ -104,7 +107,7 @@ Add four dot-notation platform permissions to `PERMISSION_CATALOG` and `PLATFORM
 
 ### 8. Onboarding (`onboard-shop`)
 
-`onboard-shop` explicitly grants the template's atomic modules across `tenant_module_grants`, `office_module_grants`, and `office_modules` inside its provisioning transaction with `audit_logs` entries.
+`onboard-shop` explicitly grants the template's atomic modules across `tenant_module_grants`, `office_module_grants`, and `office_modules` inside its provisioning transaction with `audit_logs` entries. After the database wipe on deploy, the test shop is re-created by running `onboard-shop`.
 
 ## Alternatives Considered
 
@@ -131,53 +134,56 @@ Add four dot-notation platform permissions to `PERMISSION_CATALOG` and `PLATFORM
 
 ## Implementation Plan
 
-Issues that edit `permission-catalog.ts` and `policy.ts` (**Qrew #77**, **Issue 2**, and **Issue 3**) **cannot run in parallel** and must run sequentially:
+Because Render deploys `main` on green CI, **enforcement (`Issue 2`) must land last**—after platform grant endpoints (`Issue 3`), `onboard-shop` (`Issue 4`), and `wiring.qrew #226` are ready—otherwise every office route would return `403 MODULE_DISABLED` with no way to grant modules. `Issue 3` does not depend on enforcement. Issues that edit `permission-catalog.ts` and `policy.ts` (**Qrew #77**, **Issue 3**, and **Issue 2**) **cannot run in parallel** and must run sequentially:
 
-$$\text{Qrew \#77 (after wiring \#216)} \longrightarrow \text{Issue 2} \longrightarrow \text{Issue 3}$$
+$$\text{Issue 1} \longrightarrow \text{Qrew \#77 (after wiring \#216)} \longrightarrow \text{Issue 3} \longrightarrow \text{Issue 2 (after Issue 4 \& wiring \#226 ready)}$$
 
-1. **Issue 1 (API — Schema, migration & contracts catalog)** *(foundation; blocks 2, 3, 4)*
+1. **Issue 1 (API — Schema, migration & contracts catalog)** *(foundation; blocks Qrew #77, Issues 2, 3, 4)*
    - Move `office_modules` to `modules/tenancy`; add `tenant_module_grants`, `office_module_grants`, composite `ON DELETE CASCADE` FKs, `tenants.allow_module_toggle`, plain `text` `module_key`, and atomic module catalog + dependency map in `@qrew/contracts`.
    - **Acceptance criteria:**
      - *Happy:* Forward-only migration applies on a clean DB; `OfficeModuleKeySchema` validates all 15 active keys and dependency map.
      - *Edge:* Deleting a row from `tenant_module_grants` cascades to `office_module_grants` and `office_modules` while preserving domain rows.
      - *Error:* Inserting into `office_module_grants` without a matching `tenant_module_grants` row (or `office_modules` without `office_module_grants`) fails with FK violation.
 
-2. **Issue 2 (API — `AuthorizationEngine`, `GetAccessSnapshotUseCase`, memoised lookup & `channels` switch)** *(depends on Qrew #77 and Issue 1; blocks Issue 3)*
-   - Add `entitlementModuleKey` to `PermissionCatalogEntry`, add `CORE_UNMODULAR_OFFICE_PERMISSIONS` + exhaustiveness test in `permission-catalog.test.ts`, enforce in `AuthorizationEngine.authorize` (`403 MODULE_DISABLED`) + `GetAccessSnapshotUseCase` using one memoised `OfficeEntitlementLookupPort.listUsableModules` query per request, remove `requireModule`, and switch Storefront checks to `channels`.
-   - **Acceptance criteria:**
-     - *Happy:* Usable module allows office route (`200`) and includes its permissions in `GetAccessSnapshotUseCase`; Storefront passes when `channels` is usable.
-     - *Edge:* Multiple `authorize` checks in one request issue a single DB query; toggling a module off and back on preserves `role_permissions`.
-     - *Error:* Disabled/ungranted module returns `403 MODULE_DISABLED` and is omitted from snapshot; adding an untagged office-scope key fails `permission-catalog.test.ts`.
+2. **Qrew #77 (API — Retire colon permission keys)** *(depends on `wiring.qrew` #216 and Issue 1; blocks Issue 3)*
+   - Remove legacy colon keys so `Issue 3` and `Issue 2` only touch the dot vocabulary in `permission-catalog.ts` and `policy.ts`.
 
-3. **Issue 3 (API — Platform endpoints, `platform.*.module.*` keys & tenant toggle guards)** *(depends on Issue 2)*
-   - Add `platform.tenant.module.read/update` and `platform.office.module.read/update`; implement `/api/v1/platform/tenants/{tenantId}/modules` and `/api/v1/platform/tenants/{tenantId}/offices/{officeId}/modules` (grant enables by default); enforce `tenants.allow_module_toggle`, `409 MODULE_DEPENDENCY_MISSING` / `409 MODULE_HAS_DEPENDENTS`, cascade revokes, and `UnitOfWork` audit logs.
+3. **Issue 3 (API — Platform endpoints, `platform.*.module.*` keys & tenant toggle guards; no enforcement yet)** *(depends on Issue 1 and Qrew #77; blocks Issue 2)*
+   - Add `platform.tenant.module.read/update` and `platform.office.module.read/update`; implement `/api/v1/platform/tenants/{tenantId}/modules` and `/api/v1/platform/tenants/{tenantId}/offices/{officeId}/modules` (grant enables by default); enforce `tenants.allow_module_toggle`, `409 MODULE_DEPENDENCY_MISSING`, `409 MODULE_HAS_DEPENDENTS` at **every** level (tenant grant, office grant, and office toggle), batch/cascade revokes, and `UnitOfWork` audit logs.
    - **Acceptance criteria:**
      - *Happy:* Platform admin grants tenant/office modules (auto-enabling `office_modules`); tenant user toggles within grant when `allow_module_toggle = true`; audit logs recorded.
-     - *Edge:* Revoking a tenant grant cascades cleanly to office grants and enabled modules; platform admin can disable `office_modules` even when `allow_module_toggle = false`.
-     - *Error:* Enabling `orders` without `products` + `inventory` + `customers` returns `409` with missing keys; disabling `products` while `inventory` is enabled returns `409` with dependents; tenant toggle when `allow_module_toggle = false` returns `403`; non-admin calling platform endpoints returns `403`.
+     - *Edge:* Batch-revoking `products` + `inventory` together from `tenant_module_grants` cascades cleanly to office grants and enabled modules; platform admin can disable `office_modules` even when `allow_module_toggle = false`.
+     - *Error:* Enabling `orders` without `products` + `inventory` + `customers` returns `409` with missing keys; revoking `products` from `tenant_module_grants` or `office_module_grants` (or disabling in `office_modules`) while `inventory` is still granted/enabled returns `409 MODULE_HAS_DEPENDENTS` with `['inventory']`; tenant toggle when `allow_module_toggle = false` returns `403`; non-admin calling platform endpoints returns `403`.
 
-4. **Issue 4 (API — `onboard-shop` CLI & template update)** *(depends on Issue 1; parallel with Issues 2 & 3)*
+4. **Issue 4 (API — `onboard-shop` CLI & template update)** *(depends on Issue 1; parallel with Qrew #77 & Issue 3; must land before Issue 2)*
    - Update onboarding template schema and `OnboardShopUseCase` to grant atomic modules across `tenant_module_grants`, `office_module_grants`, and `office_modules` with `audit_logs`.
    - **Acceptance criteria:**
      - *Happy:* `onboard-shop` provisions a shop with all template atomic modules granted and enabled across all three tables.
      - *Edge:* Template with no modules leaves all three tables empty.
      - *Error:* Template with missing dependency (e.g. `orders` without `inventory`) fails validation before DB writes.
 
-5. **Issue 5 (`wiring.qrew` — Contract sync & `entitlements` shape update)** *(depends on Issues 2 & 3)*
-   - Sync hash-locked `@qrew/contracts` copy in `wiring.qrew`, update `entitlements[].modules` consumers and route/page module guards to use the 15 atomic keys.
+5. **Issue 2 (API — Enforcement switch: `AuthorizationEngine`, `GetAccessSnapshotUseCase`, memoised lookup, `theme`/`dashboard_config` keys & `channels` switch)** *(depends on Qrew #77, Issue 3, Issue 4, and `wiring.qrew` #226)*
+   - Add `office.theme.read`, `office.theme.update`, `office.dashboard_config.read`, `office.dashboard_config.update` to `PERMISSION_CATALOG` and `SYSTEM_ROLE_DEFINITIONS`; add `entitlementModuleKey` to `PermissionCatalogEntry`, add `CORE_UNMODULAR_OFFICE_PERMISSIONS` + exhaustiveness test in `permission-catalog.test.ts`, enforce in `AuthorizationEngine.authorize` (`403 MODULE_DISABLED`) + `GetAccessSnapshotUseCase` using one memoised `OfficeEntitlementLookupPort.listUsableModules` query per request, remove `requireModule`, and switch Storefront checks to `channels`.
    - **Acceptance criteria:**
-     - *Happy:* All workspace pages and sidebar items gate against the atomic module keys in `snapshot.entitlements`.
+     - *Happy:* Usable module allows office route (`200`) and includes its permissions in `GetAccessSnapshotUseCase`; Storefront passes when `channels` is usable.
+     - *Edge:* Multiple `authorize` checks in one request issue a single DB query; toggling a module off and back on preserves `role_permissions`.
+     - *Error:* Disabled/ungranted module (including reserved modules) returns `403 MODULE_DISABLED` and is omitted from snapshot; adding an untagged office-scope key fails `permission-catalog.test.ts`.
+
+6. **Issue 5 (`wiring.qrew` #226 — Contract sync, `entitlements` shape & Theme permission switch)** *(must be ready before Issue 2 deploys)*
+   - Sync hash-locked `@qrew/contracts` copy in `wiring.qrew`, update `entitlements[].modules` consumers and route/page module guards to use the 15 atomic keys, and move the `wiring.qrew` Theme page (wiring `#222`) from `office.settings.update` to `office.theme.update` (and `office.theme.read`). Without `#226`, the client hides Commerce pages once Issue 2 enforces atomic keys (though `snapshot.entitlements[].modules` is `z.string()`, so it will not crash).
+   - **Acceptance criteria:**
+     - *Happy:* All workspace pages and sidebar items gate against the atomic module keys in `snapshot.entitlements`; Theme page gates on `theme` + `office.theme.*`.
      - *Edge:* New office with empty `entitlements[].modules` renders only core unmodular routes.
      - *Error:* Unlicensed module route redirects or shows forbidden state without calling unpermitted APIs.
 
-6. **Issue 6 (`wiring.qrew` — Platform Admin Tenant Config & Office Config pages under `/platform`)** *(depends on Issues 3 & 5)*
+7. **Issue 6 (`wiring.qrew` #224 — Platform Admin Tenant Config & Office Config pages under `/platform`)** *(depends on Issue 3 & `wiring.qrew` #226)*
    - Build `/platform` Tenant Config (module grants + `allow_module_toggle`) and `/platform` Office Config (per-office module grants/enabled state). Platform admins cannot open customer workspaces (ADR-0006 / ADR-0007), so these pages live strictly under `/platform`.
    - **Acceptance criteria:**
      - *Happy:* Platform admin grants/revokes tenant and office modules and toggles `allow_module_toggle` from `/platform`.
-     - *Edge:* Dependency prompts show missing dependencies or offer disabling dependents together.
+     - *Edge:* Dependency prompts show missing dependencies or offer revoking/disabling dependents together.
      - *Error:* `409` dependency conflicts and `403` permission errors surface clearly in UI without partial state.
 
-7. **Issue 7 (`wiring.qrew` — All Tenants gear icon → `/platform` admin page)** *(depends on Issue 6)*
+8. **Issue 7 (`wiring.qrew` #225 — All Tenants gear icon → `/platform` admin page)** *(depends on `wiring.qrew` #224)*
    - Update the gear icon in All Tenants to navigate to the `/platform` Tenant/Office Config admin page instead of `/office-config`.
    - **Acceptance criteria:**
      - *Happy:* Clicking the gear icon in All Tenants opens `/platform` Tenant/Office Config for that tenant.
@@ -192,7 +198,7 @@ $$\text{Qrew \#77 (after wiring \#216)} \longrightarrow \text{Issue 2} \longrigh
 - **Active admin-panel page modules (7):** `roles`, `members`, `custom_fields`, `settings`, `theme`, `invoice_templates`, `dashboard_config`
 - **Reserved future modules (6):** `analytics`, `reviews`, `crm`, `finances`, `invoices`, `expenses`
 
-*(Note: `office.settings.*` / `office.profile.*` map to `settings`; `office.role.*` maps to `roles`; `office.member.*` / `office.owner.*` map to `members`; `office.custom_field.*` maps to `custom_fields`; `office.finance.invoice_template.*` maps to `invoice_templates`; `theme` and `dashboard_config` gate their respective office-config pages as their permissions are added.)*
+*(Note: `office.settings.*` / `office.profile.*` map to `settings`; `office.role.*` maps to `roles`; `office.member.*` / `office.owner.*` map to `members`; `office.custom_field.*` maps to `custom_fields`; `office.finance.invoice_template.*` maps to `invoice_templates`; `office.theme.*` maps to `theme` [and `wiring.qrew` Theme page `#222` moves from `office.settings.update` to `office.theme.update`]; `office.dashboard_config.*` maps to `dashboard_config`.)*
 
 ## Appendix B: Permission-to-Module Mapping
 
@@ -209,6 +215,8 @@ Every key in `PERMISSION_CATALOG` is mapped below. Any office-scope key marked `
 | :--- | :--- |
 | `office:read`, `office:manage`, `office.profile.read`, `office.profile.update`, `office.audit.view` | `none, by design` *(core office access)* |
 | `office.settings.read`, `office.settings.update` | `settings` |
+| `office.theme.read`, `office.theme.update` *(new in Issue 2; Theme page `#222` moves from `office.settings.update`)* | `theme` |
+| `office.dashboard_config.read`, `office.dashboard_config.update` *(new in Issue 2)* | `dashboard_config` |
 | `office.member.read`, `office.member.add`, `office.member.update`, `office.member.remove`, `office.member.assign_role`, `office.owner.transfer` | `members` |
 | `office.role.read`, `office.role.create`, `office.role.update`, `office.role.delete`, `office.role.grant_permission`, `office.role.revoke_permission` | `roles` |
 | `office.custom_field.read`, `office.custom_field.create`, `office.custom_field.update`, `office.custom_field.retire` | `custom_fields` |
@@ -217,12 +225,12 @@ Every key in `PERMISSION_CATALOG` is mapped below. Any office-scope key marked `
 | `office.commerce.supplier.*`, `office.commerce.purchase_order.*` | `suppliers` |
 | `office.commerce.order.*`, `office.commerce.fulfillment.*`, `office.commerce.courier.*` | `orders` |
 | `office.commerce.channel.*` | `channels` |
-| `office.commerce.review.moderate` | `reviews` *(reserved)* |
-| `office.crm.contact.*`, `office.crm.activity.*` | `customers` *(contact/customer records; `office.crm.pipeline.*`, `office.crm.deal.*` → `crm` reserved)* |
+| `office.commerce.review.moderate` | `reviews` *(reserved — denied until activated)* |
+| `office.crm.contact.*`, `office.crm.activity.*` | `customers` *(contact/customer records; `office.crm.pipeline.*`, `office.crm.deal.*` → `crm` reserved — denied until activated)* |
 | `office.ops.file.*`, `office.file.*` | `ops_files` |
 | `office.ops.board.*`, `office.ops.task.*`, `office.ops.chat.*`, `office.ops.sop.*`, `office.ops.time.*`, `office.workspace.*` | `workspace_tasks` |
 | `office.finance.invoice_template.*` | `invoice_templates` |
-| `office.finance.invoice.*`, `office.finance.recurring_invoice.*`, `office.finance.quote.*` | `invoices` *(reserved)* |
-| `office.finance.expense.*`, `office.finance.requisition.*` | `expenses` *(reserved)* |
-| `office.finance.payment.*`, `office.finance.currency.*`, `office.finance.gateway.*`, `office.finance.wallet.read` | `finances` *(reserved)* |
+| `office.finance.invoice.*`, `office.finance.recurring_invoice.*`, `office.finance.quote.*` | `invoices` *(reserved — denied until activated)* |
+| `office.finance.expense.*`, `office.finance.requisition.*` | `expenses` *(reserved — denied until activated)* |
+| `office.finance.payment.*`, `office.finance.currency.*`, `office.finance.gateway.*`, `office.finance.wallet.read` | `finances` *(reserved — denied until activated)* |
 | `office.inbox.*`, `office.agency.*`, `office.automation.*`, `office.record.*`, `office.report.export` | `none, by design` *(unmodularized packs until dedicated modules are introduced)* |
