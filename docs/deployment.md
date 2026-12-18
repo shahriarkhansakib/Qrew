@@ -172,6 +172,13 @@ Free has no Render shell, so run the CLIs locally against production:
    node --env-file=../../.env.production.local --import tsx src/cli/seed-sample-catalog.ts --tenant-slug test-shop --office-slug main --dry-run   # then --confirm instead of --dry-run
    ```
 
+### Re-creating the test shop after a database wipe
+
+1. Ensure the latest schema migrations have run (Render runs `drizzle-kit migrate` on container start, or run `pnpm --filter @qrew/api db:migrate` against the direct database URL).
+2. Create and verify the super-admin account, then run `bootstrap-super-admin.ts --email <admin-email>` (steps 1–3 above).
+3. Run `onboard.ts` with `--template ecommerce-basic` (`--dry-run` first, then without) to provision `test-shop`, its main office, owner, roles, custom fields, and all atomic modules granted and enabled across `tenant_module_grants`, `office_module_grants`, and `office_modules`.
+4. Optionally run `seed-sample-catalog.ts --tenant-slug test-shop --office-slug main --confirm` to populate sample products, stock, customers, and orders.
+
 ## 5. Checks before real orders
 
 - [ ] `GET /api/health/live` answers `200`, and `GET /api/health` answers `200` with `"database": "connected"`, both directly and through the client domain.

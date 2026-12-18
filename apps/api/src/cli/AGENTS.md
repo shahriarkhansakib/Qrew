@@ -35,7 +35,7 @@ Operator commands that run against the database directly: onboarding, template r
 
 ## How
 
-- **All or nothing:** flags and the whole template are validated first, then one `UnitOfWork` writes the tenant, owner, office, currency, modules, roles, fields and audit events.
+- **All or nothing:** flags and the whole template (including atomic module keys and dependencies from `@qrew/contracts`) are validated first, then one `UnitOfWork` writes the tenant, owner, office, currency, module grants (`tenant_module_grants`, `office_module_grants`, `office_modules`), roles, fields and audit events.
 - **Re-run:** the same tenant slug, owner and office slug answers `already_exists` and writes nothing. Any other use of a taken tenant slug fails.
 - **Owner:** a new account gets a random password nobody sees, then a `"Set up your Qrew account"` email naming the shop after the commit (`withResetPasswordEmailFormatter` scopes the template around `requestPasswordReset`; `setupEmail: failed` means they use "Forgot password"; the link lasts an hour). An existing verified account is reused. An unverified account or a platform administrator is refused.
 - **Templates:** list permission keys one by one; a key that is unknown, inactive or not allowed for the role's scope fails. A new catalog key is not added to existing templates.

@@ -11,6 +11,20 @@ import {
 } from '../../src/cli/onboarding/template.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
+const EXPECTED_ECOMMERCE_MODULES = [
+  'products',
+  'inventory',
+  'customers',
+  'orders',
+  'channels',
+  'roles',
+  'members',
+  'custom_fields',
+  'settings',
+] as const;
+
+const EXPECTED_SORTED_MODULES = [...EXPECTED_ECOMMERCE_MODULES].sort();
+
 const PASSWORD = 'Password#2026!';
 
 const SHOP = {
@@ -141,7 +155,41 @@ describe('Onboarding CLI', () => {
         headers: { cookie: jar.toHeader() },
       });
       const snapshot = AccessSnapshotDtoSchema.parse(await res.json());
-      expect(snapshot.entitlements).toEqual([expect.objectContaining({ modules: ['products'] })]);
+      expect(snapshot.entitlements).toEqual([
+        expect.objectContaining({ modules: EXPECTED_SORTED_MODULES }),
+      ]);
+    });
+
+    it('grants and enables all template modules across all three tables with audit logs', async () => {
+      await onboard(args());
+
+      expect(
+        await query(sql`SELECT module_key FROM tenant_module_grants ORDER BY module_key`),
+      ).toEqual(EXPECTED_SORTED_MODULES.map((module_key) => ({ module_key })));
+      expect(
+        await query(sql`SELECT module_key FROM office_module_grants ORDER BY module_key`),
+      ).toEqual(EXPECTED_SORTED_MODULES.map((module_key) => ({ module_key })));
+      expect(await query(sql`SELECT module_key FROM office_modules ORDER BY module_key`)).toEqual(
+        EXPECTED_SORTED_MODULES.map((module_key) => ({ module_key })),
+      );
+      expect(
+        await query(
+          sql`SELECT action, target_id FROM audit_logs WHERE action IN ('tenant.module.granted', 'office.module.granted', 'office.module.enabled') ORDER BY action, target_id`,
+        ),
+      ).toEqual([
+        ...EXPECTED_SORTED_MODULES.map((target_id) => ({
+          action: 'office.module.enabled',
+          target_id,
+        })),
+        ...EXPECTED_SORTED_MODULES.map((target_id) => ({
+          action: 'office.module.granted',
+          target_id,
+        })),
+        ...EXPECTED_SORTED_MODULES.map((target_id) => ({
+          action: 'tenant.module.granted',
+          target_id,
+        })),
+      ]);
     });
 
     it('writes the office currency, roles and fields as ordinary rows', async () => {
@@ -175,7 +223,7 @@ describe('Onboarding CLI', () => {
 
       expect(result).toMatchObject({
         status: 'dry_run',
-        plan: { currency: 'USD', modules: ['products'] },
+        plan: { currency: 'USD', modules: [...EXPECTED_ECOMMERCE_MODULES] },
       });
       expect(await rowCounts()).toEqual(before);
       expect(harness.emailSpy.sent).toHaveLength(0);
@@ -294,6 +342,20 @@ describe('Onboarding CLI', () => {
 
       expect(await rows()).toEqual(before);
     });
+
+    it('leaves all three module tables empty when the template has no modules', async () => {
+      await writeTemplate('no-modules', (template) => {
+        template.modules = [];
+      });
+
+      const result = await onboard(args({ template: 'no-modules' }), templatesDir);
+
+      expect(result).toMatchObject({ status: 'created' });
+      const counts = await rowCounts();
+      expect(counts.tenant_module_grants).toBe(0);
+      expect(counts.office_module_grants).toBe(0);
+      expect(counts.office_modules).toBe(0);
+    });
   });
 
   describe('error cases', () => {
@@ -318,6 +380,32 @@ describe('Onboarding CLI', () => {
       await expect(onboard(args({ template: 'unknown-key' }), templatesDir)).rejects.toMatchObject({
         code: 'VALIDATION_ERROR',
       });
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it('fails on a missing module dependency before any write', async () => {
+      await writeTemplate('missing-dep', (template) => {
+        template.modules = ['products', 'customers', 'orders'];
+      });
+      const before = await rowCounts();
+
+      await expect(onboard(args({ template: 'missing-dep' }), templatesDir)).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+      });
+      expect(await rowCounts()).toEqual(before);
+    });
+
+    it('fails on a reserved module key before any write', async () => {
+      await writeTemplate('reserved-mod', (template) => {
+        (template.modules as string[]).push('analytics');
+      });
+      const before = await rowCounts();
+
+      await expect(onboard(args({ template: 'reserved-mod' }), templatesDir)).rejects.toMatchObject(
+        {
+          code: 'VALIDATION_ERROR',
+        },
+      );
       expect(await rowCounts()).toEqual(before);
     });
 

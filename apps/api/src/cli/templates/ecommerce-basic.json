@@ -1,5 +1,15 @@
 {
-  "modules": ["products"],
+  "modules": [
+    "products",
+    "inventory",
+    "customers",
+    "orders",
+    "channels",
+    "roles",
+    "members",
+    "custom_fields",
+    "settings"
+  ],
   "roles": [
     {
       "key": "store-manager",

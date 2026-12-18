@@ -16,6 +16,21 @@ export interface OfficeModuleRecord extends OfficeModuleRef {
 export interface OfficeModuleRepositoryPort {
   listModules(office: OfficeModuleRef): Promise<readonly OfficeModuleRecord[]>;
   isModuleEnabled(office: OfficeModuleRef, moduleKey: OfficeModuleKey): Promise<boolean>;
+  grantTenantModule(
+    input: {
+      readonly tenantId: TenantId;
+      readonly moduleKey: OfficeModuleKey;
+      readonly grantedBy: string | null;
+    },
+    tx?: TransactionContext,
+  ): Promise<void>;
+  grantOfficeModule(
+    input: OfficeModuleRef & {
+      readonly moduleKey: OfficeModuleKey;
+      readonly grantedBy: string | null;
+    },
+    tx?: TransactionContext,
+  ): Promise<void>;
   /** `created` is false when the module was already enabled. */
   enableModule(
     input: OfficeModuleRef & {
