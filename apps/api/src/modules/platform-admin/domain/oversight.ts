@@ -64,6 +64,21 @@ export interface PlatformTenantOversightPort {
     pagination: PaginationInput,
     ownerRoleId: string,
   ): Promise<PaginatedResult<PlatformTenantSummaryRecord>>;
+  listTenantsByPlanKey(
+    planKey: string,
+    pagination: PaginationInput,
+    ownerRoleId: string,
+    tx?: TransactionContext,
+  ): Promise<PaginatedResult<PlatformTenantSummaryRecord>>;
+  countTenantsByPlanKeys(
+    planKeys: readonly string[],
+    tx?: TransactionContext,
+  ): Promise<ReadonlyMap<string, number>>;
+  reassignTenantsPlanKey(
+    fromPlanKeys: readonly string[],
+    toPlanKey: string,
+    tx?: TransactionContext,
+  ): Promise<number>;
   listTenantOfficesWithStats(
     tenantId: TenantId,
     pagination: PaginationInput,

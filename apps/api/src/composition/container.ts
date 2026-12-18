@@ -101,14 +101,22 @@ import { DrizzleCommerceSummaryRepository } from '../modules/commerce/infrastruc
 import { CloudflareTurnstileVerifier } from '../modules/commerce/infrastructure/turnstile-verifier.js';
 import {
   BootstrapSuperAdminUseCase,
+  CreateSubscriptionPlanUseCase,
+  DeleteSubscriptionPlanUseCase,
+  DrizzleSubscriptionPlansRepository,
   GetPlatformSummaryUseCase,
+  GetSubscriptionPlanUseCase,
   ListPlatformAdminsUseCase,
   ListPlatformTenantOfficesUseCase,
   ListPlatformTenantsUseCase,
+  ListSubscriptionPlansUseCase,
+  ListSubscriptionPlanTenantsUseCase,
   ProvisionPlatformAdminUseCase,
+  ResetSubscriptionPlansUseCase,
   UpdatePlatformAdminStatusUseCase,
   UpdatePlatformSecuritySettingsUseCase,
   UpdatePlatformTenantStatusUseCase,
+  UpdateSubscriptionPlanUseCase,
 } from '../modules/platform-admin/index.js';
 import {
   AcceptTenantInvitationUseCase,
@@ -176,6 +184,7 @@ export interface AppContainer {
   readonly authzRepo: AuthzRepositoryPort;
   readonly authorizationEngine: AuthorizationEnginePort;
   readonly tenancyRepo: DrizzleTenancyRepository;
+  readonly subscriptionPlansRepo: DrizzleSubscriptionPlansRepository;
   readonly bootstrapSuperAdmin: BootstrapSuperAdminUseCase;
   readonly getPlatformSummary: GetPlatformSummaryUseCase;
   readonly provisionPlatformAdmin: ProvisionPlatformAdminUseCase;
@@ -195,6 +204,13 @@ export interface AppContainer {
   readonly listTenantAuditLogs: ListTenantAuditLogsUseCase;
   readonly listOfficeAuditLogs: ListOfficeAuditLogsUseCase;
   readonly listPlatformAuditLogs: ListPlatformAuditLogsUseCase;
+  readonly listSubscriptionPlans: ListSubscriptionPlansUseCase;
+  readonly getSubscriptionPlan: GetSubscriptionPlanUseCase;
+  readonly listSubscriptionPlanTenants: ListSubscriptionPlanTenantsUseCase;
+  readonly createSubscriptionPlan: CreateSubscriptionPlanUseCase;
+  readonly updateSubscriptionPlan: UpdateSubscriptionPlanUseCase;
+  readonly deleteSubscriptionPlan: DeleteSubscriptionPlanUseCase;
+  readonly resetSubscriptionPlans: ResetSubscriptionPlansUseCase;
   readonly createTenant: CreateTenantUseCase;
   readonly listUserTenants: ListUserTenantsUseCase;
   readonly getTenantSummary: GetTenantSummaryUseCase;
@@ -341,6 +357,41 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
     defaultRequirePlatformMfa,
+  );
+
+  const subscriptionPlansRepo = new DrizzleSubscriptionPlansRepository(db);
+  const listSubscriptionPlans = new ListSubscriptionPlansUseCase(
+    subscriptionPlansRepo,
+    tenancyRepo,
+  );
+  const getSubscriptionPlan = new GetSubscriptionPlanUseCase(subscriptionPlansRepo, tenancyRepo);
+  const listSubscriptionPlanTenants = new ListSubscriptionPlanTenantsUseCase(
+    subscriptionPlansRepo,
+    tenancyRepo,
+    authzRepo,
+  );
+  const createSubscriptionPlan = new CreateSubscriptionPlanUseCase(
+    subscriptionPlansRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const updateSubscriptionPlan = new UpdateSubscriptionPlanUseCase(
+    subscriptionPlansRepo,
+    tenancyRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const deleteSubscriptionPlan = new DeleteSubscriptionPlanUseCase(
+    subscriptionPlansRepo,
+    tenancyRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const resetSubscriptionPlans = new ResetSubscriptionPlansUseCase(
+    subscriptionPlansRepo,
+    tenancyRepo,
+    unitOfWork,
+    auditLog,
   );
 
   const officeSettingsRepo = new DrizzleOfficeSettingsRepository(db);
@@ -697,6 +748,14 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     listTenantAuditLogs,
     listOfficeAuditLogs,
     listPlatformAuditLogs,
+    subscriptionPlansRepo,
+    listSubscriptionPlans,
+    getSubscriptionPlan,
+    listSubscriptionPlanTenants,
+    createSubscriptionPlan,
+    updateSubscriptionPlan,
+    deleteSubscriptionPlan,
+    resetSubscriptionPlans,
     createTenant,
     listUserTenants,
     getTenantSummary,

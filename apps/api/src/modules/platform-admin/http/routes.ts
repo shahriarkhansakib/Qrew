@@ -3,6 +3,8 @@ import {
   ApiErrorSchema,
   AuditLogDtoSchema,
   AuditLogQuerySchema,
+  CreateSubscriptionPlanRequestSchema,
+  DeleteSubscriptionPlanQuerySchema,
   PaginatedPlatformTenantOfficesResponseSchema,
   PaginatedPlatformTenantsResponseSchema,
   PaginationQuerySchema,
@@ -12,10 +14,16 @@ import {
   PlatformStatusDtoSchema,
   PlatformSummaryDtoSchema,
   ProvisionPlatformAdminRequestSchema,
+  SubscriptionPlanDtoSchema,
+  SubscriptionPlanListQuerySchema,
+  SubscriptionPlanListResponseSchema,
+  SubscriptionPlanParamsSchema,
+  SubscriptionPlanTenantListResponseSchema,
   TenantDtoSchema,
   UpdatePlatformAdminStatusRequestSchema,
   UpdatePlatformSecuritySettingsRequestSchema,
   UpdatePlatformTenantStatusRequestSchema,
+  UpdateSubscriptionPlanRequestSchema,
   UuidV7Schema,
 } from '@qrew/contracts';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
@@ -29,14 +37,21 @@ import {
   type ListPlatformAuditLogsUseCase,
   PERMISSIONS,
 } from '../../authz/index.js';
+import type { CreateSubscriptionPlanUseCase } from '../application/create-subscription-plan.js';
+import type { DeleteSubscriptionPlanUseCase } from '../application/delete-subscription-plan.js';
 import type { GetPlatformSummaryUseCase } from '../application/get-platform-summary.js';
+import type { GetSubscriptionPlanUseCase } from '../application/get-subscription-plan.js';
 import type { ListPlatformAdminsUseCase } from '../application/list-platform-admins.js';
 import type { ListPlatformTenantOfficesUseCase } from '../application/list-platform-tenant-offices.js';
 import type { ListPlatformTenantsUseCase } from '../application/list-platform-tenants.js';
+import type { ListSubscriptionPlanTenantsUseCase } from '../application/list-subscription-plan-tenants.js';
+import type { ListSubscriptionPlansUseCase } from '../application/list-subscription-plans.js';
 import type { ProvisionPlatformAdminUseCase } from '../application/provision-platform-admin.js';
+import type { ResetSubscriptionPlansUseCase } from '../application/reset-subscription-plans.js';
 import type { UpdatePlatformAdminStatusUseCase } from '../application/update-platform-admin-status.js';
 import type { UpdatePlatformSecuritySettingsUseCase } from '../application/update-platform-security-settings.js';
 import type { UpdatePlatformTenantStatusUseCase } from '../application/update-platform-tenant-status.js';
+import type { UpdateSubscriptionPlanUseCase } from '../application/update-subscription-plan.js';
 import type { PlatformTenantOversightPort } from '../domain/oversight.js';
 
 export type PlatformTenantStatsPort = PlatformTenantOversightPort;
@@ -292,6 +307,188 @@ const listPlatformAuditLogsRoute = createRoute({
   },
 });
 
+const listSubscriptionPlansRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/platform/subscription-plans',
+  tags: ['Platform Admin'],
+  summary: 'List subscription plans in catalog order',
+  request: {
+    query: SubscriptionPlanListQuerySchema,
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: SubscriptionPlanListResponseSchema } },
+      description: 'Paginated subscription plans',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthenticated',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+  },
+});
+
+const resetSubscriptionPlansRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/platform/subscription-plans/reset',
+  tags: ['Platform Admin'],
+  summary: 'Restore built-in subscription plans and remove custom plans',
+  responses: {
+    200: {
+      content: { 'application/json': { schema: SubscriptionPlanListResponseSchema } },
+      description: 'Restored subscription plans',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthenticated',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    422: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Validation error',
+    },
+  },
+});
+
+const getSubscriptionPlanRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/platform/subscription-plans/{planId}',
+  tags: ['Platform Admin'],
+  summary: 'Get one subscription plan by ID',
+  request: {
+    params: SubscriptionPlanParamsSchema,
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: SubscriptionPlanDtoSchema } },
+      description: 'Subscription plan',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthenticated',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+  },
+});
+
+const listSubscriptionPlanTenantsRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/platform/subscription-plans/{planId}/tenants',
+  tags: ['Platform Admin'],
+  summary: 'List tenants assigned to a subscription plan',
+  request: {
+    params: SubscriptionPlanParamsSchema,
+    query: PaginationQuerySchema,
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: SubscriptionPlanTenantListResponseSchema } },
+      description: 'Paginated tenants on this plan',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthenticated',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+  },
+});
+
+const createSubscriptionPlanRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/platform/subscription-plans',
+  tags: ['Platform Admin'],
+  summary: 'Create a custom subscription plan',
+  request: {
+    body: {
+      content: { 'application/json': { schema: CreateSubscriptionPlanRequestSchema } },
+    },
+  },
+  responses: {
+    201: {
+      content: { 'application/json': { schema: SubscriptionPlanDtoSchema } },
+      description: 'Created subscription plan',
+    },
+    400: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Malformed JSON',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthenticated',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    409: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Conflict' },
+    422: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Validation error',
+    },
+  },
+});
+
+const updateSubscriptionPlanRoute = createRoute({
+  method: 'patch',
+  path: '/api/v1/platform/subscription-plans/{planId}',
+  tags: ['Platform Admin'],
+  summary: 'Update a subscription plan',
+  request: {
+    params: SubscriptionPlanParamsSchema,
+    body: {
+      content: { 'application/json': { schema: UpdateSubscriptionPlanRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: SubscriptionPlanDtoSchema } },
+      description: 'Updated subscription plan',
+    },
+    400: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Built-in immutable or malformed JSON',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthenticated',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+    409: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Conflict' },
+    422: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Validation error',
+    },
+  },
+});
+
+const deleteSubscriptionPlanRoute = createRoute({
+  method: 'delete',
+  path: '/api/v1/platform/subscription-plans/{planId}',
+  tags: ['Platform Admin'],
+  summary: 'Delete a custom subscription plan',
+  request: {
+    params: SubscriptionPlanParamsSchema,
+    query: DeleteSubscriptionPlanQuerySchema,
+  },
+  responses: {
+    204: { description: 'Deleted' },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthenticated',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+    409: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Built-in or in use',
+    },
+    422: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Validation error',
+    },
+  },
+});
+
 export function createPlatformAdminRouter(deps: {
   readonly sessionResolver: Parameters<typeof createRequireAuthMiddleware>[0];
   readonly authorizationEngine: AuthorizationEnginePort;
@@ -304,6 +501,13 @@ export function createPlatformAdminRouter(deps: {
   readonly updateTenantStatus: UpdatePlatformTenantStatusUseCase;
   readonly updateSecuritySettings: UpdatePlatformSecuritySettingsUseCase;
   readonly listAuditLogs: ListPlatformAuditLogsUseCase;
+  readonly listSubscriptionPlans: ListSubscriptionPlansUseCase;
+  readonly getSubscriptionPlan: GetSubscriptionPlanUseCase;
+  readonly listSubscriptionPlanTenants: ListSubscriptionPlanTenantsUseCase;
+  readonly createSubscriptionPlan: CreateSubscriptionPlanUseCase;
+  readonly updateSubscriptionPlan: UpdateSubscriptionPlanUseCase;
+  readonly deleteSubscriptionPlan: DeleteSubscriptionPlanUseCase;
+  readonly resetSubscriptionPlans: ResetSubscriptionPlansUseCase;
   readonly tenantStats: PlatformTenantStatsPort;
 }): OpenAPIHono<{ Variables: AuthzEnvVariables }> {
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
@@ -616,6 +820,107 @@ export function createPlatformAdminRouter(deps: {
       })),
       200,
     );
+  });
+
+  router.on(
+    ['GET'],
+    ['/api/v1/platform/subscription-plans', '/api/v1/platform/subscription-plans/*'],
+    createAuthorizeMiddleware(
+      deps.authorizationEngine,
+      () => ({ kind: 'platform' }) as const,
+      PERMISSIONS.PLATFORM_PLAN_READ,
+    ),
+  );
+
+  router.on(
+    ['POST', 'PATCH', 'DELETE'],
+    ['/api/v1/platform/subscription-plans', '/api/v1/platform/subscription-plans/*'],
+    createAuthorizeMiddleware(
+      deps.authorizationEngine,
+      () => ({ kind: 'platform' }) as const,
+      PERMISSIONS.PLATFORM_PLAN_UPDATE,
+    ),
+  );
+
+  router.openapi(listSubscriptionPlansRoute, async (c) => {
+    const query = c.req.valid('query');
+    const result = await deps.listSubscriptionPlans.execute(query);
+    return c.json({ items: [...result.items], meta: result.meta }, 200);
+  });
+
+  router.openapi(resetSubscriptionPlansRoute, async (c) => {
+    const decision = c.get('authzDecision') as AuthorizationDecision<{
+      readonly kind: 'platform';
+    }>;
+    const result = await deps.resetSubscriptionPlans.execute({ decision });
+    return c.json({ items: [...result.items], meta: result.meta }, 200);
+  });
+
+  router.openapi(createSubscriptionPlanRoute, async (c) => {
+    const decision = c.get('authzDecision') as AuthorizationDecision<{
+      readonly kind: 'platform';
+    }>;
+    const body = c.req.valid('json');
+    const created = await deps.createSubscriptionPlan.execute({ decision, body });
+    return c.json(created, 201);
+  });
+
+  router.openapi(getSubscriptionPlanRoute, async (c) => {
+    const params = c.req.valid('param');
+    const plan = await deps.getSubscriptionPlan.execute(params.planId);
+    return c.json(plan, 200);
+  });
+
+  router.openapi(listSubscriptionPlanTenantsRoute, async (c) => {
+    const params = c.req.valid('param');
+    const query = c.req.valid('query');
+    const result = await deps.listSubscriptionPlanTenants.execute(params.planId, query);
+    return c.json(
+      {
+        items: result.items.map((t) => ({
+          id: t.id,
+          name: t.name,
+          slug: t.slug,
+          status: t.status,
+          memberCount: t.memberCount,
+          officeCount: t.officeCount,
+          ownerName: t.ownerName,
+          planKey: t.planKey,
+          lifecycleStatus: t.lifecycleStatus,
+          createdAt: t.createdAt.toISOString(),
+        })),
+        meta: result.meta,
+      },
+      200,
+    );
+  });
+
+  router.openapi(updateSubscriptionPlanRoute, async (c) => {
+    const decision = c.get('authzDecision') as AuthorizationDecision<{
+      readonly kind: 'platform';
+    }>;
+    const params = c.req.valid('param');
+    const body = c.req.valid('json');
+    const updated = await deps.updateSubscriptionPlan.execute({
+      decision,
+      planId: params.planId,
+      body,
+    });
+    return c.json(updated, 200);
+  });
+
+  router.openapi(deleteSubscriptionPlanRoute, async (c) => {
+    const decision = c.get('authzDecision') as AuthorizationDecision<{
+      readonly kind: 'platform';
+    }>;
+    const params = c.req.valid('param');
+    const query = c.req.valid('query');
+    await deps.deleteSubscriptionPlan.execute({
+      decision,
+      planId: params.planId,
+      reassignTo: query.reassignTo,
+    });
+    return c.body(null, 204);
   });
 
   return router;
