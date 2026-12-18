@@ -300,6 +300,7 @@ describe('Storefront web order staff email notification (#66)', () => {
       for (const allowed of [adminUser, extraRoleUser]) {
         const decision = await authorizationEngine.authorize({
           identity: {
+            sessionId: 'test-session',
             userId: allowed.userId,
             email: allowed.email,
             name: allowed.name,
@@ -315,6 +316,7 @@ describe('Storefront web order staff email notification (#66)', () => {
       await expect(
         authorizationEngine.authorize({
           identity: {
+            sessionId: 'test-session',
             userId: deniedUser.userId,
             email: deniedUser.email,
             name: deniedUser.name,
