@@ -81,7 +81,7 @@ describe('GetTenantSummaryUseCase', () => {
     it('returns all summary counts when caller holds all read permissions', async () => {
       const { useCase, commerceSummary } = makeUseCase({
         tenantPerms: [
-          PERMISSIONS.OFFICE_LIST,
+          PERMISSIONS.OFFICE_READ,
           PERMISSIONS.TENANT_MEMBER_READ,
           PERMISSIONS.OFFICE_COMMERCE_ORDER_READ,
         ],
@@ -110,7 +110,7 @@ describe('GetTenantSummaryUseCase', () => {
         tenantPerms: [],
         officeAssignments: [
           { officeId: OFFICE_A, permissions: [PERMISSIONS.OFFICE_COMMERCE_ORDER_READ] },
-          { officeId: OFFICE_B, permissions: [PERMISSIONS.OFFICE_READ] },
+          { officeId: OFFICE_B, permissions: [PERMISSIONS.OFFICE_PROFILE_READ] },
         ],
       });
 
@@ -128,7 +128,7 @@ describe('GetTenantSummaryUseCase', () => {
   describe('edge cases', () => {
     it('omits unauthorized fields and skips their queries', async () => {
       const { useCase, tenancyRepo, commerceSummary } = makeUseCase({
-        tenantPerms: [PERMISSIONS.OFFICE_LIST],
+        tenantPerms: [PERMISSIONS.OFFICE_READ],
       });
 
       const res = await useCase.execute({ actor: UNIVERSAL_ACTOR, tenantId: TENANT_ID });

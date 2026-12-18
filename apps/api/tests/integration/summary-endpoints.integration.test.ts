@@ -581,7 +581,7 @@ describe('Summary endpoints', () => {
       const alpha = await seedShop('alpha');
 
       const officeListOnlyRole = await createCustomRole(alpha.tenant.id, null, 'office-list-only', [
-        PERMISSIONS.OFFICE_LIST,
+        PERMISSIONS.OFFICE_READ,
       ]);
       const memberReadOnlyRole = await createCustomRole(alpha.tenant.id, null, 'member-read-only', [
         PERMISSIONS.TENANT_MEMBER_READ,

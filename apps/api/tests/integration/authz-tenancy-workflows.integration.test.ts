@@ -311,7 +311,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
         key: 'member-viewer',
         name: 'Member Viewer',
         scopeType: 'tenant',
-        permissions: ['tenant:read', 'office:list', 'tenant.member.read'],
+        permissions: ['tenant.read', 'office.read', 'tenant.member.read'],
       }),
     });
     expect(customTenantRoleRes.status).toBe(201);
@@ -329,7 +329,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
         name: 'Dhaka Lead',
         scopeType: 'office',
         officeId: dhaka.id,
-        permissions: ['office:read', 'office.member.read', 'office.member.add'],
+        permissions: ['office.profile.read', 'office.member.read', 'office.member.add'],
       }),
     });
     expect(customOfficeRoleRes.status).toBe(201);
@@ -1236,19 +1236,19 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       return (await res.json()) as { id: string; key: string };
     };
 
-    // Base tenant role holds only `tenant:read`
+    // Base tenant role holds only `tenant.read`
     const baseRole = await createRole({
       key: 'base-staff',
       name: 'Base Staff',
       scopeType: 'tenant',
-      permissions: ['tenant:read'],
+      permissions: ['tenant.read'],
     });
     // Supplemental tenant custom role #1 grants office listing
     const officeViewerRole = await createRole({
       key: 'office-viewer',
       name: 'Office Viewer',
       scopeType: 'tenant',
-      permissions: ['office:list'],
+      permissions: ['office.read'],
     });
     // Supplemental tenant custom role #2 grants member read + assign role (without create_office)
     const memberHelperRole = await createRole({
@@ -1257,12 +1257,12 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       scopeType: 'tenant',
       permissions: ['tenant.member.read', 'tenant.member.assign_role'],
     });
-    // Higher privilege tenant role holding `office:create`
+    // Higher privilege tenant role holding `office.create`
     const officeCreatorRole = await createRole({
       key: 'office-creator',
       name: 'Office Creator',
       scopeType: 'tenant',
-      permissions: ['office:create'],
+      permissions: ['office.create'],
     });
 
     // Supplemental office custom roles
@@ -1271,14 +1271,14 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       name: 'Dhaka Role Reader',
       scopeType: 'office',
       officeId: dhaka.id,
-      permissions: ['office:read', 'office.role.read'],
+      permissions: ['office.profile.read', 'office.role.read'],
     });
     const sylhetOnlyRole = await createRole({
       key: 'sylhet-only',
       name: 'Sylhet Only',
       scopeType: 'office',
       officeId: sylhet.id,
-      permissions: ['office:read'],
+      permissions: ['office.profile.read'],
     });
 
     const rolesListRes = await harness.app.request(`/api/v1/tenants/${tenant.id}/roles`, {
@@ -1327,7 +1327,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
     const samJar = new TestCookieJar();
     samJar.ingest(samAcceptRes);
 
-    // Initially Sam lacks `office:list` (`GET /offices`) and `office.role.read` in Dhaka
+    // Initially Sam lacks `office.read` (`GET /offices`) and `office.role.read` in Dhaka
     expect(
       (
         await harness.app.request(`/api/v1/tenants/${tenant.id}/offices`, {
@@ -1397,7 +1397,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       'office-viewer',
     ]);
 
-    // Sam STILL has primary role base-staff AND now holds union of permissions (`office:list` + `tenant.member.read`)
+    // Sam STILL has primary role base-staff AND now holds union of permissions (`office.read` + `tenant.member.read`)
     const samContextRes = await harness.app.request('/api/v1/t/multirole-co/access-context', {
       headers: { cookie: samJar.toHeader() },
     });
@@ -1412,7 +1412,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       'member-helper',
       'office-viewer',
     ]);
-    expect(samCtx.membership.permissions).toContain('office:list');
+    expect(samCtx.membership.permissions).toContain('office.read');
     expect(samCtx.membership.permissions).toContain('tenant.member.read');
 
     expect(
@@ -1423,7 +1423,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       ).status,
     ).toBe(200);
 
-    // Delegation guard: Sam holds `tenant.member.assign_role`, NOT `office:create` -> attaching `office-creator` fails 403
+    // Delegation guard: Sam holds `tenant.member.assign_role`, NOT `office.create` -> attaching `office-creator` fails 403
     const samEscalateRes = await harness.app.request(
       `/api/v1/tenants/${tenant.id}/members/${samAccepted.membershipId}/custom-roles`,
       {

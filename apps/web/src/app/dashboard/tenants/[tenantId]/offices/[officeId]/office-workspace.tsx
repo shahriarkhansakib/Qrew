@@ -106,7 +106,7 @@ export function OfficeWorkspace({
   const isTenantAdminOrOwner =
     office.effectiveRoleKey === 'tenant_owner' || office.effectiveRoleKey === 'tenant_admin';
 
-  const canManageOffice = permSet.has('office:manage');
+  const canManageOffice = permSet.has('office.profile.update');
   const canReadMembers = permSet.has('office.member.read');
   const canAddMember = permSet.has('office.member.add');
   const canUpdateMember = permSet.has('office.member.update');
@@ -898,7 +898,7 @@ export function OfficeWorkspace({
                       Permissions
                     </div>
                     <div className="mt-1 text-xs text-[var(--text-muted)]">
-                      Read-only office view (<code>office:manage</code> required to edit).
+                      Read-only office view (<code>office.profile.update</code> required to edit).
                     </div>
                   </div>
                 </div>

@@ -650,7 +650,7 @@ describe('Office modules and custom field definitions', () => {
 
     it('answers 403 to the field list without any read key or outside the office', async () => {
       const seeded = await seedFieldPerEntity('nokey');
-      const nothing = await seedStaff(seeded, 'nothing', [PERMISSIONS.OFFICE_READ]);
+      const nothing = await seedStaff(seeded, 'nothing', [PERMISSIONS.OFFICE_PROFILE_READ]);
       const orders = await seedTemplateStaff(seeded, 'order-staff');
 
       for (const path of [

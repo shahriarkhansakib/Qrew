@@ -521,7 +521,7 @@ export function createPlatformAdminRouter(deps: {
     createAuthorizeMiddleware(
       deps.authorizationEngine,
       () => ({ kind: 'platform' }) as const,
-      PERMISSIONS.PLATFORM_STATUS_READ,
+      PERMISSIONS.PLATFORM_READ,
     ),
   );
 
@@ -550,7 +550,7 @@ export function createPlatformAdminRouter(deps: {
     createAuthorizeMiddleware(
       deps.authorizationEngine,
       () => ({ kind: 'platform' }) as const,
-      PERMISSIONS.PLATFORM_STATUS_READ,
+      PERMISSIONS.PLATFORM_READ,
     ),
   );
 
@@ -574,9 +574,7 @@ export function createPlatformAdminRouter(deps: {
 
   router.use('/api/v1/platform/admins', async (c, next) => {
     const permission =
-      c.req.method === 'GET'
-        ? PERMISSIONS.PLATFORM_STATUS_READ
-        : PERMISSIONS.PLATFORM_ADMINS_MANAGE;
+      c.req.method === 'GET' ? PERMISSIONS.PLATFORM_READ : PERMISSIONS.PLATFORM_MEMBER_ADD;
     const middleware = createAuthorizeMiddleware(
       deps.authorizationEngine,
       () => ({ kind: 'platform' }) as const,
@@ -630,7 +628,7 @@ export function createPlatformAdminRouter(deps: {
     createAuthorizeMiddleware(
       deps.authorizationEngine,
       () => ({ kind: 'platform' }) as const,
-      PERMISSIONS.PLATFORM_ADMINS_MANAGE,
+      PERMISSIONS.PLATFORM_MEMBER_ASSIGN_ROLE,
     ),
   );
 
@@ -659,7 +657,7 @@ export function createPlatformAdminRouter(deps: {
     createAuthorizeMiddleware(
       deps.authorizationEngine,
       () => ({ kind: 'platform' }) as const,
-      PERMISSIONS.PLATFORM_ADMINS_MANAGE,
+      PERMISSIONS.PLATFORM_MEMBER_REMOVE,
     ),
   );
 
@@ -691,7 +689,7 @@ export function createPlatformAdminRouter(deps: {
     createAuthorizeMiddleware(
       deps.authorizationEngine,
       () => ({ kind: 'platform' }) as const,
-      PERMISSIONS.PLATFORM_TENANTS_READ,
+      PERMISSIONS.PLATFORM_TENANT_READ,
     ),
   );
 
@@ -723,7 +721,7 @@ export function createPlatformAdminRouter(deps: {
     createAuthorizeMiddleware(
       deps.authorizationEngine,
       () => ({ kind: 'platform' }) as const,
-      PERMISSIONS.PLATFORM_TENANTS_READ,
+      PERMISSIONS.PLATFORM_TENANT_READ,
     ),
   );
 
@@ -755,7 +753,7 @@ export function createPlatformAdminRouter(deps: {
     createAuthorizeMiddleware(
       deps.authorizationEngine,
       () => ({ kind: 'platform' }) as const,
-      PERMISSIONS.PLATFORM_TENANTS_MANAGE,
+      PERMISSIONS.PLATFORM_TENANT_MANAGE,
     ),
   );
 

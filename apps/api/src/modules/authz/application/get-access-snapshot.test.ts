@@ -23,11 +23,11 @@ const OFFICE_A2 = asOfficeId('019535d9-3df7-79fb-b466-fa907fa17012');
 const OFFICE_B1 = asOfficeId('019535d9-3df7-79fb-b466-fa907fa17021');
 
 const ROLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
-  owner: ['tenant:read', 'office:read', 'office:manage'],
+  owner: ['tenant.read', 'office.profile.read', 'office.profile.update'],
   none: [],
   reader: ['office.commerce.product.read'],
   editor: ['office.commerce.product.read', 'office.commerce.product.update'],
-  members: ['tenant.member.read', 'office:read'],
+  members: ['tenant.member.read', 'office.profile.read'],
 };
 
 function makeIdentity(overrides: Partial<AuthenticatedIdentity> = {}): AuthenticatedIdentity {
@@ -172,7 +172,7 @@ describe('GetAccessSnapshotUseCase', () => {
 
       const snapshot = await useCase.forUniversalUser(makeIdentity());
 
-      const sorted = ['office:manage', 'office:read', 'tenant:read'];
+      const sorted = ['office.profile.read', 'office.profile.update', 'tenant.read'];
       expect(snapshot.grants).toEqual([
         { scope: { type: 'tenant', tenantId: TENANT_A }, permissions: sorted },
         { scope: { type: 'office', tenantId: TENANT_A, officeId: OFFICE_A1 }, permissions: sorted },
@@ -241,7 +241,7 @@ describe('GetAccessSnapshotUseCase', () => {
       expect(grant?.permissions).toEqual([
         'office.commerce.product.read',
         'office.commerce.product.update',
-        'office:read',
+        'office.profile.read',
         'tenant.member.read',
       ]);
     });

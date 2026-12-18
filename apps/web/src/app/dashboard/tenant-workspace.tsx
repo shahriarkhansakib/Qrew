@@ -248,10 +248,10 @@ export function TenantWorkspace({ initialContext }: TenantWorkspaceProps) {
   const pendingInvitesCount = invitations.filter((i) => i.status === 'pending').length;
   const currentTenantRole = roles.find((r) => r.key === tenant.roleKey);
   const canCreateOffice =
-    membership.permissions.includes('office:create') ||
+    membership.permissions.includes('office.create') ||
     (currentTenantRole
-      ? currentTenantRole.permissions.includes('office:create')
-      : offices.some((o) => o.permissions.includes('office:create')) ||
+      ? currentTenantRole.permissions.includes('office.create')
+      : offices.some((o) => o.permissions.includes('office.create')) ||
         tenant.roleKey === 'tenant_owner' ||
         tenant.roleKey === 'tenant_admin');
 

@@ -364,7 +364,7 @@ export function createTenancyRouter(
       deps.authorizationEngine,
       deps.actorSessionResolver,
       () => ({ kind: 'tenant', tenantId: asTenantId(parsed.data.tenantId) }) as const,
-      c.req.method === 'POST' ? PERMISSIONS.OFFICE_CREATE : PERMISSIONS.OFFICE_LIST,
+      c.req.method === 'POST' ? PERMISSIONS.OFFICE_CREATE : PERMISSIONS.OFFICE_READ,
     )(c, next);
   });
 
@@ -446,7 +446,7 @@ export function createTenancyRouter(
           tenantId: asTenantId(parsed.data.tenantId),
           officeId: asOfficeId(parsed.data.officeId),
         }) as const,
-      PERMISSIONS.OFFICE_READ,
+      PERMISSIONS.OFFICE_PROFILE_READ,
     )(c, next);
   });
 
@@ -485,14 +485,14 @@ export function createTenancyRouter(
         await deps.authorizationEngine.authorize({
           actor,
           scope: { kind: 'tenant', tenantId },
-          permission: PERMISSIONS.OFFICE_MANAGE,
+          permission: PERMISSIONS.OFFICE_PROFILE_UPDATE,
         });
       }
     } else {
       decision = await deps.authorizationEngine.authorize({
         actor,
         scope: { kind: 'office', tenantId, officeId },
-        permission: PERMISSIONS.OFFICE_MANAGE,
+        permission: PERMISSIONS.OFFICE_PROFILE_UPDATE,
       });
     }
 

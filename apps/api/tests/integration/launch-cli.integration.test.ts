@@ -32,7 +32,7 @@ describe('Launch CLIs: template roles and sample catalogue', () => {
   beforeAll(async () => {
     harness = await createTestHarness();
     templatesDir = await mkdtemp(path.join(tmpdir(), 'qrew-launch-'));
-    // The template as it was before `staff` and the office roles' `office:read`.
+    // The template as it was before `staff` and the office roles' `office.profile.read`.
     const old = JSON.parse(
       await readFile(path.join(DEFAULT_TEMPLATES_DIR, 'ecommerce-basic.json'), 'utf8'),
     ) as OnboardingTemplate;
@@ -40,7 +40,7 @@ describe('Launch CLIs: template roles and sample catalogue', () => {
       .filter((role) => role.key !== 'staff')
       .map((role) => ({
         ...role,
-        permissions: role.permissions.filter((permission) => permission !== 'office:read'),
+        permissions: role.permissions.filter((permission) => permission !== 'office.profile.read'),
       }));
     await writeFile(path.join(templatesDir, 'ecommerce-old.json'), JSON.stringify(old));
   });
@@ -258,7 +258,7 @@ describe('Launch CLIs: template roles and sample catalogue', () => {
       expect(await rowCounts()).toEqual(after);
     });
 
-    it('keeps a role the shop has edited, apart from adding office:read', async () => {
+    it('keeps a role the shop has edited, apart from adding office.profile.read', async () => {
       await onboard('test-shop', 'ecommerce-old');
       await harness.container.db.execute(
         sql`DELETE FROM role_permissions WHERE permission = 'office.commerce.order.update'
@@ -272,7 +272,7 @@ describe('Launch CLIs: template roles and sample catalogue', () => {
             WHERE r.key = 'order-staff'`,
       );
       const keys = permissions.map((row) => row.permission);
-      expect(keys).toContain('office:read');
+      expect(keys).toContain('office.profile.read');
       expect(keys).not.toContain('office.commerce.order.update');
     });
 

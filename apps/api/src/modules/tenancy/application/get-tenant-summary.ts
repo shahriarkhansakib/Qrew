@@ -53,8 +53,7 @@ export class GetTenantSummaryUseCase {
       tenantRoleIds.flatMap((id) => tenantRolesMap.get(id)?.permissions ?? []),
     );
 
-    const canReadOffices =
-      tenantPerms.has(PERMISSIONS.OFFICE_LIST) || tenantPerms.has('office.read');
+    const canReadOffices = tenantPerms.has(PERMISSIONS.OFFICE_READ);
     const canReadMembers = tenantPerms.has(PERMISSIONS.TENANT_MEMBER_READ);
     const hasTenantOrderRead = tenantPerms.has(PERMISSIONS.OFFICE_COMMERCE_ORDER_READ);
 
