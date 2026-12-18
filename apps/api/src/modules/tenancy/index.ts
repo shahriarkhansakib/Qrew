@@ -48,6 +48,7 @@ export { UpdateMemberStatusUseCase } from './application/update-member-status.js
 export { UpdateOfficeUseCase } from './application/update-office.js';
 export { UpdateOfficeAssignmentUseCase } from './application/update-office-assignment.js';
 export type {
+  ActiveOfficeMemberRolesRecord,
   AttachedRoleRecord,
   OfficeAssignmentRecord,
   OfficeCurrencyPort,

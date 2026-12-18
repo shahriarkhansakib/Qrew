@@ -110,6 +110,12 @@ export interface TenantMemberPasswordResetRecord {
   readonly createdAt: Date;
 }
 
+export interface ActiveOfficeMemberRolesRecord {
+  readonly membershipId: string;
+  readonly email: string;
+  readonly roleIds: readonly string[];
+}
+
 export interface OfficeAssignmentRecord {
   readonly id: string;
   readonly tenantId: TenantId;
@@ -385,6 +391,10 @@ export interface TenancyRepositoryPort {
     tenantId: TenantId,
     officeId: OfficeId,
   ): Promise<readonly OfficeAssignmentRecord[]>;
+  listActiveOfficeMemberRoles(
+    tenantId: TenantId,
+    officeId: OfficeId,
+  ): Promise<readonly ActiveOfficeMemberRolesRecord[]>;
   findOfficeAssignmentById(
     tenantId: TenantId,
     officeId: OfficeId,

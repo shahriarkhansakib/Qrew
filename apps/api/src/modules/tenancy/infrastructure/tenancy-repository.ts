@@ -16,6 +16,7 @@ import {
 } from '../../authz/index.js';
 import type {
   ActiveMembershipOfficeAssignment,
+  ActiveOfficeMemberRolesRecord,
   OfficeAssignmentRecord,
   OfficeEntity,
   PlatformSummaryStatsRecord,
@@ -1226,6 +1227,72 @@ export class DrizzleTenancyRepository
       .orderBy(asc(officeAssignments.createdAt));
 
     return rows.map((row) => this.toOfficeAssignmentRecord(row));
+  }
+
+  async listActiveOfficeMemberRoles(
+    tenantId: TenantId,
+    officeId: OfficeId,
+  ): Promise<readonly ActiveOfficeMemberRolesRecord[]> {
+    const [activeMemberships, officeRows] = await Promise.all([
+      this.db
+        .select({
+          membershipId: tenantMemberships.id,
+          roleId: tenantMemberships.roleId,
+          email: tenantMemberships.email,
+        })
+        .from(tenantMemberships)
+        .where(
+          and(eq(tenantMemberships.tenantId, tenantId), eq(tenantMemberships.status, 'active')),
+        ),
+      this.db
+        .select({
+          assignmentId: officeAssignments.id,
+          membershipId: officeAssignments.membershipId,
+          roleId: officeAssignments.roleId,
+          status: officeAssignments.status,
+        })
+        .from(officeAssignments)
+        .where(
+          and(eq(officeAssignments.tenantId, tenantId), eq(officeAssignments.officeId, officeId)),
+        ),
+    ]);
+
+    if (activeMemberships.length === 0) return [];
+
+    const assignmentByMembership = new Map(officeRows.map((row) => [row.membershipId, row]));
+    const eligible = activeMemberships.filter((member) => {
+      const assignment = assignmentByMembership.get(member.membershipId);
+      return !assignment || assignment.status === 'active';
+    });
+
+    if (eligible.length === 0) return [];
+
+    const membershipIds = eligible.map((m) => m.membershipId);
+    const activeAssignmentIds = eligible
+      .map((m) => assignmentByMembership.get(m.membershipId)?.assignmentId)
+      .filter((id): id is string => id !== undefined);
+
+    const [extraMemberRoles, extraOfficeRoles] = await Promise.all([
+      this.listAdditionalRolesForMemberships(tenantId, membershipIds),
+      activeAssignmentIds.length > 0
+        ? this.listAdditionalRolesForOfficeAssignments(tenantId, activeAssignmentIds)
+        : Promise.resolve(new Map<string, readonly string[]>()),
+    ]);
+
+    return eligible.map((member) => {
+      const assignment = assignmentByMembership.get(member.membershipId);
+      return {
+        membershipId: member.membershipId,
+        email: member.email,
+        roleIds: [
+          member.roleId,
+          ...(extraMemberRoles.get(member.membershipId) ?? []),
+          ...(assignment
+            ? [assignment.roleId, ...(extraOfficeRoles.get(assignment.assignmentId) ?? [])]
+            : []),
+        ],
+      };
+    });
   }
 
   async findOfficeAssignmentById(

@@ -8,14 +8,17 @@ import type {
   StorefrontProductListDto,
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
+import type { EmailOutboundPort } from '../../../shared/email-port.js';
 import {
   BadRequestError,
   ConflictError,
   type ErrorDetail,
   ForbiddenError,
 } from '../../../shared/errors.js';
+import type { AppLogger } from '../../../shared/logger.js';
 import type { ObjectStoragePort } from '../../../shared/object-storage-port.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
+import { PERMISSIONS } from '../../authz/index.js';
 import type {
   FieldDefinitionRecord,
   FieldDefinitionRepositoryPort,
@@ -28,6 +31,7 @@ import type { ProductImageRepositoryPort } from '../domain/product-images.js';
 import { productNotFound } from '../domain/products.js';
 import {
   type CatalogueProduct,
+  type OrderNotificationRecipientPort,
   type StoreDirectoryPort,
   type StorefrontCataloguePort,
   type StorefrontChannelRecord,
@@ -53,6 +57,10 @@ export interface StorefrontUseCaseDeps {
   readonly images: ProductImageRepositoryPort;
   /** `null` when object storage is not configured. */
   readonly storage: ObjectStoragePort | null;
+  readonly recipients: OrderNotificationRecipientPort;
+  readonly emailPort: EmailOutboundPort;
+  readonly webPublicOrigin: string;
+  readonly logger: AppLogger;
 }
 
 /** A request that passed the key and origin checks. Its channel is its whole scope. */
@@ -263,6 +271,17 @@ export class StorefrontCheckoutUseCase {
       } catch (error) {
         throw withoutStockNumbers(error, request.lines);
       }
+
+      const itemCount = order.lines.reduce((sum, line) => sum + line.quantity, 0);
+      void this.notifyOfficeStaff({
+        channel,
+        orderId: created.id,
+        orderNumber: created.number,
+        totalMinor: created.totalMinor,
+        currency: created.currency,
+        itemCount,
+        district: order.district,
+      });
     }
     return {
       orderNumber: created.number,
@@ -270,6 +289,70 @@ export class StorefrontCheckoutUseCase {
       totalMinor: created.totalMinor,
       currency: created.currency,
     };
+  }
+
+  private async notifyOfficeStaff(input: {
+    readonly channel: StorefrontChannelRecord;
+    readonly orderId: string;
+    readonly orderNumber: number;
+    readonly totalMinor: number;
+    readonly currency: string;
+    readonly itemCount: number;
+    readonly district: string;
+  }): Promise<void> {
+    try {
+      const target = await this.deps.recipients.resolveNotificationTarget({
+        tenantId: input.channel.tenantId,
+        officeId: input.channel.officeId,
+        permission: PERMISSIONS.OFFICE_COMMERCE_ORDER_READ,
+      });
+      if (!target || target.emails.length === 0) return;
+
+      const totalFormatted = formatOrderTotal(input.totalMinor, input.currency);
+      const itemLabel = input.itemCount === 1 ? '1 item' : `${input.itemCount} items`;
+      const adminUrl = `${this.deps.webPublicOrigin}/office/${encodeURIComponent(target.tenantSlug)}/${encodeURIComponent(target.officeSlug)}/orders`;
+      const subject = `New web order #${input.orderNumber} (${totalFormatted})`;
+      const text = [
+        `A new web order (#${input.orderNumber}) has been placed.`,
+        `Total: ${totalFormatted}`,
+        `Items: ${itemLabel}`,
+        `District: ${input.district}`,
+        `View orders: ${adminUrl}`,
+      ].join('\n');
+      const html = [
+        `<p>A new web order (<strong>#${input.orderNumber}</strong>) has been placed.</p>`,
+        `<ul>`,
+        `<li><strong>Total:</strong> ${escapeHtml(totalFormatted)}</li>`,
+        `<li><strong>Items:</strong> ${escapeHtml(itemLabel)}</li>`,
+        `<li><strong>District:</strong> ${escapeHtml(input.district)}</li>`,
+        `</ul>`,
+        `<p><a href="${escapeHtml(adminUrl)}">View orders in Qrew</a></p>`,
+      ].join('');
+
+      const results = await Promise.allSettled(
+        target.emails.map((to) =>
+          this.deps.emailPort.sendEmail({
+            to,
+            subject,
+            text,
+            html,
+          }),
+        ),
+      );
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          this.deps.logger.warn(
+            { err: result.reason, orderId: input.orderId, officeId: input.channel.officeId },
+            'Failed to send new web order notification email',
+          );
+        }
+      }
+    } catch (error) {
+      this.deps.logger.warn(
+        { err: error, orderId: input.orderId, officeId: input.channel.officeId },
+        'Failed to dispatch new web order notifications',
+      );
+    }
   }
 
   /** An existing customer is left as it is: a guest cannot prove who they are. */
@@ -314,4 +397,23 @@ export class StorefrontCheckoutUseCase {
       },
     };
   }
+}
+
+function formatOrderTotal(totalMinor: number, currency: string): string {
+  try {
+    const formatter = new Intl.NumberFormat('en-US', { style: 'currency', currency });
+    const exponent = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+    return formatter.format(totalMinor / 10 ** exponent);
+  } catch {
+    return `${(totalMinor / 100).toFixed(2)} ${currency}`;
+  }
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
 }

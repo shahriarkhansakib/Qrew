@@ -74,6 +74,7 @@ import {
   StockService,
   type StoreDirectoryPort,
   StorefrontCheckoutUseCase,
+  type StorefrontUseCaseDeps,
   type TurnstileVerifierPort,
   UpdateCustomerUseCase,
   UpdateFieldDefinitionUseCase,
@@ -505,7 +506,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     },
   };
   const storefrontChannelRepo = new DrizzleStorefrontChannelRepository(db);
-  const storefrontDeps = {
+  const storefrontDeps: StorefrontUseCaseDeps = {
     images: productImageRepo,
     storage: objectStorage,
     channels: storefrontChannelRepo,
@@ -524,6 +525,36 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
         logger,
       }),
     auditLog,
+    recipients: {
+      resolveNotificationTarget: async ({ tenantId, officeId, permission }) => {
+        const [tenant, office, members] = await Promise.all([
+          tenancyRepo.findTenantById(tenantId),
+          tenancyRepo.findOfficeById(tenantId, officeId),
+          tenancyRepo.listActiveOfficeMemberRoles(tenantId, officeId),
+        ]);
+        if (!tenant || !office || members.length === 0) return null;
+        const rolesMap = await authzRepo.findRolesWithPermissionsByIds(
+          members.flatMap((member) => member.roleIds),
+        );
+        const emails = new Set<string>();
+        for (const member of members) {
+          const permitted = member.roleIds.some((roleId) =>
+            rolesMap.get(roleId)?.permissions.includes(permission),
+          );
+          if (permitted && member.email.trim()) {
+            emails.add(member.email.trim().toLowerCase());
+          }
+        }
+        return {
+          tenantSlug: tenant.slug,
+          officeSlug: office.slug,
+          emails: [...emails],
+        };
+      },
+    },
+    emailPort,
+    webPublicOrigin: env.WEB_PUBLIC_ORIGIN,
+    logger,
   };
   const authenticateStorefront = new AuthenticateStorefrontUseCase(storefrontDeps);
   const getStorefrontCatalog = new GetStorefrontCatalogUseCase(storefrontDeps);
