@@ -12,7 +12,7 @@ import { buildOfficeWithRole } from './office-access.js';
 
 /**
  * Lists all active offices in a tenant that the caller is authorized to enter,
- * combining tenant-wide office visibility (`office:list`/`office:read`) with
+ * combining tenant-wide office visibility (`office.read`/`office.profile.read`) with
  * explicit active office assignments (`office_assignments`).
  */
 export class ListAccessibleOfficesUseCase {
@@ -92,8 +92,8 @@ export class ListAccessibleOfficesUseCase {
     ]);
 
     const hasTenantOfficeVisibility =
-      combinedTenantPermissions.has(PERMISSIONS.OFFICE_LIST) ||
-      combinedTenantPermissions.has(PERMISSIONS.OFFICE_READ);
+      combinedTenantPermissions.has(PERMISSIONS.OFFICE_READ) ||
+      combinedTenantPermissions.has(PERMISSIONS.OFFICE_PROFILE_READ);
 
     const accessible: OfficeWithRole[] = [];
     for (const office of offices) {
@@ -105,13 +105,8 @@ export class ListAccessibleOfficesUseCase {
             .filter((r): r is NonNullable<typeof r> => Boolean(r))
         : [];
       const hasOfficeRead =
-        officeRole?.permissions.includes(PERMISSIONS.OFFICE_READ) ||
-        officeRole?.permissions.includes('office.profile.read') ||
-        officeAdditionalRoles.some(
-          (r) =>
-            r.permissions.includes(PERMISSIONS.OFFICE_READ) ||
-            r.permissions.includes('office.profile.read'),
-        );
+        officeRole?.permissions.includes(PERMISSIONS.OFFICE_PROFILE_READ) ||
+        officeAdditionalRoles.some((r) => r.permissions.includes(PERMISSIONS.OFFICE_PROFILE_READ));
 
       if (!hasTenantOfficeVisibility && !hasOfficeRead) {
         continue;

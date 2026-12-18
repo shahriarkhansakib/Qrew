@@ -47,7 +47,7 @@ function createFakeAuthzRepo(
       if (roleId === 'role-office-manager') {
         return {
           key: 'office_manager',
-          permissions: [PERMISSIONS.OFFICE_READ, PERMISSIONS.OFFICE_MANAGE],
+          permissions: [PERMISSIONS.OFFICE_PROFILE_READ, PERMISSIONS.OFFICE_PROFILE_UPDATE],
         };
       }
       if (roleId === 'role-minimal') {
@@ -59,7 +59,7 @@ function createFakeAuthzRepo(
       if (roleId === 'role-extra-tenant') {
         return {
           key: 'ops-coordinator',
-          permissions: [PERMISSIONS.TENANT_MEMBER_READ, PERMISSIONS.OFFICE_LIST],
+          permissions: [PERMISSIONS.TENANT_MEMBER_READ, PERMISSIONS.OFFICE_READ],
         };
       }
       if (roleId === 'role-extra-office') {
@@ -218,14 +218,14 @@ describe('AuthorizationEngine', () => {
       engine.authorize({
         identity: makeIdentity({ mfaEnabled: false }),
         scope: { kind: 'platform' },
-        permission: PERMISSIONS.PLATFORM_STATUS_READ,
+        permission: PERMISSIONS.PLATFORM_READ,
       }),
     ).rejects.toMatchObject({ code: 'PLATFORM_MFA_REQUIRED', statusCode: 403 });
 
     const decision = await engine.authorize({
       identity: makeIdentity({ mfaEnabled: true }),
       scope: { kind: 'platform' },
-      permission: PERMISSIONS.PLATFORM_ADMINS_MANAGE,
+      permission: PERMISSIONS.PLATFORM_MEMBER_ADD,
     });
 
     expect(decision.roleKey).toBe('super_admin');
@@ -318,7 +318,7 @@ describe('AuthorizationEngine', () => {
     const devDecision = await devEngine.authorize({
       identity: makeIdentity({ mfaEnabled: false }),
       scope: { kind: 'platform' },
-      permission: PERMISSIONS.PLATFORM_STATUS_READ,
+      permission: PERMISSIONS.PLATFORM_READ,
     });
     expect(devDecision.roleKey).toBe('super_admin');
   });
@@ -355,7 +355,7 @@ describe('AuthorizationEngine', () => {
     const decision = await engine.authorize({
       identity: makeIdentity(),
       scope: { kind: 'office', tenantId, officeId },
-      permission: PERMISSIONS.OFFICE_MANAGE,
+      permission: PERMISSIONS.OFFICE_PROFILE_UPDATE,
     });
 
     expect(decision.roleKey).toBe('office_manager');
@@ -497,7 +497,7 @@ describe('AuthorizationEngine', () => {
     const officeDecision = await engine.authorize({
       actor: memberActor,
       scope: { kind: 'office', tenantId, officeId },
-      permission: PERMISSIONS.OFFICE_MANAGE,
+      permission: PERMISSIONS.OFFICE_PROFILE_UPDATE,
     });
     expect(officeDecision.roleKey).toBe('office_manager');
 
@@ -505,7 +505,7 @@ describe('AuthorizationEngine', () => {
       engine.authorize({
         actor: memberActor,
         scope: { kind: 'platform' },
-        permission: PERMISSIONS.PLATFORM_STATUS_READ,
+        permission: PERMISSIONS.PLATFORM_READ,
       }),
     ).rejects.toBeInstanceOf(ForbiddenError);
 

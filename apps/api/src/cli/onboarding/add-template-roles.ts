@@ -59,7 +59,7 @@ function parseFlags(argv: readonly string[]) {
 
 /**
  * Brings one office of an existing shop up to its template's roles, in one transaction.
- * It creates missing roles and adds `office:read` to template office roles that lack it.
+ * It creates missing roles and adds `office.profile.read` to template office roles that lack it.
  * It changes no other permission, so the shop's own edits to a role stay.
  */
 export async function runAddTemplateRoles(
@@ -95,8 +95,8 @@ export async function runAddTemplateRoles(
       const needsOfficeRead =
         existing !== null &&
         role.scope === 'office' &&
-        role.permissions.includes(PERMISSIONS.OFFICE_READ) &&
-        !existing.permissions.includes(PERMISSIONS.OFFICE_READ);
+        role.permissions.includes(PERMISSIONS.OFFICE_PROFILE_READ) &&
+        !existing.permissions.includes(PERMISSIONS.OFFICE_PROFILE_READ);
       // Inviting someone as `staff` must not hand out rights the shop once gave that key.
       const overreaches =
         existing !== null && role.permissions.length === 0 && existing.permissions.length > 0;
@@ -117,7 +117,7 @@ export async function runAddTemplateRoles(
         // Adds the one row: rewriting the set would undo a permission change made meanwhile.
         await resolveDbExecutor(db, tx)
           .insert(rolePermissions)
-          .values({ id: generateId(), roleId, permission: PERMISSIONS.OFFICE_READ })
+          .values({ id: generateId(), roleId, permission: PERMISSIONS.OFFICE_PROFILE_READ })
           .onConflictDoNothing();
       } else {
         const created = await authzRepo.insertCustomRole(
@@ -149,7 +149,7 @@ export async function runAddTemplateRoles(
             ...(existing
               ? {
                   previousPermissions: existing.permissions,
-                  newPermissions: [...existing.permissions, PERMISSIONS.OFFICE_READ].sort(),
+                  newPermissions: [...existing.permissions, PERMISSIONS.OFFICE_PROFILE_READ].sort(),
                 }
               : { permissions: role.permissions }),
           },

@@ -7,7 +7,7 @@ Platform-level administration, security settings, subscription plans, and tenant
 - [application/](application/): platform admin provisioning, status updates, security policy, platform summary, paginated tenant/office oversight, and subscription plans CRUD + reset (`/api/v1/platform/subscription-plans*`).
 - [domain/](domain/): bootstrap, `PlatformTenantOversightPort`, and `SubscriptionPlansRepositoryPort` + built-in plan seeds (`Starter`, `Standard`, `Professional`, `Enterprise`).
 - [infrastructure/](infrastructure/): `subscription_plans` Drizzle schema (`schema.ts`) and `DrizzleSubscriptionPlansRepository`.
-- [http/routes.ts](http/routes.ts): OpenAPI routes guarded by `platform` scope permissions (`platform:tenants:read`, `platform:tenants:manage`, `platform.plan.read`, `platform.plan.update`, etc.).
+- [http/routes.ts](http/routes.ts): OpenAPI routes guarded by `platform` scope permissions (`platform.tenant.read`, `platform.tenant.manage`, `platform.plan.read`, `platform.plan.update`, etc.).
 
 ## How
 

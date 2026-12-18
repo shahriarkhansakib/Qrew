@@ -9,32 +9,29 @@ import {
   SYSTEM_ROLE_DEFINITIONS,
   type SystemTenantRoleKey,
 } from '../../src/modules/authz/index.js';
-import { rolePermissions } from '../../src/modules/authz/infrastructure/schema.js';
+import { permissions, rolePermissions } from '../../src/modules/authz/infrastructure/schema.js';
+import { generateId } from '../../src/shared/id.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const MIGRATION_PATH = path.resolve(
   import.meta.dirname,
-  '../../drizzle/0020_backfill_dot_permission_grants.sql',
+  '../../drizzle/0021_retire_colon_permissions.sql',
 );
 
-const ALL_NEW_DOT_KEYS = [
-  'platform.read',
-  'platform.member.add',
-  'platform.member.assign_role',
-  'platform.member.remove',
-  'platform.tenant.read',
-  'platform.tenant.manage',
-  'tenant.read',
-  'tenant.update',
-  'office.create',
-  'office.read',
-  'office.profile.read',
-  'office.profile.update',
-  'office.settings.read',
-  'office.settings.update',
+const RETIRED_COLON_KEYS = [
+  'platform:status:read',
+  'platform:admins:manage',
+  'platform:tenants:read',
+  'platform:tenants:manage',
+  'tenant:read',
+  'tenant:manage',
+  'office:create',
+  'office:list',
+  'office:read',
+  'office:manage',
 ] as const;
 
-describe('Dot permission catalog migration & Phase 1 compatibility', () => {
+describe('Dot permission catalog migration & Phase 2 retirement', () => {
   let harness: TestHarness;
   let migrationSql: string;
 
@@ -79,94 +76,89 @@ describe('Dot permission catalog migration & Phase 1 compatibility', () => {
   }
 
   describe('happy paths', () => {
-    it('backfills Table A dot equivalents and office.settings.* onto system and custom roles while keeping colon keys', async () => {
-      const { authzRepo, tenancyRepo, db } = harness.container;
+    it('seeds system roles with dot-only keys and returns zero colon keys from GET /api/v1/permissions', async () => {
+      const { authzRepo, tenancyRepo } = harness.container;
       const systemRoles = await authzRepo.ensureSystemRolesSeeded();
       const tenant = await tenancyRepo.insertTenant({ name: 'Acme', slug: 'acme' });
-
-      const customTenantRole = await authzRepo.insertCustomRole({
-        tenantId: asTenantId(tenant.id),
-        officeId: null,
-        scopeType: 'tenant',
-        key: 'legacy-tenant-mgr',
-        name: 'Legacy Tenant Manager',
-        permissions: [
-          'tenant:read',
-          'tenant:manage',
-          'office:create',
-          'office:list',
-          'office:manage',
-        ],
-      });
-
-      // Simulate a pre-migration database where system roles only had colon/pre-existing keys.
-      await db
-        .delete(rolePermissions)
-        .where(inArray(rolePermissions.permission, [...ALL_NEW_DOT_KEYS]));
-
-      await db.execute(sql.raw(migrationSql));
 
       for (const roleKey of Object.keys(systemRoles) as SystemTenantRoleKey[]) {
         const stored = await getPermissionsForRole(systemRoles[roleKey]);
         const expected = [...new Set(SYSTEM_ROLE_DEFINITIONS[roleKey].permissions)].sort();
         expect(stored, `System role ${roleKey}`).toEqual(expected);
+        for (const perm of stored) {
+          expect(perm).not.toContain(':');
+        }
       }
 
-      const customPerms = await getPermissionsForRole(customTenantRole.id);
-      expect(customPerms).toEqual(
-        [
-          'office.create',
-          'office.profile.update',
-          'office.read',
-          'office.settings.read',
-          'office.settings.update',
-          'office:create',
-          'office:list',
-          'office:manage',
-          'tenant.read',
-          'tenant.update',
-          'tenant:manage',
-          'tenant:read',
-        ].sort(),
-      );
+      for (const perm of PLATFORM_ROLE_PERMISSIONS.super_admin) {
+        expect(perm).not.toContain(':');
+      }
+      for (const perm of PLATFORM_ROLE_PERMISSIONS.platform_admin) {
+        expect(perm).not.toContain(':');
+      }
 
-      // Platform roles are evaluated from policy.ts; verify they still hold colon + dot keys.
-      expect(PLATFORM_ROLE_PERMISSIONS.super_admin).toContain('platform:status:read');
-      expect(PLATFORM_ROLE_PERMISSIONS.super_admin).toContain('platform.read');
+      const owner = await signInVerifiedUser('owner@acme.test');
+      await tenancyRepo.insertMembership({
+        tenantId: asTenantId(tenant.id),
+        userId: asUserId(owner.userId),
+        email: 'owner@acme.test',
+        name: 'Owner',
+        roleId: systemRoles.tenant_owner,
+      });
+
+      const catalogRes = await harness.app.request('/api/v1/permissions', {
+        headers: { cookie: owner.cookie },
+      });
+      expect(catalogRes.status).toBe(200);
+      const catalogBody = (await catalogRes.json()) as Array<{ key: string }>;
+      expect(catalogBody.length).toBeGreaterThan(0);
+      for (const item of catalogBody) {
+        expect(item.key).not.toContain(':');
+      }
     });
 
-    it('allows a user with only a colon key to pass existing colon-guarded routes', async () => {
+    it('allows guarded tenant and office routes with dot keys', async () => {
       const { authzRepo, tenancyRepo } = harness.container;
       const tenant = await tenancyRepo.insertTenant({ name: 'Beta', slug: 'beta' });
-      await tenancyRepo.insertOffice({ tenantId: tenant.id, name: 'HQ', slug: 'hq' });
+      const office = await tenancyRepo.insertOffice({
+        tenantId: tenant.id,
+        name: 'HQ',
+        slug: 'hq',
+      });
 
-      const colonOnlyRole = await authzRepo.insertCustomRole({
+      const dotTenantRole = await authzRepo.insertCustomRole({
         tenantId: asTenantId(tenant.id),
         officeId: null,
         scopeType: 'tenant',
-        key: 'colon-office-lister',
-        name: 'Colon Office Lister',
-        permissions: ['office:list'],
+        key: 'dot-office-lister',
+        name: 'Dot Office Lister',
+        permissions: ['office.read', 'office.profile.read'],
       });
 
-      const user = await signInVerifiedUser('colon@beta.test');
+      const user = await signInVerifiedUser('dot@beta.test');
       await tenancyRepo.insertMembership({
         tenantId: asTenantId(tenant.id),
         userId: asUserId(user.userId),
-        email: 'colon@beta.test',
-        name: 'Colon User',
-        roleId: colonOnlyRole.id,
+        email: 'dot@beta.test',
+        name: 'Dot User',
+        roleId: dotTenantRole.id,
       });
 
-      const res = await harness.app.request(`/api/v1/tenants/${tenant.id}/offices`, {
+      const listRes = await harness.app.request(`/api/v1/tenants/${tenant.id}/offices`, {
         headers: { cookie: user.cookie },
       });
-      expect(res.status).toBe(200);
+      expect(listRes.status).toBe(200);
+
+      const detailRes = await harness.app.request(
+        `/api/v1/tenants/${tenant.id}/offices/${office.id}`,
+        { headers: { cookie: user.cookie } },
+      );
+      expect(detailRes.status).toBe(200);
     });
   });
 
   describe('edge cases', () => {
-    it('is idempotent when the backfill migration runs twice and does not widen office:read into office.settings.*', async () => {
+    it('retires colon grants on custom roles while preserving dot equivalents and is idempotent', async () => {
       const { authzRepo, tenancyRepo, db } = harness.container;
       await authzRepo.ensureSystemRolesSeeded();
       const tenant = await tenancyRepo.insertTenant({ name: 'Gamma', slug: 'gamma' });
@@ -176,57 +168,173 @@ describe('Dot permission catalog migration & Phase 1 compatibility', () => {
         slug: 'branch',
       });
 
-      const readOnlyOfficeRole = await authzRepo.insertCustomRole({
+      // Create empty custom roles and insert legacy colon rows directly in DB to simulate pre-0021 state.
+      const legacyTenantRole = await authzRepo.insertCustomRole({
+        tenantId: asTenantId(tenant.id),
+        officeId: null,
+        scopeType: 'tenant',
+        key: 'legacy-tenant-mgr',
+        name: 'Legacy Tenant Manager',
+        permissions: [],
+      });
+      const legacyOfficeRole = await authzRepo.insertCustomRole({
         tenantId: asTenantId(tenant.id),
         officeId: office.id,
         scopeType: 'office',
         key: 'legacy-office-reader',
         name: 'Legacy Office Reader',
-        permissions: ['office:read'],
+        permissions: [],
       });
+
+      await db.insert(rolePermissions).values([
+        { id: generateId(), roleId: legacyTenantRole.id, permission: 'tenant:read' },
+        { id: generateId(), roleId: legacyTenantRole.id, permission: 'tenant:manage' },
+        { id: generateId(), roleId: legacyTenantRole.id, permission: 'office:create' },
+        { id: generateId(), roleId: legacyTenantRole.id, permission: 'office:list' },
+        { id: generateId(), roleId: legacyTenantRole.id, permission: 'office:manage' },
+        { id: generateId(), roleId: legacyOfficeRole.id, permission: 'office:read' },
+      ]);
+
+      await db
+        .insert(permissions)
+        .values({
+          id: generateId(),
+          catalogCode: 'SYS_000007',
+          key: 'office:read',
+          scopeType: 'office',
+          moduleKey: 'Tenancy',
+          description: 'Legacy colon key',
+          isActive: true,
+        })
+        .onConflictDoNothing();
 
       await db.execute(sql.raw(migrationSql));
       const countAfterFirst = await db.select().from(rolePermissions);
-      const permsAfterFirst = await getPermissionsForRole(readOnlyOfficeRole.id);
+      const tenantPermsFirst = await getPermissionsForRole(legacyTenantRole.id);
+      const officePermsFirst = await getPermissionsForRole(legacyOfficeRole.id);
 
       await db.execute(sql.raw(migrationSql));
       const countAfterSecond = await db.select().from(rolePermissions);
-      const permsAfterSecond = await getPermissionsForRole(readOnlyOfficeRole.id);
+      const tenantPermsSecond = await getPermissionsForRole(legacyTenantRole.id);
+      const officePermsSecond = await getPermissionsForRole(legacyOfficeRole.id);
 
       expect(countAfterSecond).toHaveLength(countAfterFirst.length);
-      expect(permsAfterSecond).toEqual(permsAfterFirst);
-      expect(permsAfterSecond).toEqual(['office.profile.read', 'office:read']);
+      expect(tenantPermsSecond).toEqual(tenantPermsFirst);
+      expect(tenantPermsSecond).toEqual([
+        'office.create',
+        'office.profile.update',
+        'office.read',
+        'office.settings.read',
+        'office.settings.update',
+        'tenant.read',
+        'tenant.update',
+      ]);
+      expect(officePermsSecond).toEqual(officePermsFirst);
+      expect(officePermsSecond).toEqual(['office.profile.read']);
+
+      const remainingColonGrants = await db
+        .select()
+        .from(rolePermissions)
+        .where(inArray(rolePermissions.permission, [...RETIRED_COLON_KEYS]));
+      expect(remainingColonGrants).toHaveLength(0);
+
+      const remainingColonCatalog = await db
+        .select()
+        .from(permissions)
+        .where(inArray(permissions.key, [...RETIRED_COLON_KEYS]));
+      expect(remainingColonCatalog).toHaveLength(0);
     });
   });
 
   describe('error cases', () => {
-    it('still requires the colon key on existing colon-guarded routes in Phase 1', async () => {
-      const { authzRepo, tenancyRepo } = harness.container;
+    it('refuses requests with 403 when a role holds only a retired colon grant', async () => {
+      const { authzRepo, tenancyRepo, db } = harness.container;
       const tenant = await tenancyRepo.insertTenant({ name: 'Delta', slug: 'delta' });
-      await tenancyRepo.insertOffice({ tenantId: tenant.id, name: 'Main', slug: 'main' });
+      const office = await tenancyRepo.insertOffice({
+        tenantId: tenant.id,
+        name: 'Main',
+        slug: 'main',
+      });
 
-      const dotOnlyRole = await authzRepo.insertCustomRole({
+      const colonOnlyRole = await authzRepo.insertCustomRole({
         tenantId: asTenantId(tenant.id),
         officeId: null,
         scopeType: 'tenant',
-        key: 'dot-office-lister',
-        name: 'Dot Office Lister',
-        permissions: ['office.read'],
+        key: 'colon-only-role',
+        name: 'Colon Only Role',
+        permissions: [],
       });
+      await db.insert(rolePermissions).values([
+        { id: generateId(), roleId: colonOnlyRole.id, permission: 'office:list' },
+        { id: generateId(), roleId: colonOnlyRole.id, permission: 'office:read' },
+      ]);
 
-      const user = await signInVerifiedUser('dot@delta.test');
+      const user = await signInVerifiedUser('colon@delta.test');
       await tenancyRepo.insertMembership({
         tenantId: asTenantId(tenant.id),
         userId: asUserId(user.userId),
-        email: 'dot@delta.test',
-        name: 'Dot User',
-        roleId: dotOnlyRole.id,
+        email: 'colon@delta.test',
+        name: 'Colon User',
+        roleId: colonOnlyRole.id,
       });
 
-      const res = await harness.app.request(`/api/v1/tenants/${tenant.id}/offices`, {
+      const listRes = await harness.app.request(`/api/v1/tenants/${tenant.id}/offices`, {
         headers: { cookie: user.cookie },
       });
-      expect(res.status).toBe(403);
+      expect(listRes.status).toBe(403);
+
+      const detailRes = await harness.app.request(
+        `/api/v1/tenants/${tenant.id}/offices/${office.id}`,
+        { headers: { cookie: user.cookie } },
+      );
+      expect(detailRes.status).toBe(403);
+    });
+
+    it('rejects retired colon keys and unknown keys with 422 VALIDATION_ERROR on custom role creation', async () => {
+      const { authzRepo, tenancyRepo } = harness.container;
+      const systemRoles = await authzRepo.ensureSystemRolesSeeded();
+      const tenant = await tenancyRepo.insertTenant({ name: 'Echo', slug: 'echo' });
+
+      const owner = await signInVerifiedUser('owner@echo.test');
+      await tenancyRepo.insertMembership({
+        tenantId: asTenantId(tenant.id),
+        userId: asUserId(owner.userId),
+        email: 'owner@echo.test',
+        name: 'Owner',
+        roleId: systemRoles.tenant_owner,
+      });
+
+      const retiredKeyRes = await harness.app.request(`/api/v1/tenants/${tenant.id}/roles`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: harness.env.WEB_PUBLIC_ORIGIN,
+          cookie: owner.cookie,
+        },
+        body: JSON.stringify({
+          key: 'bad-colon-role',
+          name: 'Bad Colon Role',
+          scopeType: 'tenant',
+          permissions: ['office:list'],
+        }),
+      });
+      expect(retiredKeyRes.status).toBe(422);
+
+      const unknownKeyRes = await harness.app.request(`/api/v1/tenants/${tenant.id}/roles`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: harness.env.WEB_PUBLIC_ORIGIN,
+          cookie: owner.cookie,
+        },
+        body: JSON.stringify({
+          key: 'bad-unknown-role',
+          name: 'Bad Unknown Role',
+          scopeType: 'tenant',
+          permissions: ['office.nonexistent.read'],
+        }),
+      });
+      expect(unknownKeyRes.status).toBe(422);
     });
   });
 });

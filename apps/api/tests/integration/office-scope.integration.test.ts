@@ -198,7 +198,7 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
     });
     expect(tenantBRes.status).toBe(201);
 
-    // Owner creates minimal tenant role (`tenant:read` ONLY — lacks `office:list` & `tenant.member.read`)
+    // Owner creates minimal tenant role (`tenant.read` ONLY — lacks `office.read` & `tenant.member.read`)
     const minimalRoleRes = await harness.app.request(`/api/v1/tenants/${tenantA.id}/roles`, {
       method: 'POST',
       headers: {
@@ -210,7 +210,7 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
         key: 'minimal-member',
         name: 'Minimal Member',
         scopeType: 'tenant',
-        permissions: ['tenant:read'],
+        permissions: ['tenant.read'],
       }),
     });
     expect(minimalRoleRes.status).toBe(201);
@@ -237,7 +237,7 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
           key: 'dhaka-super',
           name: 'Dhaka Super',
           permissions: [
-            'office:read',
+            'office.profile.read',
             'office.role.read',
             'office.role.create',
             'office.role.update',
@@ -263,7 +263,7 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
         body: JSON.stringify({
           key: 'ctg-only-role',
           name: 'Chattogram Only',
-          permissions: ['office:read'],
+          permissions: ['office.profile.read'],
         }),
       },
     );
@@ -340,7 +340,7 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
       error: { code: 'PLATFORM_ADMIN_CUSTOMER_ACCESS_DENIED' },
     });
 
-    // 3. my-offices discovery: manager/member lack tenant-wide `office:list` (GET /offices -> 403)
+    // 3. my-offices discovery: manager/member lack tenant-wide `office.read` (GET /offices -> 403)
     // yet my-offices returns ONLY their assigned Dhaka office (hiding Chattogram)
     const managerTenantOffices = await harness.app.request(
       `/api/v1/tenants/${tenantA.id}/offices`,
@@ -565,7 +565,7 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
         body: JSON.stringify({
           key: 'crm-viewer',
           name: 'CRM Viewer',
-          permissions: ['office:read', 'office.crm.contact.read'],
+          permissions: ['office.profile.read', 'office.crm.contact.read'],
         }),
       },
     );

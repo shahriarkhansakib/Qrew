@@ -65,7 +65,7 @@ Canonical business and security vocabulary for Qrew. All modules, API contracts,
 - **Implementation context:** `roles` and `role_permissions` tables (`isSystem`, `scopeType`, optional `tenantId`), plus `PLATFORM_ROLE_PERMISSIONS` (`super_admin`, `platform_admin`) and `SYSTEM_ROLE_DEFINITIONS` (`tenant_owner`, `tenant_admin`, `office_manager`, `office_member`).
 
 ### 13. Permission
-- **Canonical definition:** An atomic capability token naming a concrete allowed action on a domain resource (for example, `office:create` or `platform:admins:manage`).
+- **Canonical definition:** An atomic capability token naming a concrete allowed action on a domain resource (for example, `office.create` or `platform.member.add`).
 - **Important distinctions:** Governs actor authority (**Authorization**), not commercial plan availability (**Entitlement**).
 - **Implementation context:** Typed `PERMISSIONS` registry and `Permission` union in `apps/api/src/modules/authz/domain/policy.ts`.
 

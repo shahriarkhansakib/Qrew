@@ -126,8 +126,8 @@ test('creates tenant-local account via Mailpit invite, blocks duplicate invites 
     await ownerPage.getByTestId('nav-tab-roles').click();
     await ownerPage.getByLabel('Role name').fill('Ops Viewer');
     await ownerPage.getByLabel('Role key').fill(customRoleKey);
-    await ownerPage.locator('#perm-filter').fill('office:list');
-    await ownerPage.getByLabel('office:list').check();
+    await ownerPage.locator('#perm-filter').fill('office.read');
+    await ownerPage.getByLabel('office.read').check();
     await ownerPage.getByTestId('create-custom-role-btn').click();
     await expect(ownerPage.getByTestId(`role-row-${customRoleKey}`)).toBeVisible();
 
@@ -177,8 +177,8 @@ test('creates tenant-local account via Mailpit invite, blocks duplicate invites 
     await expect(ownerPage.getByTestId('custom-roles-member-dialog')).toBeVisible();
     await ownerPage.getByTestId('dialog-create-role-name').fill('Office Creator Extra');
     await ownerPage.getByTestId('dialog-create-role-key').fill(extraTenantRoleKey);
-    await ownerPage.getByTestId('dialog-create-role-perm-filter').fill('office:create');
-    await ownerPage.getByTestId('dialog-perm-checkbox-office:create').check();
+    await ownerPage.getByTestId('dialog-create-role-perm-filter').fill('office.create');
+    await ownerPage.getByTestId('dialog-perm-checkbox-office.create').check();
     await ownerPage.getByTestId('dialog-create-and-attach-btn').click();
     await expect(ownerPage.getByTestId(`dialog-attached-role-${extraTenantRoleKey}`)).toBeVisible();
     await ownerPage.getByTestId('close-custom-roles-dialog-btn').click();
@@ -186,7 +186,7 @@ test('creates tenant-local account via Mailpit invite, blocks duplicate invites 
       ownerPage.getByTestId(`member-custom-role-${invitee.email}-${extraTenantRoleKey}`),
     ).toBeVisible();
 
-    // Invitee now holds union permission (`office:create`) without losing base primary role (`ops-viewer`)
+    // Invitee now holds union permission (`office.create`) without losing base primary role (`ops-viewer`)
     const inviteeAccessBeforeDetach = await inviteePage.request.get(
       `/api/v1/t/${tenantSlug}/access-context`,
     );
@@ -198,9 +198,9 @@ test('creates tenant-local account via Mailpit invite, blocks duplicate invites 
     expect(inviteeAccessJson.membership.customRoles.map((r) => r.key)).toContain(
       extraTenantRoleKey,
     );
-    expect(inviteeAccessJson.membership.permissions).toContain('office:create');
+    expect(inviteeAccessJson.membership.permissions).toContain('office.create');
 
-    // Removing the extra custom role immediately strips `office:create`
+    // Removing the extra custom role immediately strips `office.create`
     await ownerPage
       .getByTestId(`remove-member-custom-role-${invitee.email}-${extraTenantRoleKey}`)
       .click();

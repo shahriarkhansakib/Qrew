@@ -49,8 +49,7 @@ export class GetOfficeSummaryUseCase {
     const rolesMap = await this.authzRepo.findRolesWithPermissionsByIds(uniqueRoleIds);
     const permissions = new Set(uniqueRoleIds.flatMap((id) => rolesMap.get(id)?.permissions ?? []));
 
-    const canReadOffice =
-      permissions.has(PERMISSIONS.OFFICE_READ) || permissions.has('office.profile.read');
+    const canReadOffice = permissions.has(PERMISSIONS.OFFICE_PROFILE_READ);
     const canReadOrders = permissions.has(PERMISSIONS.OFFICE_COMMERCE_ORDER_READ);
     const canReadStock = permissions.has(PERMISSIONS.OFFICE_COMMERCE_STOCK_READ);
 

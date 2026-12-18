@@ -6,7 +6,7 @@
       "name": "Store Manager",
       "scope": "office",
       "permissions": [
-        "office:read",
+        "office.profile.read",
         "office.commerce.product.read",
         "office.commerce.product.create",
         "office.commerce.product.update",
@@ -70,7 +70,7 @@
       "name": "Order Staff",
       "scope": "office",
       "permissions": [
-        "office:read",
+        "office.profile.read",
         "office.commerce.order.read",
         "office.commerce.order.create",
         "office.commerce.order.update",
@@ -87,7 +87,7 @@
       "name": "Inventory Staff",
       "scope": "office",
       "permissions": [
-        "office:read",
+        "office.profile.read",
         "office.commerce.product.read",
         "office.commerce.product.update",
         "office.commerce.variant.read",

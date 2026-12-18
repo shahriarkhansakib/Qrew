@@ -10,90 +10,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '1.1.0';
-
-const LEGACY_FOUNDATION_PERMISSIONS: readonly PermissionCatalogEntry[] = [
-  {
-    catalogCode: 'SYS_000001',
-    key: 'platform:status:read',
-    scopeType: 'platform',
-    moduleKey: 'Platform',
-    description: 'Read platform overview status and administrator directory',
-    isActive: true,
-  },
-  {
-    catalogCode: 'SYS_000002',
-    key: 'platform:admins:manage',
-    scopeType: 'platform',
-    moduleKey: 'Platform',
-    description: 'Provision, revoke, and configure platform administrators and security policy',
-    isActive: true,
-  },
-  {
-    catalogCode: 'SYS_000009',
-    key: 'platform:tenants:read',
-    scopeType: 'platform',
-    moduleKey: 'Platform',
-    description: 'Inspect customer tenants and aggregate metrics at platform scope',
-    isActive: true,
-  },
-  {
-    catalogCode: 'SYS_000010',
-    key: 'platform:tenants:manage',
-    scopeType: 'platform',
-    moduleKey: 'Platform',
-    description: 'Suspend or reactivate customer tenants at platform scope',
-    isActive: true,
-  },
-  {
-    catalogCode: 'SYS_000003',
-    key: 'tenant:read',
-    scopeType: 'tenant',
-    moduleKey: 'Tenancy',
-    description: 'Read tenant profile and membership context',
-    isActive: true,
-  },
-  {
-    catalogCode: 'SYS_000004',
-    key: 'tenant:manage',
-    scopeType: 'tenant',
-    moduleKey: 'Tenancy',
-    description: 'Manage tenant-wide settings and configuration',
-    isActive: true,
-  },
-  {
-    catalogCode: 'SYS_000005',
-    key: 'office:create',
-    scopeType: 'tenant',
-    moduleKey: 'Tenancy',
-    description: 'Create an office inside a tenant',
-    isActive: true,
-  },
-  {
-    catalogCode: 'SYS_000006',
-    key: 'office:list',
-    scopeType: 'tenant',
-    moduleKey: 'Tenancy',
-    description: 'List offices belonging to a tenant',
-    isActive: true,
-  },
-  {
-    catalogCode: 'SYS_000007',
-    key: 'office:read',
-    scopeType: 'office',
-    moduleKey: 'Tenancy',
-    description: 'Read office profile and operational context',
-    isActive: true,
-  },
-  {
-    catalogCode: 'SYS_000008',
-    key: 'office:manage',
-    scopeType: 'office',
-    moduleKey: 'Tenancy',
-    description: 'Manage office settings and resources',
-    isActive: true,
-  },
-];
+export const PERMISSION_CATALOG_VERSION = '2.0.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -2144,7 +2061,6 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
 ];
 
 export const PERMISSION_CATALOG: readonly PermissionCatalogEntry[] = [
-  ...LEGACY_FOUNDATION_PERMISSIONS,
   ...PLAN_CATALOG_TUPLES.map(([catalogCode, key, scopeType, moduleKey, description, isActive]) => ({
     catalogCode,
     key,

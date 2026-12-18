@@ -53,7 +53,7 @@ describe('Onboarding templates', () => {
             entry.key === 'office.custom_field.read'),
       ).map((entry) => entry.key);
       // Without it the member sees no office to open.
-      expected.push('office:read');
+      expected.push('office.profile.read');
 
       expect([...(manager?.permissions ?? [])].sort()).toEqual(expected.sort());
     });

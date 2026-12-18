@@ -147,12 +147,12 @@ test('enforces sub-platform login, office scope, forgot/reset password, ownershi
     const ctgHref = await ownerPage.getByTestId(`open-office-${ctgSlug}`).getAttribute('href');
     expect(ctgHref).toBeTruthy();
 
-    // Owner creates minimal tenant role (`tenant:read` only, no tenant-wide office:list)
+    // Owner creates minimal tenant role (`tenant.read` only, no tenant-wide office.read)
     await ownerPage.getByTestId('nav-tab-roles').click();
     await ownerPage.getByLabel('Role name').fill('Branch Staff');
     await ownerPage.getByLabel('Role key').fill(minimalRoleKey);
-    await ownerPage.locator('#perm-filter').fill('tenant:read');
-    await ownerPage.getByLabel('tenant:read').check();
+    await ownerPage.locator('#perm-filter').fill('tenant.read');
+    await ownerPage.getByLabel('tenant.read').check();
     await ownerPage.getByTestId('create-custom-role-btn').click();
     await expect(ownerPage.getByTestId(`role-row-${minimalRoleKey}`)).toBeVisible();
 

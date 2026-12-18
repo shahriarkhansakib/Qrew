@@ -160,7 +160,7 @@ Free has no Render shell, so run the CLIs locally against production:
 
 4. Platform **API** access requires two-factor authentication in production, and no deployed page enrols it yet (`/api/auth/two-factor/*` does). The CLI commands here do not need it.
 5. Create the shop with `onboard.ts` and the flags in [the CLI guide](../apps/api/src/cli/AGENTS.md). Add `--dry-run` first.
-6. A shop onboarded before the `staff` role existed gets it, and `office:read` on its office roles, with:
+6. A shop onboarded before the `staff` role existed gets it, and `office.profile.read` on its office roles, with:
 
    ```bash
    node --env-file=../../.env.production.local --import tsx src/cli/add-template-roles.ts --tenant-slug <slug> --office-slug <office> --template ecommerce-basic --dry-run   # then without --dry-run

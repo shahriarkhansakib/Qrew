@@ -293,7 +293,7 @@ export function TenantRolesPanel({
                   type="text"
                   value={permFilter}
                   onChange={(e) => setPermFilter(e.target.value)}
-                  placeholder="Filter permissions (e.g. office:list)"
+                  placeholder="Filter permissions (e.g. office.read)"
                   className="qrew-input pl-8 text-xs"
                 />
               </div>

@@ -148,6 +148,13 @@
       "when": 1797601865866,
       "tag": "0020_backfill_dot_permission_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797620775289,
+      "tag": "0021_retire_colon_permissions",
+      "breakpoints": true
     }
   ]
 }

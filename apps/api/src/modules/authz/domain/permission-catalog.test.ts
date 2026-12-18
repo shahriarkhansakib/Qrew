@@ -104,10 +104,10 @@ function getSystemRolePermissions(
   return new Set(SYSTEM_ROLE_DEFINITIONS[roleKey].permissions);
 }
 
-describe('Dot permission catalog (Phase 1 additive)', () => {
+describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
   describe('happy paths', () => {
-    it('bumps PERMISSION_CATALOG_VERSION as a minor version (1.1.0)', () => {
-      expect(PERMISSION_CATALOG_VERSION).toBe('1.1.0');
+    it('bumps PERMISSION_CATALOG_VERSION as a major version (2.0.0)', () => {
+      expect(PERMISSION_CATALOG_VERSION).toBe('2.0.0');
     });
 
     it('includes all Table A and Table B dot keys in PERMISSION_CATALOG and PERMISSIONS with unique codes/keys', () => {
@@ -134,9 +134,15 @@ describe('Dot permission catalog (Phase 1 additive)', () => {
       const keys = PERMISSION_CATALOG.map((e) => e.key);
       expect(new Set(codes).size).toBe(codes.length);
       expect(new Set(keys).size).toBe(keys.length);
+      for (const entry of PERMISSION_CATALOG) {
+        expect(entry.key).toMatch(DOT_KEY_REGEX);
+      }
+      for (const value of permissionValues) {
+        expect(value).toMatch(DOT_KEY_REGEX);
+      }
     });
 
-    it('keeps every colon key on every system role and adds each replaced key dot equivalent(s)', () => {
+    it('removes every colon key from every system role and keeps each replaced key dot equivalent(s)', () => {
       const roles = Object.keys(PRIOR_SYSTEM_COLON_GRANTS) as Array<
         PlatformRoleKey | SystemTenantRoleKey
       >;
@@ -145,12 +151,16 @@ describe('Dot permission catalog (Phase 1 additive)', () => {
         const granted = getSystemRolePermissions(roleKey);
         const expectedColons = PRIOR_SYSTEM_COLON_GRANTS[roleKey];
 
+        for (const key of granted) {
+          expect(key, `${roleKey} should not hold colon key ${key}`).toMatch(DOT_KEY_REGEX);
+        }
+
         for (const colonKey of expectedColons) {
-          expect(granted.has(colonKey), `${roleKey} should still hold ${colonKey}`).toBe(true);
+          expect(granted.has(colonKey), `${roleKey} should no longer hold ${colonKey}`).toBe(false);
           const mapping = TABLE_A_MAPPING.find(([c]) => c === colonKey);
           expect(mapping).toBeDefined();
           for (const dotKey of mapping?.[1] ?? []) {
-            expect(granted.has(dotKey), `${roleKey} should now also hold ${dotKey}`).toBe(true);
+            expect(granted.has(dotKey), `${roleKey} should hold ${dotKey}`).toBe(true);
           }
         }
       }
@@ -180,7 +190,7 @@ describe('Dot permission catalog (Phase 1 additive)', () => {
   });
 
   describe('edge cases', () => {
-    it('allows new office-scope Table B keys for tenant and office custom roles, rejects platform keys, and keeps colon keys eligible in Phase 1', () => {
+    it('allows new office-scope Table B keys for tenant and office custom roles, rejects platform keys and retired colon keys', () => {
       expect(isPermissionEligibleForCustomRole('office.settings.read', 'office')).toBe(true);
       expect(isPermissionEligibleForCustomRole('office.settings.read', 'tenant')).toBe(true);
       expect(isPermissionEligibleForCustomRole('office.ops.file.advance_stage', 'office')).toBe(
@@ -189,18 +199,24 @@ describe('Dot permission catalog (Phase 1 additive)', () => {
       expect(isPermissionEligibleForCustomRole('office.workspace.read', 'office')).toBe(true);
       expect(isPermissionEligibleForCustomRole('platform.office.manage', 'tenant')).toBe(false);
       expect(isPermissionEligibleForCustomRole('platform.office.manage', 'office')).toBe(false);
-      expect(isPermissionEligibleForCustomRole('office:read', 'office')).toBe(true);
-      expect(isPermissionEligibleForCustomRole('tenant:read', 'tenant')).toBe(true);
+      expect(isPermissionEligibleForCustomRole('office:read', 'office')).toBe(false);
+      expect(isPermissionEligibleForCustomRole('tenant:read', 'tenant')).toBe(false);
     });
   });
 
   describe('error cases', () => {
-    it('rejects unknown or malformed dot keys', () => {
+    it('rejects unknown, retired colon, or malformed keys', () => {
       expect(PERMISSION_CATALOG_BY_KEY.get('office.nonexistent.read')).toBeUndefined();
+      expect(PERMISSION_CATALOG_BY_KEY.get('office:read')).toBeUndefined();
       expect(isPermissionEligibleForCustomRole('office.nonexistent.read', 'office')).toBe(false);
       expect(
         isPermissionEligibleForCustomRole('office.finance.requisition.teleport', 'tenant'),
       ).toBe(false);
+      for (const [colonKey] of TABLE_A_MAPPING) {
+        expect(PERMISSION_CATALOG_BY_KEY.get(colonKey)).toBeUndefined();
+        expect(isPermissionEligibleForCustomRole(colonKey, 'tenant')).toBe(false);
+        expect(isPermissionEligibleForCustomRole(colonKey, 'office')).toBe(false);
+      }
     });
   });
 });

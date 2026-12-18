@@ -340,7 +340,7 @@ export function CustomRolesMemberDialog({
                       type="text"
                       value={permFilter}
                       onChange={(e) => setPermFilter(e.target.value)}
-                      placeholder="Filter permissions (e.g. office:list, audit)..."
+                      placeholder="Filter permissions (e.g. office.read, audit)..."
                       className="qrew-input pl-8 text-xs"
                     />
                   </div>

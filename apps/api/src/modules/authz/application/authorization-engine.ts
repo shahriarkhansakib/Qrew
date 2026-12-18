@@ -16,7 +16,7 @@ import {
 
 function hasTenantLevelWorkspaceAccess(permissions: readonly string[]): boolean {
   for (const permission of permissions) {
-    if (permission === PERMISSIONS.TENANT_READ || permission === 'tenant.read') {
+    if (permission === PERMISSIONS.TENANT_READ) {
       continue;
     }
     if (
