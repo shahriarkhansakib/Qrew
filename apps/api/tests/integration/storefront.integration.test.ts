@@ -138,7 +138,7 @@ describe('Storefront API', () => {
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
     for (const { id } of [main, branch]) {
-      expect((await admin(cookie, 'PUT', `${office(id)}/modules/commerce`)).status).toBe(200);
+      expect((await admin(cookie, 'PUT', `${office(id)}/modules/products`)).status).toBe(200);
     }
     const fields = [
       { key: 'category', type: 'select', options: ['Clothing', 'Home'], isPublic: true },
@@ -596,7 +596,7 @@ describe('Storefront API', () => {
       await officeModuleRepo.enableModule({
         tenantId,
         officeId: asOfficeId(office.id),
-        moduleKey: 'commerce',
+        moduleKey: 'products',
         enabledBy: null,
       });
       const { channels } = await cli(
@@ -646,7 +646,7 @@ describe('Storefront API', () => {
       const { tenantId, mainId, site } = await seedShop();
       await harness.container.officeModuleRepo.disableModule(
         { tenantId, officeId: mainId },
-        'commerce',
+        'products',
       );
       await expectError(await store(site.publishableKey, '/catalog'), 403, 'MODULE_NOT_ENABLED');
 

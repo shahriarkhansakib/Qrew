@@ -28,7 +28,7 @@ describe('Onboarding templates', () => {
     it('loads ecommerce-basic with its roles and fields', async () => {
       const template = await loadTemplate('ecommerce-basic');
 
-      expect(template.modules).toEqual(['commerce']);
+      expect(template.modules).toEqual(['products']);
       expect(template.roles.map((r) => r.name)).toEqual([
         'Store Manager',
         'Order Staff',

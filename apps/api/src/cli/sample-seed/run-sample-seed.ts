@@ -103,8 +103,8 @@ async function ownerDecision(
   }
   const officeId = asOfficeId(office.id);
   const modules = await officeModuleRepo.listEnabledModulesByTenant(tenantId);
-  if (!modules.get(officeId)?.includes('commerce')) {
-    throw new ValidationError(`Office '${officeSlug}' does not have the commerce module enabled`);
+  if (!modules.get(officeId)?.includes('products')) {
+    throw new ValidationError(`Office '${officeSlug}' does not have the products module enabled`);
   }
 
   for (const member of await tenancyRepo.listMembershipsByTenant(tenantId)) {

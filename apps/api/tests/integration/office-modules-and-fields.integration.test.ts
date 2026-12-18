@@ -258,7 +258,7 @@ describe('Office modules and custom field definitions', () => {
         }),
         PERMISSIONS.OFFICE_CUSTOM_FIELD_READ,
       ),
-      createRequireModule(officeModuleRepo)('commerce'),
+      createRequireModule(officeModuleRepo)('products'),
       (c) => c.text('ok'),
     );
     return (cookie: string) => probe.request('/probe', { headers: { cookie } });
@@ -270,10 +270,10 @@ describe('Office modules and custom field definitions', () => {
       const probe = commerceProbe(tenant.id, north.id);
       await expectError(await probe(cookie), 403, 'MODULE_NOT_ENABLED');
 
-      const enabled = await request(cookie, 'PUT', `${base(north.id)}/modules/commerce`);
+      const enabled = await request(cookie, 'PUT', `${base(north.id)}/modules/products`);
       expect(enabled.status).toBe(200);
       expect(OfficeModuleDtoSchema.parse(await enabled.json())).toMatchObject({
-        moduleKey: 'commerce',
+        moduleKey: 'products',
         enabledBy: membershipId,
       });
       expect(await listModules(cookie, base(north.id))).toHaveLength(1);
@@ -284,10 +284,10 @@ describe('Office modules and custom field definitions', () => {
         await (await request(cookie, 'GET', '/api/v1/me/access')).json(),
       );
       expect(Object.fromEntries(snapshot.entitlements.map((e) => [e.officeId, e.modules]))).toEqual(
-        { [north.id]: ['commerce'], [south.id]: [] },
+        { [north.id]: ['products'], [south.id]: [] },
       );
 
-      const disabled = await request(cookie, 'DELETE', `${base(north.id)}/modules/commerce`);
+      const disabled = await request(cookie, 'DELETE', `${base(north.id)}/modules/products`);
       expect(disabled.status).toBe(200);
       expect(await listModules(cookie, base(north.id))).toEqual([]);
       await expectError(await probe(cookie), 403, 'MODULE_NOT_ENABLED');
@@ -400,7 +400,7 @@ describe('Office modules and custom field definitions', () => {
 
     it('treats repeated enable and disable as no-ops with one audit event each', async () => {
       const { cookie, base, north, tenant } = await seedOwner('acme');
-      const path = `${base(north.id)}/modules/commerce`;
+      const path = `${base(north.id)}/modules/products`;
 
       for (const method of ['PUT', 'PUT', 'DELETE', 'DELETE'] as const) {
         expect((await request(cookie, method, path)).status).toBe(200);
@@ -446,7 +446,7 @@ describe('Office modules and custom field definitions', () => {
       });
       const cookie = 'qrew_member_session=portal-admin';
 
-      const enabled = await request(cookie, 'PUT', `${base(north.id)}/modules/commerce`);
+      const enabled = await request(cookie, 'PUT', `${base(north.id)}/modules/products`);
       expect(enabled.status).toBe(200);
       expect(OfficeModuleDtoSchema.parse(await enabled.json()).enabledBy).toBe(membership.id);
       await createField(cookie, base(north.id), {});
@@ -468,7 +468,7 @@ describe('Office modules and custom field definitions', () => {
           label: 'Size',
           type: 'text',
         });
-      const enable = () => request(cookie, 'PUT', `${base(north.id)}/modules/commerce`);
+      const enable = () => request(cookie, 'PUT', `${base(north.id)}/modules/products`);
 
       const created = await Promise.all([create(), create()]);
       expect(created.map((res) => res.status).sort()).toEqual([201, 409]);
@@ -499,7 +499,7 @@ describe('Office modules and custom field definitions', () => {
         'FORBIDDEN',
       );
       await expectError(
-        await request(member, 'PUT', `${north}/modules/commerce`),
+        await request(member, 'PUT', `${north}/modules/products`),
         403,
         'FORBIDDEN',
       );
@@ -681,7 +681,7 @@ describe('Office modules and custom field definitions', () => {
         'UNAUTHORIZED',
       );
       await expectError(
-        await request('', 'PUT', `${base(north.id)}/modules/commerce`),
+        await request('', 'PUT', `${base(north.id)}/modules/products`),
         401,
         'UNAUTHORIZED',
       );

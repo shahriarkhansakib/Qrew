@@ -107,7 +107,7 @@ describe('Product images', () => {
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
     for (const { id } of [north, south]) {
-      expect((await request(cookie, 'PUT', `${office(id)}/modules/commerce`)).status).toBe(200);
+      expect((await request(cookie, 'PUT', `${office(id)}/modules/products`)).status).toBe(200);
     }
     const shop = `${office(north.id)}/commerce`;
     const otherShop = `${office(south.id)}/commerce`;

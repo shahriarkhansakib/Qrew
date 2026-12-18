@@ -2,7 +2,7 @@ import type { OfficeModuleKey } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type { AuthorizationDecision, OfficeId, TenantId } from '../../authz/index.js';
-import type { OfficeModuleRecord, OfficeModuleRepositoryPort } from '../domain/commerce.js';
+import type { OfficeModuleRecord, OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 
 export type OfficeDecision = AuthorizationDecision<{
   readonly kind: 'office';

@@ -1,8 +1,6 @@
 import { z } from 'zod';
 import { UuidV7Schema } from './common.js';
-
-export const OfficeModuleKeySchema = z.enum(['commerce']);
-export type OfficeModuleKey = z.infer<typeof OfficeModuleKeySchema>;
+import { OfficeModuleKeySchema } from './modules.js';
 
 export const OfficeModuleDtoSchema = z.object({
   moduleKey: OfficeModuleKeySchema,

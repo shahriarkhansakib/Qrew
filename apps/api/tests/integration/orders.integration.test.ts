@@ -94,7 +94,7 @@ describe('Orders', () => {
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
     for (const { id } of [north, south]) {
-      expect((await request(cookie, 'PUT', `${office(id)}/modules/commerce`)).status).toBe(200);
+      expect((await request(cookie, 'PUT', `${office(id)}/modules/products`)).status).toBe(200);
     }
     return {
       roles,
@@ -631,7 +631,7 @@ describe('Orders', () => {
         await expectError(moved, 404, 'ORDER_NOT_FOUND');
       }
 
-      await request(acme.cookie, 'DELETE', `${acme.office(acme.north.id)}/modules/commerce`);
+      await request(acme.cookie, 'DELETE', `${acme.office(acme.north.id)}/modules/products`);
       const off = await request(acme.cookie, 'GET', `${acme.shop}/orders`);
       await expectError(off, 403, 'MODULE_NOT_ENABLED');
     });

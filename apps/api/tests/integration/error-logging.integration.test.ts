@@ -69,7 +69,7 @@ describe('Database errors in logs', () => {
     jar.ingest(signIn);
     const authed = { ...headers, cookie: jar.toHeader() };
     const base = `/api/v1/tenants/${tenant.id}/offices/${office.id}`;
-    const enable = await app.request(`${base}/modules/commerce`, {
+    const enable = await app.request(`${base}/modules/products`, {
       method: 'PUT',
       headers: authed,
     });
@@ -235,7 +235,7 @@ describe('HTTP 500 error tracking', () => {
     jar.ingest(signIn);
     const authed = { ...headers, cookie: jar.toHeader() };
     const base = `/api/v1/tenants/${tenant.id}/offices/${office.id}`;
-    const enable = await app.request(`${base}/modules/commerce`, {
+    const enable = await app.request(`${base}/modules/products`, {
       method: 'PUT',
       headers: authed,
     });

@@ -9,7 +9,7 @@ import {
   createAuthorizeActorMiddleware,
   type Permission,
 } from '../../authz/index.js';
-import type { OfficeModuleRepositoryPort } from '../domain/commerce.js';
+import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 import { createRequireModule } from './require-module-middleware.js';
 
 export const PREFIX = '/api/v1/tenants/{tenantId}/offices/{officeId}/commerce';
@@ -49,7 +49,7 @@ export function createCommerceGuard(
   router: OpenAPIHono<{ Variables: AuthzEnvVariables }>,
   deps: CommerceGuardDeps,
 ) {
-  const requireCommerce = createRequireModule(deps.officeModuleRepo)('commerce');
+  const requireCommerce = createRequireModule(deps.officeModuleRepo)('products');
 
   return (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, permission: Permission) => {
     router.on(

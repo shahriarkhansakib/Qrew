@@ -4,14 +4,14 @@ Office-level commerce: which modules an office has, which custom fields its reco
 
 ## What
 
-- [domain/commerce.ts](domain/commerce.ts): records and repository ports for office modules and field definitions.
+- [domain/commerce.ts](domain/commerce.ts): records and repository ports for field definitions and office settings (`OfficeModuleRepositoryPort` lives in `modules/tenancy`).
 - [domain/custom-fields.ts](domain/custom-fields.ts): `validateCustomFields(entity, values, definitions, { partial })`, the one validator for custom field values.
 - [application/](application/): enable, disable and list modules; create, update, retire and list field definitions.
-- [infrastructure/](infrastructure/): `office_modules`, `field_definitions` and `office_settings` (currency; written by [onboarding](../../cli/AGENTS.md) and office creation, never updated) schema and repositories.
+- [infrastructure/](infrastructure/): `field_definitions` and `office_settings` (currency; written by [onboarding](../../cli/AGENTS.md) and office creation, never updated) schema and repositories (`office_modules` lives in `modules/tenancy`).
 - [http/routes.ts](http/routes.ts), under `/api/v1/tenants/{tenantId}/offices/{officeId}`:
   - `GET /modules` (`office.module.read`), `PUT` / `DELETE /modules/{moduleKey}` (`office.module.enable` / `disable`)
   - `GET /field-definitions?entity=` (`office.custom_field.read`, or the entity's own read key; see How), `POST /field-definitions` (`create`), `PATCH /field-definitions/{fieldId}` (`update`), `POST /field-definitions/{fieldId}/retire` (`retire`)
-- [http/require-module-middleware.ts](http/require-module-middleware.ts): `createRequireModule(repo)('commerce')`, answering `403 MODULE_NOT_ENABLED`.
+- [http/require-module-middleware.ts](http/require-module-middleware.ts): `createRequireModule(repo)('products')`, answering `403 MODULE_NOT_ENABLED`.
 - [domain/products.ts](domain/products.ts), [application/products.ts](application/products.ts): products and variants. Stock, SKU and price live on the variant.
 - [domain/stock.ts](domain/stock.ts), [application/stock-service.ts](application/stock-service.ts): `StockService.apply(tx, office, movement)`, the only writer of `stock_on_hand`.
 - [application/stock.ts](application/stock.ts): adjust, receive, movement history and low stock.
@@ -48,7 +48,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 
 ## How
 
-- **Every `/api/v1` commerce route** authorizes with `createAuthorizeActorMiddleware` at office scope, then mounts `requireModule('commerce')`, in that order; [http/commerce-route-helpers.ts](http/commerce-route-helpers.ts) does both. The routes above configure the office, so they do not require the module.
+- **Every `/api/v1` commerce route** authorizes with `createAuthorizeActorMiddleware` at office scope, then mounts `requireModule('products')`, in that order; [http/commerce-route-helpers.ts](http/commerce-route-helpers.ts) does both. The routes above configure the office, so they do not require the module.
 - **Reading field definitions:** [http/require-field-read-middleware.ts](http/require-field-read-middleware.ts). `office.custom_field.read` opens every entity; otherwise `product` needs `office.commerce.product.read`, `variant` `office.commerce.variant.read` and `customer` `office.crm.contact.read`. Without `entity` the list holds only the readable entities. `403` when none is readable. Create, update and retire need `office.custom_field.*`.
 - **Writing custom values:** pass the active definitions to `validateCustomFields`. Use `partial: false` on create and `partial: true` on update, store the result, and treat `null` as "remove this key". Do not validate on read.
 - **Scope:** every repository method takes `{ tenantId, officeId }`, so another office's id answers `404` (`FIELD_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND`, `CUSTOMER_NOT_FOUND`). Composite FKs tie every table to its office, and variants and movements to a parent in the same office.
@@ -66,7 +66,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 - **Public data:** DTOs are built field by field. Only active products and variants, and only product fields whose definition has `is_public` (set by the onboarding template; no API sets it yet). Never stock counts, SKUs or thresholds: checkout stock errors are rewritten to name the variant id only.
 - **Web orders:** checkout goes through `CreateOrderUseCase.executeForStorefront`, with a `StorefrontActor` in place of an authorization decision, `source = 'web'` and the channel id. Idempotency keys are stored as `web {channelId} {key}`; admin keys hold no space. A replay is answered before Turnstile. The customer is found by phone (with or without `88`) or created, in the order's transaction, and an existing record is not changed; the order carries the name the shopper typed. Delivery fee and discount are 0. At most 20 of one variant per order. After the transaction commits (and never on replays or staff-created orders), `StorefrontCheckoutUseCase` dispatches (without blocking the `201` response) an email to every active member of that office whose role grants `office.commerce.order.read` with the order number, total, item count, district, and admin link (`/office/{tenantSlug}/{officeSlug}/orders`, omitting shopper phone and street address); send failures are logged and never fail the `201` checkout.
 - **Abuse controls:** Turnstile (required in production), a 32 KB checkout body, and fixed-window rate limits per client IP and per key, held in memory.
-- **Access snapshot:** this module implements `OfficeModuleLookupPort` from `authz`, which fills `entitlements[].modules`.
+- **Access snapshot:** `modules/tenancy` implements `OfficeModuleLookupPort` from `authz`, which fills `entitlements[].modules`.
 - **Tests:** `domain/custom-fields.test.ts`, `domain/orders.test.ts`, `domain/analytics.test.ts`, `application/office-summary.test.ts`, `application/analytics.test.ts`, and `office-modules-and-fields`, `products-and-variants`, `stock-ledger`, `customers`, `orders`, `office-settings`, `product-images`, `storefront`, `storefront-order-email`, `summary-endpoints` and `commerce-analytics` in `apps/api/tests/integration/`, plus `domain/storefront.test.ts`, grouped into `happy paths` / `edge cases` / `error cases`.
 
 ## Why

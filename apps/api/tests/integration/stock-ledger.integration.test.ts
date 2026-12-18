@@ -84,7 +84,7 @@ describe('Stock ledger', () => {
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
     for (const { id } of [north, south]) {
-      expect((await request(cookie, 'PUT', `${office(id)}/modules/commerce`)).status).toBe(200);
+      expect((await request(cookie, 'PUT', `${office(id)}/modules/products`)).status).toBe(200);
     }
     return {
       roles,
@@ -381,7 +381,7 @@ describe('Stock ledger', () => {
     it('requires the commerce module', async () => {
       const { cookie, shop, office, north } = await seedShop('off');
       const { variantId } = await seedVariant(cookie, shop, 'M-1', 2);
-      const disabled = await harness.app.request(`${office(north.id)}/modules/commerce`, {
+      const disabled = await harness.app.request(`${office(north.id)}/modules/products`, {
         method: 'DELETE',
         headers: { cookie, origin: harness.env.WEB_PUBLIC_ORIGIN },
       });

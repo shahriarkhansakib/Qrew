@@ -19,10 +19,10 @@ import type { AppLogger } from '../../../shared/logger.js';
 import type { ObjectStoragePort } from '../../../shared/object-storage-port.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import { PERMISSIONS } from '../../authz/index.js';
+import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 import type {
   FieldDefinitionRecord,
   FieldDefinitionRepositoryPort,
-  OfficeModuleRepositoryPort,
   OfficeSettingsRepositoryPort,
 } from '../domain/commerce.js';
 import type { CustomerRepositoryPort } from '../domain/customers.js';
@@ -88,7 +88,7 @@ export class AuthenticateStorefrontUseCase {
     if (!input.origin || !channel.allowedOrigins.includes(input.origin)) {
       throw storefrontOriginForbidden();
     }
-    if (!(await this.deps.modules.isModuleEnabled(channel, 'commerce'))) {
+    if (!(await this.deps.modules.isModuleEnabled(channel, 'products'))) {
       throw new ForbiddenError('MODULE_NOT_ENABLED', 'This store is not selling at the moment');
     }
     return { channel, storeName: store.name };

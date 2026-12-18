@@ -2,7 +2,7 @@ import type { OfficeModuleKey } from '@qrew/contracts';
 import { createMiddleware } from 'hono/factory';
 import { ForbiddenError, InternalServerError } from '../../../shared/errors.js';
 import type { AuthzEnvVariables } from '../../authz/index.js';
-import type { OfficeModuleRepositoryPort } from '../domain/commerce.js';
+import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 
 /**
  * Builds `requireModule(key)`. Mount it after the office-scope authorize middleware:

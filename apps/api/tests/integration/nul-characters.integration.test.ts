@@ -72,7 +72,7 @@ describe('NUL characters in requests', () => {
     jar.ingest(signIn);
     const cookie = jar.toHeader();
     const base = `/api/v1/tenants/${tenant.id}/offices/${office.id}`;
-    expect((await request(cookie, 'PUT', `${base}/modules/commerce`)).status).toBe(200);
+    expect((await request(cookie, 'PUT', `${base}/modules/products`)).status).toBe(200);
     return { cookie, base, commerce: `${base}/commerce` };
   }
 
