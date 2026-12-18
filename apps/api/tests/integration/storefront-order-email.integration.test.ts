@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runStorefrontChannel } from '../../src/cli/storefront/run-storefront-channel.js';
-import { asUserId } from '../../src/modules/authn/index.js';
+import { asSessionId, asUserId } from '../../src/modules/authn/index.js';
 import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
 import { PERMISSIONS } from '../../src/modules/authz/index.js';
 import type { EmailMessage } from '../../src/shared/email-port.js';
@@ -300,7 +300,7 @@ describe('Storefront web order staff email notification (#66)', () => {
       for (const allowed of [adminUser, extraRoleUser]) {
         const decision = await authorizationEngine.authorize({
           identity: {
-            sessionId: 'test-session',
+            sessionId: asSessionId('test-session'),
             userId: allowed.userId,
             email: allowed.email,
             name: allowed.name,
@@ -316,7 +316,7 @@ describe('Storefront web order staff email notification (#66)', () => {
       await expect(
         authorizationEngine.authorize({
           identity: {
-            sessionId: 'test-session',
+            sessionId: asSessionId('test-session'),
             userId: deniedUser.userId,
             email: deniedUser.email,
             name: deniedUser.name,
