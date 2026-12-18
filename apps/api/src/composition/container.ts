@@ -475,9 +475,13 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
       }),
     auditLog,
     recipients: {
-      listPermittedOfficeMemberEmails: async ({ tenantId, officeId, permission }) => {
-        const members = await tenancyRepo.listActiveOfficeMemberRoles(tenantId, officeId);
-        if (members.length === 0) return [];
+      resolveNotificationTarget: async ({ tenantId, officeId, permission }) => {
+        const [tenant, office, members] = await Promise.all([
+          tenancyRepo.findTenantById(tenantId),
+          tenancyRepo.findOfficeById(tenantId, officeId),
+          tenancyRepo.listActiveOfficeMemberRoles(tenantId, officeId),
+        ]);
+        if (!tenant || !office || members.length === 0) return null;
         const rolesMap = await authzRepo.findRolesWithPermissionsByIds(
           members.flatMap((member) => member.roleIds),
         );
@@ -490,7 +494,11 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
             emails.add(member.email.trim().toLowerCase());
           }
         }
-        return [...emails];
+        return {
+          tenantSlug: tenant.slug,
+          officeSlug: office.slug,
+          emails: [...emails],
+        };
       },
     },
     emailPort,

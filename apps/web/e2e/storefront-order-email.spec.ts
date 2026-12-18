@@ -146,7 +146,7 @@ test('web order produces one Mailpit email with the admin link', async ({ reques
   const orderMail = await waitForMailpitEmail(ownerEmail, `New web order #${checkout.orderNumber}`);
   expect(orderMail.Text).toContain('2 items');
   expect(orderMail.Text).toContain('Dhaka');
-  expect(orderMail.Text).toContain(`/dashboard/tenants/${tenant.id}/offices/${office.id}?orderId=`);
+  expect(orderMail.Text).toContain(`/office/${tenantSlug}/${officeSlug}/orders`);
   expect(orderMail.Text).not.toContain('01711998877');
   expect(orderMail.Text).not.toContain('Flat 3B');
 });

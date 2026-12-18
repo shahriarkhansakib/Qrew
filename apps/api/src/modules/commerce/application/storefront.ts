@@ -273,7 +273,7 @@ export class StorefrontCheckoutUseCase {
       }
 
       const itemCount = order.lines.reduce((sum, line) => sum + line.quantity, 0);
-      await this.notifyOfficeStaff({
+      void this.notifyOfficeStaff({
         channel,
         orderId: created.id,
         orderNumber: created.number,
@@ -301,23 +301,23 @@ export class StorefrontCheckoutUseCase {
     readonly district: string;
   }): Promise<void> {
     try {
-      const recipients = await this.deps.recipients.listPermittedOfficeMemberEmails({
+      const target = await this.deps.recipients.resolveNotificationTarget({
         tenantId: input.channel.tenantId,
         officeId: input.channel.officeId,
         permission: PERMISSIONS.OFFICE_COMMERCE_ORDER_READ,
       });
-      if (recipients.length === 0) return;
+      if (!target || target.emails.length === 0) return;
 
       const totalFormatted = formatOrderTotal(input.totalMinor, input.currency);
       const itemLabel = input.itemCount === 1 ? '1 item' : `${input.itemCount} items`;
-      const adminUrl = `${this.deps.webPublicOrigin}/dashboard/tenants/${input.channel.tenantId}/offices/${input.channel.officeId}?orderId=${input.orderId}`;
+      const adminUrl = `${this.deps.webPublicOrigin}/office/${encodeURIComponent(target.tenantSlug)}/${encodeURIComponent(target.officeSlug)}/orders`;
       const subject = `New web order #${input.orderNumber} (${totalFormatted})`;
       const text = [
         `A new web order (#${input.orderNumber}) has been placed.`,
         `Total: ${totalFormatted}`,
         `Items: ${itemLabel}`,
         `District: ${input.district}`,
-        `View order: ${adminUrl}`,
+        `View orders: ${adminUrl}`,
       ].join('\n');
       const html = [
         `<p>A new web order (<strong>#${input.orderNumber}</strong>) has been placed.</p>`,
@@ -326,11 +326,11 @@ export class StorefrontCheckoutUseCase {
         `<li><strong>Items:</strong> ${escapeHtml(itemLabel)}</li>`,
         `<li><strong>District:</strong> ${escapeHtml(input.district)}</li>`,
         `</ul>`,
-        `<p><a href="${escapeHtml(adminUrl)}">View order in Qrew</a></p>`,
+        `<p><a href="${escapeHtml(adminUrl)}">View orders in Qrew</a></p>`,
       ].join('');
 
       const results = await Promise.allSettled(
-        recipients.map((to) =>
+        target.emails.map((to) =>
           this.deps.emailPort.sendEmail({
             to,
             subject,
