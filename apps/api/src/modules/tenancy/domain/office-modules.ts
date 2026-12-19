@@ -96,4 +96,10 @@ export interface OfficeModuleRepositoryPort {
     moduleKey: OfficeModuleKey,
     tx?: TransactionContext,
   ): Promise<boolean>;
+  lockTenant(tenantId: TenantId, tx: TransactionContext): Promise<boolean>;
+  listOfficeGrantsForModules(
+    tenantId: TenantId,
+    moduleKeys: readonly OfficeModuleKey[],
+    tx?: TransactionContext,
+  ): Promise<readonly { readonly officeId: OfficeId; readonly moduleKey: OfficeModuleKey }[]>;
 }

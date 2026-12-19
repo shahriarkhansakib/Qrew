@@ -341,4 +341,38 @@ export class DrizzleOfficeModuleRepository
       .limit(1);
     return Boolean(row);
   }
+
+  async lockTenant(tenantId: TenantId, tx: TransactionContext): Promise<boolean> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .for('update');
+    return Boolean(row);
+  }
+
+  async listOfficeGrantsForModules(
+    tenantId: TenantId,
+    moduleKeys: readonly OfficeModuleKey[],
+    tx?: TransactionContext,
+  ): Promise<readonly { readonly officeId: OfficeId; readonly moduleKey: OfficeModuleKey }[]> {
+    if (moduleKeys.length === 0) return [];
+    const rows = await resolveDbExecutor(this.db, tx)
+      .select({
+        officeId: officeModuleGrants.officeId,
+        moduleKey: officeModuleGrants.moduleKey,
+      })
+      .from(officeModuleGrants)
+      .where(
+        and(
+          eq(officeModuleGrants.tenantId, tenantId),
+          inArray(officeModuleGrants.moduleKey, [...moduleKeys]),
+        ),
+      )
+      .orderBy(asc(officeModuleGrants.officeId), asc(officeModuleGrants.moduleKey));
+    return rows.map((row) => ({
+      officeId: asOfficeId(row.officeId),
+      moduleKey: row.moduleKey as OfficeModuleKey,
+    }));
+  }
 }

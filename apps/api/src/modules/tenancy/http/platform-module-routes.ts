@@ -67,7 +67,7 @@ const updatePlatformTenantModulesRoute = createRoute({
   method: 'put',
   path: '/api/v1/platform/tenants/{tenantId}/modules',
   tags: ['Platform Admin'],
-  summary: 'Update module grants and toggle setting for a tenant',
+  summary: 'Replace the full module grant set and/or toggle setting for a tenant',
   request: {
     params: TenantParamsSchema,
     body: {
@@ -103,7 +103,7 @@ const updatePlatformOfficeModulesRoute = createRoute({
   method: 'put',
   path: '/api/v1/platform/tenants/{tenantId}/offices/{officeId}/modules',
   tags: ['Platform Admin'],
-  summary: 'Update module grants and enabled state for an office',
+  summary: 'Replace the full module grant (and optional enabled) set for an office',
   request: {
     params: OfficeParamsSchema,
     body: {

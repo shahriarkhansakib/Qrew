@@ -70,13 +70,20 @@ test('web order produces one Mailpit email with the admin link', async ({ reques
   });
   expect(signInRes.ok()).toBe(true);
 
-  const onboardOutput = execSync(
+  execSync(
     `pnpm --filter @qrew/api onboard --tenant-name "Shop ${unique}" --tenant-slug ${tenantSlug} --office-name "Main Office" --office-slug ${officeSlug} --currency BDT --owner-email ${ownerEmail} --owner-name "Shop Owner" --template ecommerce-basic`,
     { cwd: REPO_ROOT, encoding: 'utf8' },
   );
-  const onboardJson = JSON.parse(onboardOutput) as { tenantId: string; officeId: string };
-  const tenant = { id: onboardJson.tenantId };
-  const office = { id: onboardJson.officeId };
+  const accessRes = await request.get('/api/v1/me/access');
+  expect(accessRes.ok()).toBe(true);
+  const access = (await accessRes.json()) as {
+    entitlements: Array<{ tenantId: string; officeId: string }>;
+  };
+  const entitlement = access.entitlements[0];
+  expect(entitlement?.tenantId).toBeTruthy();
+  expect(entitlement?.officeId).toBeTruthy();
+  const tenant = { id: entitlement?.tenantId as string };
+  const office = { id: entitlement?.officeId as string };
 
   const productRes = await request.post(
     `/api/v1/tenants/${tenant.id}/offices/${office.id}/commerce/products`,

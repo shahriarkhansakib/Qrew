@@ -100,6 +100,10 @@ export const PlatformTenantModulesDtoSchema = z.object({
 });
 export type PlatformTenantModulesDto = z.infer<typeof PlatformTenantModulesDtoSchema>;
 
+/**
+ * Replaces the full `granted` module set for the tenant (when provided) and/or updates
+ * `allowModuleToggle`. Callers must always send the complete desired `granted` list.
+ */
 export const UpdatePlatformTenantModulesRequestSchema = z
   .strictObject({
     granted: UniqueOfficeModuleKeyArraySchema.optional(),
@@ -122,6 +126,10 @@ export const PlatformOfficeModulesDtoSchema = z.object({
 });
 export type PlatformOfficeModulesDto = z.infer<typeof PlatformOfficeModulesDtoSchema>;
 
+/**
+ * Replaces the full `granted` (and optionally `enabled`) module set for the office.
+ * Callers must always send the complete desired `granted` (and `enabled`) list.
+ */
 export const UpdatePlatformOfficeModulesRequestSchema = z.strictObject({
   granted: UniqueOfficeModuleKeyArraySchema,
   enabled: UniqueOfficeModuleKeyArraySchema.optional(),

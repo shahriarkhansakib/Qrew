@@ -45,6 +45,9 @@ export class UpdatePlatformTenantModulesUseCase {
     const { decision, tenantId, changes } = input;
 
     return this.unitOfWork.execute(async (tx) => {
+      if (!(await this.modules.lockTenant(tenantId, tx))) {
+        throw new NotFoundError('TENANT_NOT_FOUND', 'Tenant was not found');
+      }
       const current = await this.modules.findTenantModuleConfig(tenantId, tx);
       if (!current) {
         throw new NotFoundError('TENANT_NOT_FOUND', 'Tenant was not found');
@@ -77,6 +80,11 @@ export class UpdatePlatformTenantModulesUseCase {
         }
 
         if (removed.length > 0) {
+          const cascadedOfficeGrants = await this.modules.listOfficeGrantsForModules(
+            tenantId,
+            removed,
+            tx,
+          );
           await this.modules.revokeTenantModules(tenantId, removed, tx);
           for (const moduleKey of removed) {
             await this.auditLog.record(
@@ -87,6 +95,21 @@ export class UpdatePlatformTenantModulesUseCase {
                 action: 'tenant.module.revoked',
                 targetType: 'tenant_module_grant',
                 targetId: moduleKey,
+              },
+              tx,
+            );
+          }
+          for (const grant of cascadedOfficeGrants) {
+            await this.auditLog.record(
+              {
+                actorUserId: decision.actorUserId,
+                tenantId,
+                officeId: grant.officeId,
+                scopeType: 'platform',
+                action: 'office.module.revoked',
+                targetType: 'office_module_grant',
+                targetId: grant.moduleKey,
+                metadata: { cascade: true },
               },
               tx,
             );
@@ -164,6 +187,9 @@ export class UpdatePlatformOfficeModulesUseCase {
     const office = { tenantId, officeId };
 
     return this.unitOfWork.execute(async (tx) => {
+      if (!(await this.modules.lockTenant(tenantId, tx))) {
+        throw new NotFoundError('OFFICE_NOT_FOUND', 'Office was not found');
+      }
       const current = await this.modules.findOfficeModuleConfig(office, tx);
       if (!current) {
         throw new NotFoundError('OFFICE_NOT_FOUND', 'Office was not found');

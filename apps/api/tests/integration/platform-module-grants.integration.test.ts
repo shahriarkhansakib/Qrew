@@ -243,6 +243,32 @@ describe('Platform module grants & dependency checks (#82)', () => {
           .from(officeModules)
           .where(eq(officeModules.officeId, office.id)),
       ).toEqual([{ moduleKey: 'customers' }]);
+
+      const cascadeLogs = await harness.container.db
+        .select({
+          action: auditLogs.action,
+          officeId: auditLogs.officeId,
+          targetId: auditLogs.targetId,
+          metadata: auditLogs.metadata,
+        })
+        .from(auditLogs)
+        .where(eq(auditLogs.tenantId, tenant.id));
+      expect(cascadeLogs).toEqual(
+        expect.arrayContaining([
+          {
+            action: 'office.module.revoked',
+            officeId: office.id,
+            targetId: 'inventory',
+            metadata: { cascade: true },
+          },
+          {
+            action: 'office.module.revoked',
+            officeId: office.id,
+            targetId: 'products',
+            metadata: { cascade: true },
+          },
+        ]),
+      );
     });
 
     it('lets a platform admin disable an office module even when allow_module_toggle is false', async () => {
