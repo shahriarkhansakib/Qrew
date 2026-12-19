@@ -74,10 +74,10 @@ async function registerAndVerifyUser(
 
 function enableOfficeConfigModule(tenantId: string, officeId: string): void {
   const script = `
-    import { loadEnv, loadEnvFiles } from './src/shared/env.js';
-    import { createDatabase } from './src/db/client.js';
-    import { asOfficeId, asTenantId } from './src/modules/authz/index.js';
-    import { DrizzleOfficeModuleRepository } from './src/modules/tenancy/infrastructure/office-module-repository.js';
+    const { loadEnv, loadEnvFiles } = require('./src/shared/env.ts');
+    const { createDatabase } = require('./src/db/client.ts');
+    const { asOfficeId, asTenantId } = require('./src/modules/authz/index.ts');
+    const { DrizzleOfficeModuleRepository } = require('./src/modules/tenancy/infrastructure/office-module-repository.ts');
     loadEnvFiles();
     const env = loadEnv();
     const { pool, db } = createDatabase(env.DATABASE_URL);
