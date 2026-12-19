@@ -138,12 +138,14 @@ describe('Storefront API', () => {
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
     for (const { id } of [main, branch]) {
-      await harness.container.officeModuleRepo.enableModule({
-        tenantId: asTenantId(tenant.id),
-        officeId: asOfficeId(id),
-        moduleKey: 'products',
-        enabledBy: null,
-      });
+      for (const moduleKey of ['products', 'office_config'] as const) {
+        await harness.container.officeModuleRepo.enableModule({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(id),
+          moduleKey,
+          enabledBy: null,
+        });
+      }
     }
     const fields = [
       { key: 'category', type: 'select', options: ['Clothing', 'Home'], isPublic: true },

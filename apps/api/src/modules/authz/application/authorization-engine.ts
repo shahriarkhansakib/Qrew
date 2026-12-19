@@ -7,10 +7,15 @@ import {
   type AuthorizationDecision,
   type AuthorizationEnginePort,
   type AuthzRepositoryPort,
+  OFFICE_CONFIG_GATED_PERMISSIONS,
+  OFFICE_CONFIG_MODULE_KEY,
+  type OfficeId,
+  type OfficeModuleLookupPort,
   PERMISSIONS,
   type Permission,
   PLATFORM_ROLE_PERMISSIONS,
   type ResourceScope,
+  type TenantId,
   type TenantScopeMembershipLookupPort,
 } from '../domain/policy.js';
 
@@ -35,10 +40,12 @@ function hasTenantLevelWorkspaceAccess(permissions: readonly string[]): boolean 
 
 export interface AuthorizationEngineOptions {
   readonly defaultRequirePlatformMfa?: boolean;
+  readonly officeModuleLookup?: OfficeModuleLookupPort;
 }
 
 export class AuthorizationEngine implements AuthorizationEnginePort {
   private readonly defaultRequirePlatformMfa: boolean;
+  private readonly officeModuleLookup?: OfficeModuleLookupPort;
 
   constructor(
     private readonly authzRepo: AuthzRepositoryPort,
@@ -46,6 +53,23 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
     options: AuthorizationEngineOptions = {},
   ) {
     this.defaultRequirePlatformMfa = options.defaultRequirePlatformMfa ?? true;
+    this.officeModuleLookup = options.officeModuleLookup;
+  }
+
+  private async assertOfficeModuleEnabled(
+    scope: { readonly tenantId: TenantId; readonly officeId: OfficeId },
+    permission: Permission,
+  ): Promise<void> {
+    if (!this.officeModuleLookup || !OFFICE_CONFIG_GATED_PERMISSIONS.has(permission)) {
+      return;
+    }
+    const enabled = await this.officeModuleLookup.isModuleEnabled(scope, OFFICE_CONFIG_MODULE_KEY);
+    if (!enabled) {
+      throw new ForbiddenError(
+        'MODULE_DISABLED',
+        'The office_config module is not enabled for this office',
+      );
+    }
   }
 
   async isPlatformMfaRequired(): Promise<boolean> {
@@ -242,6 +266,7 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
         permission,
       );
       if (matchedOfficeRole) {
+        await this.assertOfficeModuleEnabled(scope, permission);
         return {
           actorKind: 'tenant_member',
           actorUserId: null as AuthorizationDecision<TScope>['actorUserId'],
@@ -350,6 +375,7 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
       permission,
     );
     if (matchedOfficeRole) {
+      await this.assertOfficeModuleEnabled(scope, permission);
       return {
         actorKind: 'universal_user',
         actorUserId: identity.userId as AuthorizationDecision<TScope>['actorUserId'],

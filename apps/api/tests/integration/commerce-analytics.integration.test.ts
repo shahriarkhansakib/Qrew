@@ -101,12 +101,14 @@ describe('Commerce analytics endpoint', () => {
       true,
     );
     for (const office of [north, south]) {
-      await harness.container.officeModuleRepo.enableModule({
-        tenantId: asTenantId(tenant.id),
-        officeId: asOfficeId(office.id),
-        moduleKey: 'products',
-        enabledBy: null,
-      });
+      for (const moduleKey of ['products', 'office_config'] as const) {
+        await harness.container.officeModuleRepo.enableModule({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(office.id),
+          moduleKey,
+          enabledBy: null,
+        });
+      }
     }
 
     return { roles, tenant, north, south, ownerCookie: owner.cookie };

@@ -11,8 +11,8 @@ import { describe, expect, it } from 'vitest';
 
 describe('module catalog and dependency map', () => {
   describe('happy paths', () => {
-    it('validates all 15 active module keys', () => {
-      expect(ACTIVE_OFFICE_MODULE_KEYS).toHaveLength(15);
+    it('validates all 16 active module keys', () => {
+      expect(ACTIVE_OFFICE_MODULE_KEYS).toHaveLength(16);
       for (const key of ACTIVE_OFFICE_MODULE_KEYS) {
         expect(OfficeModuleKeySchema.parse(key)).toBe(key);
       }
@@ -31,13 +31,14 @@ describe('module catalog and dependency map', () => {
         suppliers: ['products'],
         ops_files: [],
         workspace_tasks: [],
-        roles: [],
+        office_config: [],
+        roles: ['office_config'],
         members: [],
-        custom_fields: [],
+        custom_fields: ['office_config'],
         settings: [],
-        theme: [],
-        invoice_templates: [],
-        dashboard_config: [],
+        theme: ['office_config'],
+        invoice_templates: ['office_config'],
+        dashboard_config: ['office_config'],
       });
     });
 
@@ -65,8 +66,8 @@ describe('module catalog and dependency map', () => {
       for (const key of reservedSet) {
         expect(activeSet.has(key)).toBe(false);
       }
-      expect(ALL_OFFICE_MODULE_KEYS).toHaveLength(21);
-      expect(new Set(ALL_OFFICE_MODULE_KEYS).size).toBe(21);
+      expect(ALL_OFFICE_MODULE_KEYS).toHaveLength(22);
+      expect(new Set(ALL_OFFICE_MODULE_KEYS).size).toBe(22);
     });
 
     it('contains no self-dependencies or cycles across the dependency graph', () => {

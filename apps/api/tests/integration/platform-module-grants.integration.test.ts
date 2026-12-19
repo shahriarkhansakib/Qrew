@@ -105,7 +105,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/modules`,
         {
-          granted: ['products', 'inventory', 'customers'],
+          granted: ['products', 'inventory', 'customers', 'office_config'],
           allowModuleToggle: true,
         },
       );
@@ -113,7 +113,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
       expect(PlatformTenantModulesDtoSchema.parse(await tenantRes.json())).toEqual({
         tenantId: tenant.id,
         allowModuleToggle: true,
-        granted: ['customers', 'inventory', 'products'],
+        granted: ['customers', 'inventory', 'office_config', 'products'],
       });
 
       const officeRes = await request(
@@ -121,16 +121,16 @@ describe('Platform module grants & dependency checks (#82)', () => {
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
         {
-          granted: ['products', 'inventory'],
+          granted: ['products', 'inventory', 'office_config'],
         },
       );
       expect(officeRes.status).toBe(200);
       expect(PlatformOfficeModulesDtoSchema.parse(await officeRes.json())).toEqual({
         tenantId: tenant.id,
         officeId: office.id,
-        tenantGranted: ['customers', 'inventory', 'products'],
-        granted: ['inventory', 'products'],
-        enabled: ['inventory', 'products'],
+        tenantGranted: ['customers', 'inventory', 'office_config', 'products'],
+        granted: ['inventory', 'office_config', 'products'],
+        enabled: ['inventory', 'office_config', 'products'],
       });
 
       const getTenant = await request(
@@ -142,6 +142,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
       expect(PlatformTenantModulesDtoSchema.parse(await getTenant.json()).granted).toEqual([
         'customers',
         'inventory',
+        'office_config',
         'products',
       ]);
 
@@ -153,6 +154,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
       expect(getOffice.status).toBe(200);
       expect(PlatformOfficeModulesDtoSchema.parse(await getOffice.json()).enabled).toEqual([
         'inventory',
+        'office_config',
         'products',
       ]);
 
@@ -322,14 +324,14 @@ describe('Platform module grants & dependency checks (#82)', () => {
       const { tenant, office, ownerCookie } = await seedShop('has-deps');
 
       await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-        granted: ['products', 'inventory'],
+        granted: ['products', 'inventory', 'office_config'],
         allowModuleToggle: true,
       });
       await request(
         admin.cookie,
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-        { granted: ['products', 'inventory'] },
+        { granted: ['products', 'inventory', 'office_config'] },
       );
 
       // Tenant grant level
@@ -337,7 +339,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
         admin.cookie,
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/modules`,
-        { granted: ['inventory'] },
+        { granted: ['inventory', 'office_config'] },
       );
       expect(tenantRevoke.status).toBe(409);
       expect(ApiErrorSchema.parse(await tenantRevoke.json()).error).toMatchObject({
@@ -350,7 +352,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
         admin.cookie,
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-        { granted: ['inventory'], enabled: ['inventory'] },
+        { granted: ['inventory', 'office_config'], enabled: ['inventory', 'office_config'] },
       );
       expect(officeRevoke.status).toBe(409);
       expect(ApiErrorSchema.parse(await officeRevoke.json()).error).toMatchObject({
@@ -363,7 +365,10 @@ describe('Platform module grants & dependency checks (#82)', () => {
         admin.cookie,
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-        { granted: ['products', 'inventory'], enabled: ['inventory'] },
+        {
+          granted: ['products', 'inventory', 'office_config'],
+          enabled: ['inventory', 'office_config'],
+        },
       );
       expect(platformDisable.status).toBe(409);
       expect(ApiErrorSchema.parse(await platformDisable.json()).error).toMatchObject({
@@ -389,14 +394,14 @@ describe('Platform module grants & dependency checks (#82)', () => {
       const { tenant, office, ownerCookie } = await seedShop('toggle-off');
 
       await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-        granted: ['products'],
+        granted: ['products', 'office_config'],
         allowModuleToggle: false,
       });
       await request(
         admin.cookie,
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-        { granted: ['products'], enabled: [] },
+        { granted: ['products', 'office_config'], enabled: ['office_config'] },
       );
 
       const enableRes = await request(

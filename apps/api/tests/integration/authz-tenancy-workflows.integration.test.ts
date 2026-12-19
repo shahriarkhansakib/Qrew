@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
+import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { auditLogs } from '../../src/modules/authz/infrastructure/schema.js';
 import {
   tenantInvitations,
@@ -194,6 +195,12 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
     });
     expect(ctgRes.status).toBe(201);
     const ctg = (await ctgRes.json()) as { id: string };
+    await harness.container.officeModuleRepo.enableModule({
+      tenantId: asTenantId(tenantA.id),
+      officeId: asOfficeId(dhaka.id),
+      moduleKey: 'office_config',
+      enabledBy: null,
+    });
 
     // Bob creates Tenant B
     const tenantBRes = await harness.app.request('/api/v1/tenants', {
@@ -1208,6 +1215,13 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       body: JSON.stringify({ name: 'Dhaka', slug: 'dhaka' }),
     });
     expect(office1Res.status).toBe(201);
+    const dhakaOffice = (await office1Res.clone().json()) as { id: string };
+    await harness.container.officeModuleRepo.enableModule({
+      tenantId: asTenantId(tenant.id),
+      officeId: asOfficeId(dhakaOffice.id),
+      moduleKey: 'office_config',
+      enabledBy: null,
+    });
     const dhaka = (await office1Res.json()) as { id: string };
 
     const office2Res = await harness.app.request(`/api/v1/tenants/${tenant.id}/offices`, {
@@ -1221,6 +1235,12 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
     });
     expect(office2Res.status).toBe(201);
     const sylhet = (await office2Res.json()) as { id: string };
+    await harness.container.officeModuleRepo.enableModule({
+      tenantId: asTenantId(tenant.id),
+      officeId: asOfficeId(sylhet.id),
+      moduleKey: 'office_config',
+      enabledBy: null,
+    });
 
     const createRole = async (body: Record<string, unknown>) => {
       const res = await harness.app.request(`/api/v1/tenants/${tenant.id}/roles`, {

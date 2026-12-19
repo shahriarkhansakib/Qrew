@@ -324,11 +324,14 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const tenancyRepo = new DrizzleTenancyRepository(db);
   const actorSessionResolver = new CompositeActorSessionResolver(sessionResolver, tenancyRepo);
 
+  const officeModuleRepo = new DrizzleOfficeModuleRepository(db);
+
   const defaultRequirePlatformMfa =
     overrides.defaultRequirePlatformMfa ?? env.NODE_ENV !== 'development';
 
   const authorizationEngine = new AuthorizationEngine(authzRepo, tenancyRepo, {
     defaultRequirePlatformMfa,
+    officeModuleLookup: officeModuleRepo,
   });
 
   const bootstrapSuperAdmin = new BootstrapSuperAdminUseCase(
@@ -402,7 +405,6 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   );
 
   const officeSettingsRepo = new DrizzleOfficeSettingsRepository(db);
-  const officeModuleRepo = new DrizzleOfficeModuleRepository(db);
   const getPlatformTenantModules = new GetPlatformTenantModulesUseCase(officeModuleRepo);
   const updatePlatformTenantModules = new UpdatePlatformTenantModulesUseCase(
     officeModuleRepo,

@@ -34,6 +34,7 @@ describe('Onboarding templates', () => {
         'customers',
         'orders',
         'channels',
+        'office_config',
         'roles',
         'members',
         'custom_fields',
@@ -117,6 +118,10 @@ describe('Onboarding templates', () => {
       ).toEqual(['modules.2']);
       expect(issuesOf({ modules: ['products', 'channels'], roles: [], fields: [] })).toEqual([
         'modules.1',
+      ]);
+      expect(issuesOf({ modules: ['roles'], roles: [], fields: [] })).toEqual(['modules.0']);
+      expect(issuesOf({ modules: ['custom_fields'], roles: [], fields: [] })).toEqual([
+        'modules.0',
       ]);
     });
 

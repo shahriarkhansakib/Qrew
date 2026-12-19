@@ -513,10 +513,44 @@ export interface AccessSnapshotLookupPort extends TenantScopeMembershipLookupPor
   listOfficesByTenant(tenantId: TenantId): Promise<readonly { readonly id: OfficeId }[]>;
 }
 
-/** Outbound port implemented by modules/commerce: the module keys enabled per office. */
+/** Outbound port implemented by modules/tenancy: the module keys enabled per office. */
 export interface OfficeModuleLookupPort {
   listEnabledModulesByTenant(tenantId: TenantId): Promise<ReadonlyMap<OfficeId, readonly string[]>>;
+  isModuleEnabled(
+    office: { readonly tenantId: TenantId; readonly officeId: OfficeId },
+    moduleKey: string,
+  ): Promise<boolean>;
 }
+
+export const OFFICE_CONFIG_MODULE_KEY = 'office_config';
+
+/**
+ * Office-scope permissions gated by the `office_config` module (Office Configuration Center).
+ * Checked by `AuthorizationEngine.authorize` and `GetAccessSnapshotUseCase` (#90 / #84).
+ */
+export const OFFICE_CONFIG_GATED_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>([
+  PERMISSIONS.OFFICE_ROLE_READ,
+  PERMISSIONS.OFFICE_ROLE_CREATE,
+  PERMISSIONS.OFFICE_ROLE_UPDATE,
+  PERMISSIONS.OFFICE_ROLE_DELETE,
+  PERMISSIONS.OFFICE_ROLE_GRANT_PERMISSION,
+  PERMISSIONS.OFFICE_ROLE_REVOKE_PERMISSION,
+  PERMISSIONS.OFFICE_CUSTOM_FIELD_READ,
+  PERMISSIONS.OFFICE_CUSTOM_FIELD_CREATE,
+  PERMISSIONS.OFFICE_CUSTOM_FIELD_UPDATE,
+  PERMISSIONS.OFFICE_CUSTOM_FIELD_RETIRE,
+  PERMISSIONS.OFFICE_MODULE_ENABLE,
+  PERMISSIONS.OFFICE_MODULE_DISABLE,
+  PERMISSIONS.OFFICE_THEME_READ,
+  PERMISSIONS.OFFICE_THEME_UPDATE,
+  PERMISSIONS.OFFICE_DASHBOARD_CONFIG_READ,
+  PERMISSIONS.OFFICE_DASHBOARD_CONFIG_UPDATE,
+  PERMISSIONS.OFFICE_FINANCE_INVOICE_TEMPLATE_READ,
+  PERMISSIONS.OFFICE_FINANCE_INVOICE_TEMPLATE_CREATE,
+  PERMISSIONS.OFFICE_FINANCE_INVOICE_TEMPLATE_UPDATE,
+  PERMISSIONS.OFFICE_FINANCE_INVOICE_TEMPLATE_DELETE,
+  PERMISSIONS.OFFICE_FINANCE_INVOICE_TEMPLATE_AUTHOR_FORMULA,
+]);
 
 /**
  * Outbound port implemented by modules/tenancy to validate office existence

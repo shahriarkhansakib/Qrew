@@ -84,12 +84,14 @@ describe('Customers', () => {
       true,
     );
     for (const { id } of [north, south]) {
-      await harness.container.officeModuleRepo.enableModule({
-        tenantId: asTenantId(tenant.id),
-        officeId: asOfficeId(id),
-        moduleKey: 'products',
-        enabledBy: null,
-      });
+      for (const moduleKey of ['products', 'office_config'] as const) {
+        await harness.container.officeModuleRepo.enableModule({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(id),
+          moduleKey,
+          enabledBy: null,
+        });
+      }
     }
     return {
       roles,
