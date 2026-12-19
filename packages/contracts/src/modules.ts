@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { UuidV7Schema } from './common.js';
 
-/** Active atomic office module keys (8 feature modules + 7 admin-panel page modules). */
+/** Active atomic office module keys (8 feature modules + 8 admin-panel/config modules). */
 export const ACTIVE_OFFICE_MODULE_KEYS = [
   'customers',
   'orders',
@@ -11,6 +11,7 @@ export const ACTIVE_OFFICE_MODULE_KEYS = [
   'channels',
   'ops_files',
   'workspace_tasks',
+  'office_config',
   'roles',
   'members',
   'custom_fields',
@@ -56,13 +57,14 @@ export const OFFICE_MODULE_DEPENDENCIES: Readonly<
   suppliers: ['products'],
   ops_files: [],
   workspace_tasks: [],
-  roles: [],
+  office_config: [],
+  roles: ['office_config'],
   members: [],
-  custom_fields: [],
+  custom_fields: ['office_config'],
   settings: [],
-  theme: [],
-  invoice_templates: [],
-  dashboard_config: [],
+  theme: ['office_config'],
+  invoice_templates: ['office_config'],
+  dashboard_config: ['office_config'],
 };
 
 /** Required dependencies for reserved office modules (ADR-0008). */

@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DEMO_ACCOUNTS, seedDemoAccounts } from '../../src/cli/seed-demo-data.js';
+import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import {
   createTestHarness,
   extractFirstUrl,
@@ -185,6 +186,14 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
     });
     expect(ctgRes.status).toBe(201);
     const ctg = (await ctgRes.json()) as { id: string };
+    for (const officeId of [dhaka.id, ctg.id]) {
+      await harness.container.officeModuleRepo.enableModule({
+        tenantId: asTenantId(tenantA.id),
+        officeId: asOfficeId(officeId),
+        moduleKey: 'office_config',
+        enabledBy: null,
+      });
+    }
 
     // Outsider creates Tenant Beta
     const tenantBRes = await harness.app.request('/api/v1/tenants', {

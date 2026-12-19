@@ -100,6 +100,13 @@ export class EnableOfficeModuleUseCase {
     const { tenantId } = decision.scope;
 
     return this.unitOfWork.execute(async (tx) => {
+      const currentRecords = await this.modules.listModules(decision.scope, tx);
+      if (!currentRecords.some((row) => row.moduleKey === 'office_config')) {
+        throw new ForbiddenError(
+          'MODULE_DISABLED',
+          'The office_config module is not enabled for this office',
+        );
+      }
       if (!(await this.modules.isTenantModuleToggleAllowed(tenantId, tx))) {
         throw new ForbiddenError(
           'MODULE_TOGGLE_DISABLED',
@@ -110,7 +117,6 @@ export class EnableOfficeModuleUseCase {
         throw new ForbiddenError('MODULE_NOT_GRANTED', 'This module is not granted to the office');
       }
 
-      const currentRecords = await this.modules.listModules(decision.scope, tx);
       const existing = currentRecords.find((row) => row.moduleKey === moduleKey);
       if (existing) {
         return existing;
@@ -155,6 +161,13 @@ export class DisableOfficeModuleUseCase {
     const { decision, moduleKey } = input;
 
     await this.unitOfWork.execute(async (tx) => {
+      const currentRecords = await this.modules.listModules(decision.scope, tx);
+      if (!currentRecords.some((row) => row.moduleKey === 'office_config')) {
+        throw new ForbiddenError(
+          'MODULE_DISABLED',
+          'The office_config module is not enabled for this office',
+        );
+      }
       if (!(await this.modules.isTenantModuleToggleAllowed(decision.scope.tenantId, tx))) {
         throw new ForbiddenError(
           'MODULE_TOGGLE_DISABLED',
@@ -162,7 +175,6 @@ export class DisableOfficeModuleUseCase {
         );
       }
 
-      const currentRecords = await this.modules.listModules(decision.scope, tx);
       const currentSet = new Set(currentRecords.map((row) => row.moduleKey));
       if (!currentSet.has(moduleKey)) {
         return;

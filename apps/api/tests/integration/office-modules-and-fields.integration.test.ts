@@ -93,17 +93,16 @@ describe('Office modules and custom field definitions', () => {
       slug: 'south',
     });
     await officeModuleRepo.updateTenantAllowModuleToggle(asTenantId(tenant.id), true);
-    await officeModuleRepo.grantTenantModules(asTenantId(tenant.id), ['products'], null);
-    await officeModuleRepo.grantOfficeModules(
-      { tenantId: asTenantId(tenant.id), officeId: asOfficeId(north.id) },
-      ['products'],
+    await officeModuleRepo.grantTenantModules(
+      asTenantId(tenant.id),
+      ['products', 'office_config'],
       null,
     );
-    await officeModuleRepo.grantOfficeModules(
-      { tenantId: asTenantId(tenant.id), officeId: asOfficeId(south.id) },
-      ['products'],
-      null,
-    );
+    for (const officeId of [north.id, south.id]) {
+      const scope = { tenantId: asTenantId(tenant.id), officeId: asOfficeId(officeId) };
+      await officeModuleRepo.grantOfficeModules(scope, ['products', 'office_config'], null);
+      await officeModuleRepo.enableOfficeModules(scope, ['office_config'], null);
+    }
     const base = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
     return { roles, tenant, north, south, base };
   }
@@ -296,20 +295,22 @@ describe('Office modules and custom field definitions', () => {
         moduleKey: 'products',
         enabledBy: membershipId,
       });
-      expect(await listModules(cookie, base(north.id))).toHaveLength(1);
-      expect(await listModules(cookie, base(south.id))).toEqual([]);
+      expect(await listModules(cookie, base(north.id))).toHaveLength(2);
+      expect(await listModules(cookie, base(south.id))).toHaveLength(1);
       expect((await probe(cookie)).status).toBe(200);
 
       const snapshot = AccessSnapshotDtoSchema.parse(
         await (await request(cookie, 'GET', '/api/v1/me/access')).json(),
       );
       expect(Object.fromEntries(snapshot.entitlements.map((e) => [e.officeId, e.modules]))).toEqual(
-        { [north.id]: ['products'], [south.id]: [] },
+        { [north.id]: ['office_config', 'products'], [south.id]: ['office_config'] },
       );
 
       const disabled = await request(cookie, 'DELETE', `${base(north.id)}/modules/products`);
       expect(disabled.status).toBe(200);
-      expect(await listModules(cookie, base(north.id))).toEqual([]);
+      expect((await listModules(cookie, base(north.id))).map((m) => m.moduleKey)).toEqual([
+        'office_config',
+      ]);
       await expectError(await probe(cookie), 403, 'MODULE_NOT_ENABLED');
     });
 

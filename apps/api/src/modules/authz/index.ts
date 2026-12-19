@@ -37,6 +37,8 @@ export {
   asOfficeId,
   asTenantId,
   type EntryScope,
+  OFFICE_CONFIG_GATED_PERMISSIONS,
+  OFFICE_CONFIG_MODULE_KEY,
   type OfficeId,
   type OfficeModuleLookupPort,
   PERMISSIONS,

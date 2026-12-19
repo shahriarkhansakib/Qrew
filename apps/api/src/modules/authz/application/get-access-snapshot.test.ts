@@ -28,6 +28,7 @@ const ROLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   reader: ['office.commerce.product.read'],
   editor: ['office.commerce.product.read', 'office.commerce.product.update'],
   members: ['tenant.member.read', 'office.profile.read'],
+  configAdmin: ['office.profile.read', 'office.role.read', 'office.custom_field.read'],
 };
 
 function makeIdentity(overrides: Partial<AuthenticatedIdentity> = {}): AuthenticatedIdentity {
@@ -118,6 +119,9 @@ function createUseCase(world: FakeWorld) {
         return new Map(
           (world.offices?.[tenantId] ?? []).map((id) => [id, world.modules?.[id] ?? []]),
         );
+      },
+      async isModuleEnabled(office, moduleKey) {
+        return (world.modules?.[office.officeId] ?? []).includes(moduleKey);
       },
     },
   );
@@ -351,6 +355,44 @@ describe('GetAccessSnapshotUseCase', () => {
 
       expect(snapshot.grants).toEqual([]);
       expect(snapshot.entitlements).toEqual([]);
+    });
+
+    it('omits Office Config permissions from office grants unless office_config is enabled', async () => {
+      const { useCase } = createUseCase({
+        memberships: { [TENANT_A]: { membershipId: 'membership-1', roleId: 'configAdmin' } },
+        offices: { [TENANT_A]: [OFFICE_A1, OFFICE_A2] },
+        officeAccess: {
+          [OFFICE_A1]: {
+            membershipId: 'membership-1',
+            tenantRoleId: 'configAdmin',
+            officeRoleId: null,
+          },
+          [OFFICE_A2]: {
+            membershipId: 'membership-1',
+            tenantRoleId: 'configAdmin',
+            officeRoleId: null,
+          },
+        },
+        modules: {
+          [OFFICE_A1]: ['office_config'],
+          [OFFICE_A2]: ['products'],
+        },
+      });
+
+      const snapshot = await useCase.forUniversalUser(makeIdentity());
+      const a1 = snapshot.grants.find(
+        (g) => g.scope.type === 'office' && g.scope.officeId === OFFICE_A1,
+      );
+      const a2 = snapshot.grants.find(
+        (g) => g.scope.type === 'office' && g.scope.officeId === OFFICE_A2,
+      );
+
+      expect(a1?.permissions).toEqual([
+        'office.custom_field.read',
+        'office.profile.read',
+        'office.role.read',
+      ]);
+      expect(a2?.permissions).toEqual(['office.profile.read']);
     });
   });
 });

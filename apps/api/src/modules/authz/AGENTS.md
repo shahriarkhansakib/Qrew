@@ -5,9 +5,9 @@ Authorization for Qrew: decides what a signed-in actor may do at `platform`, `te
 ## What
 
 - [domain/permission-catalog.ts](domain/permission-catalog.ts): the permission catalog (`PERMISSION_CATALOG`, `PERMISSION_CATALOG_BY_KEY`) and `PERMISSION_CATALOG_VERSION` (`2.1.0`). Bump the version when a key is added (minor) or removed/renamed (major).
-- [domain/policy.ts](domain/policy.ts): `PERMISSIONS`, `SYSTEM_ROLE_DEFINITIONS`, `PLATFORM_ROLE_PERMISSIONS`, scopes, `ActorPrincipal`, and the ports: `AuthzRepositoryPort`, `AuthorizationEnginePort`, `TenantScopeMembershipLookupPort`, `AccessSnapshotLookupPort` and `OfficeModuleLookupPort` (all implemented by `modules/tenancy`).
-- [application/authorization-engine.ts](application/authorization-engine.ts): `AuthorizationEngine.authorize` (the only enforcement point) and `resolveAccessContext`.
-- [application/get-access-snapshot.ts](application/get-access-snapshot.ts): `GetAccessSnapshotUseCase`, which flattens what an actor may do into one grant per scope.
+- [domain/policy.ts](domain/policy.ts): `PERMISSIONS`, `SYSTEM_ROLE_DEFINITIONS`, `PLATFORM_ROLE_PERMISSIONS`, `OFFICE_CONFIG_MODULE_KEY`, `OFFICE_CONFIG_GATED_PERMISSIONS`, scopes, `ActorPrincipal`, and the ports: `AuthzRepositoryPort`, `AuthorizationEnginePort`, `TenantScopeMembershipLookupPort`, `AccessSnapshotLookupPort` and `OfficeModuleLookupPort` (all implemented by `modules/tenancy`).
+- [application/authorization-engine.ts](application/authorization-engine.ts): `AuthorizationEngine.authorize` (the only enforcement point; enforces `403 MODULE_DISABLED` for `OFFICE_CONFIG_GATED_PERMISSIONS` when `office_config` is not enabled) and `resolveAccessContext`.
+- [application/get-access-snapshot.ts](application/get-access-snapshot.ts): `GetAccessSnapshotUseCase`, which flattens what an actor may do into one grant per scope (omitting `OFFICE_CONFIG_GATED_PERMISSIONS` when `office_config` is not enabled).
 - `application/*-role*.ts`, `list-*.ts`: custom role CRUD, role and permission listings, audit logs.
 - [http/guard-middleware.ts](http/guard-middleware.ts): `createAuthorizeMiddleware` / `createAuthorizeActorMiddleware`, which every protected route uses.
 - [http/access-context-routes.ts](http/access-context-routes.ts): `GET /api/v1/access-context`.

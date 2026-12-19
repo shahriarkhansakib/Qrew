@@ -8,8 +8,11 @@ import {
   type ActorPrincipal,
   type AuthorizationEnginePort,
   type AuthzRepositoryPort,
+  OFFICE_CONFIG_GATED_PERMISSIONS,
+  OFFICE_CONFIG_MODULE_KEY,
   type OfficeId,
   type OfficeModuleLookupPort,
+  type Permission,
   PLATFORM_ROLE_PERMISSIONS,
   type TenantId,
 } from '../domain/policy.js';
@@ -141,19 +144,28 @@ export class GetAccessSnapshotUseCase {
       return [];
     }
 
-    const offices = await this.lookup.listOfficesByTenant(tenantId);
+    const [offices, enabledByOffice] = await Promise.all([
+      this.lookup.listOfficesByTenant(tenantId),
+      this.officeModules.listEnabledModulesByTenant(tenantId),
+    ]);
     const officeGrants = await Promise.all(
       offices.map(async ({ id: officeId }) => {
         const access = await findOfficeAccess(officeId);
         if (!access) {
           return null;
         }
-        return this.toGrant({ type: 'office', tenantId, officeId }, [
-          access.tenantRoleId,
-          ...(access.tenantAdditionalRoleIds ?? []),
-          ...(access.officeRoleId ? [access.officeRoleId] : []),
-          ...(access.officeAdditionalRoleIds ?? []),
-        ]);
+        const enabledModules = enabledByOffice.get(officeId) ?? [];
+        const hasOfficeConfig = enabledModules.includes(OFFICE_CONFIG_MODULE_KEY);
+        return this.toGrant(
+          { type: 'office', tenantId, officeId },
+          [
+            access.tenantRoleId,
+            ...(access.tenantAdditionalRoleIds ?? []),
+            ...(access.officeRoleId ? [access.officeRoleId] : []),
+            ...(access.officeAdditionalRoleIds ?? []),
+          ],
+          hasOfficeConfig,
+        );
       }),
     );
     const tenantGrant = await this.toGrant({ type: 'tenant', tenantId }, [
@@ -167,10 +179,20 @@ export class GetAccessSnapshotUseCase {
   private async toGrant(
     scope: AccessSnapshotScope,
     roleIds: readonly string[],
+    hasOfficeConfig = true,
   ): Promise<AccessSnapshotGrant | null> {
     const roles = await this.authzRepo.findRolesWithPermissionsByIds(roleIds);
     const permissions = [
-      ...new Set([...roles.values()].flatMap((role) => role.permissions)),
+      ...new Set(
+        [...roles.values()]
+          .flatMap((role) => role.permissions)
+          .filter(
+            (permission) =>
+              scope.type !== 'office' ||
+              hasOfficeConfig ||
+              !OFFICE_CONFIG_GATED_PERMISSIONS.has(permission as Permission),
+          ),
+      ),
     ].sort();
     return permissions.length > 0 ? { scope, permissions } : null;
   }

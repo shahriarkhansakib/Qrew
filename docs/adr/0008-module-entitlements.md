@@ -25,7 +25,7 @@ There is no real client data, so **the database is reset (wiped) on deploy** and
 Modules are atomic—one key per feature and one key per office admin-panel page (the single `office_admin` module is removed). See **Appendix A** for the full catalog.
 
 - **Active feature modules (8):** `customers`, `orders`, `inventory`, `products`, `suppliers`, `channels` (storefront channels and public Storefront API), `ops_files`, `workspace_tasks`.
-- **Active admin-panel page modules (7):** `roles`, `members`, `custom_fields`, `settings`, `theme`, `invoice_templates`, `dashboard_config`.
+- **Active admin-panel / Office Config modules (8):** `office_config` (gates the Office Configuration Center and tenant-side module toggles), `roles`, `members`, `custom_fields`, `settings`, `theme`, `invoice_templates`, `dashboard_config`.
 - **Reserved for future work (6):** `analytics`, `reviews`, `crm`, `finances`, `invoices`, `expenses`.
 
 **Default for new tenants and offices:** Empty (`∅`). Nothing unlocks until a platform administrator (`platform_admin` or `super_admin`) grants it (or `onboard-shop` explicitly provisions it).
@@ -42,7 +42,9 @@ Modules are atomic—one key per feature and one key per office admin-panel page
 | `suppliers` | `products` |
 | `ops_files` | — |
 | `workspace_tasks` | — |
-| `roles`, `members`, `custom_fields`, `settings`, `theme`, `invoice_templates`, `dashboard_config` | — |
+| `office_config` | — |
+| `members`, `settings` | — |
+| `roles`, `custom_fields`, `theme`, `invoice_templates`, `dashboard_config` | `office_config` |
 | `analytics` *(reserved)* | `orders`, `inventory` |
 | `reviews` *(reserved)* | `products` |
 | `crm` *(reserved)* | `customers` |
@@ -62,7 +64,7 @@ $$\text{office\_modules (enabled)} \subseteq \text{office\_module\_grants (offic
 2. **Level 2 — `office_module_grants` (`tenant_id`, `office_id`, `module_key`, `granted_at`, `granted_by`):** Subset of Level 1, set per office only by `platform_admin` / `super_admin` on `/platform` Office Config.
 3. **Level 3 — `office_modules` (`tenant_id`, `office_id`, `module_key`, `enabled_at`, `enabled_by`):** Enabled state per office, subset of Level 2.
    - **Grant enables by default:** Granting a module to an office inserts into both `office_module_grants` and `office_modules` in the same `UnitOfWork` transaction (no second step required).
-   - **Per-tenant toggle switch:** `tenants.allow_module_toggle boolean NOT NULL DEFAULT false` controls whether authorized tenant users (`office.module.enable` / `office.module.disable`) may toggle `office_modules` within `office_module_grants`. When `false`, only platform administrators may change `office_modules` (via `PUT /api/v1/platform/tenants/{tenantId}/offices/{officeId}/modules` accepting `{ granted, enabled? }`).
+   - **Per-tenant toggle switch:** `tenants.allow_module_toggle boolean NOT NULL DEFAULT false` **and** the office's `office_config` module (#90) together control whether authorized tenant users (`office.module.enable` / `office.module.disable`) may toggle `office_modules` within `office_module_grants`. When `allow_module_toggle` is `false`, toggles return `403 MODULE_TOGGLE_DISABLED`; when `office_config` is not usable, Office Config endpoints (including module enable/disable, roles, custom fields, theme, invoice templates, and dashboard config) return `403 MODULE_DISABLED`. Only platform administrators may change `office_modules` otherwise (via `PUT /api/v1/platform/tenants/{tenantId}/offices/{officeId}/modules` accepting `{ granted, enabled? }`).
    - **`tenants.allow_office_config` is removed:** Office Config pages are gated by their own admin-page modules (`roles`, `members`, `custom_fields`, `settings`, `theme`, `invoice_templates`, `dashboard_config`), not by a separate tenant boolean.
 
 Every grant, revoke, toggle, and `allow_module_toggle` update runs inside a `UnitOfWork` transaction with an `audit_logs` entry (`tenant.module.granted`, `tenant.module.revoked`, `office.module.granted`, `office.module.revoked`, `office.module.enabled`, `office.module.disabled`, `tenant.module_toggle.updated`).
@@ -112,7 +114,7 @@ Guarded by `office.module.read` (no new permission). Tenant users cannot call th
 ```ts
 {
   allowModuleToggle: boolean,   // tenants.allow_module_toggle
-  modules: Array<{              // one entry per active module key (15); reserved keys are never listed
+  modules: Array<{              // one entry per active module key (16); reserved keys are never listed
     moduleKey: OfficeModuleKey,
     granted: boolean,           // an office_module_grants row exists
     enabled: boolean,           // an office_modules row exists
@@ -214,7 +216,7 @@ $$\text{Issue 1} \longrightarrow \text{Qrew \#77 (after wiring \#216)} \longrigh
 ## Appendix A: Final Atomic Module Catalog
 
 - **Active feature modules (8):** `products`, `inventory`, `customers`, `orders`, `channels`, `suppliers`, `ops_files`, `workspace_tasks`
-- **Active admin-panel page modules (7):** `roles`, `members`, `custom_fields`, `settings`, `theme`, `invoice_templates`, `dashboard_config`
+- **Active admin-panel / Office Config modules (8):** `office_config`, `roles`, `members`, `custom_fields`, `settings`, `theme`, `invoice_templates`, `dashboard_config`
 - **Reserved future modules (6):** `analytics`, `reviews`, `crm`, `finances`, `invoices`, `expenses`
 
 *(Note: `office.settings.*` / `office.profile.*` map to `settings`; `office.role.*` maps to `roles`; `office.member.*` / `office.owner.*` map to `members`; `office.custom_field.*` maps to `custom_fields`; `office.finance.invoice_template.*` maps to `invoice_templates`; `office.theme.*` maps to `theme` [and `wiring.qrew` Theme page `#222` moves from `office.settings.update` to `office.theme.update`]; `office.dashboard_config.*` maps to `dashboard_config`.)*

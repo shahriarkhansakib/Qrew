@@ -17,6 +17,7 @@ const EXPECTED_ECOMMERCE_MODULES = [
   'customers',
   'orders',
   'channels',
+  'office_config',
   'roles',
   'members',
   'custom_fields',

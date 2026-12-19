@@ -5,6 +5,7 @@
     "customers",
     "orders",
     "channels",
+    "office_config",
     "roles",
     "members",
     "custom_fields",

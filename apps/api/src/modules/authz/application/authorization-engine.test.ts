@@ -579,4 +579,70 @@ describe('AuthorizationEngine', () => {
     expect(isPermissionEligibleForCustomRole('office.crm.contact.read', 'office')).toBe(true);
     expect(isPermissionEligibleForCustomRole('shared.audit.event.read', 'office')).toBe(true);
   });
+
+  it('enforces office_config module for Office Config permissions without masking role refusals', async () => {
+    const tenantId = asTenantId('019535d9-3df7-79fb-b466-fa907fa17f10');
+    const officeId = asOfficeId('019535d9-3df7-79fb-b466-fa907fa17f20');
+    let officeConfigEnabled = false;
+
+    const engine = new AuthorizationEngine(
+      createFakeAuthzRepo(),
+      makeFakeMembershipLookup({
+        async findActiveOfficeAccessByMembership() {
+          return {
+            membershipId: 'm-office-config',
+            tenantRoleId: 'role-minimal',
+            officeRoleId: 'role-extra-office',
+          };
+        },
+      }),
+      {
+        officeModuleLookup: {
+          async listEnabledModulesByTenant() {
+            return new Map();
+          },
+          async isModuleEnabled() {
+            return officeConfigEnabled;
+          },
+        },
+      },
+    );
+
+    const memberActor = {
+      kind: 'tenant_member' as const,
+      member: {
+        membershipId: 'm-office-config',
+        tenantId,
+        email: 'manager@dhaka.test',
+        name: 'Office Manager',
+      },
+    };
+
+    // Role lacks permission -> 403 FORBIDDEN even when office_config is disabled
+    await expect(
+      engine.authorize({
+        actor: memberActor,
+        scope: { kind: 'office', tenantId, officeId },
+        permission: PERMISSIONS.OFFICE_ROLE_CREATE,
+      }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    // Role holds permission, but office_config is disabled -> 403 MODULE_DISABLED
+    await expect(
+      engine.authorize({
+        actor: memberActor,
+        scope: { kind: 'office', tenantId, officeId },
+        permission: PERMISSIONS.OFFICE_ROLE_READ,
+      }),
+    ).rejects.toMatchObject({ code: 'MODULE_DISABLED' });
+
+    // Enabling office_config allows the Office Config permission
+    officeConfigEnabled = true;
+    const decision = await engine.authorize({
+      actor: memberActor,
+      scope: { kind: 'office', tenantId, officeId },
+      permission: PERMISSIONS.OFFICE_ROLE_READ,
+    });
+    expect(decision.verifiedPermission).toBe(PERMISSIONS.OFFICE_ROLE_READ);
+  });
 });
