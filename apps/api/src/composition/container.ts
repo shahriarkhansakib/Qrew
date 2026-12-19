@@ -128,6 +128,8 @@ import {
   DetachMemberCustomRoleUseCase,
   DetachOfficeMemberCustomRoleUseCase,
   GetOfficeDetailUseCase,
+  GetPlatformOfficeModulesUseCase,
+  GetPlatformTenantModulesUseCase,
   GetTenantPortalSummaryUseCase,
   GetTenantSummaryUseCase,
   ListAccessibleOfficesUseCase,
@@ -148,6 +150,8 @@ import {
   UpdateMemberStatusUseCase,
   UpdateOfficeAssignmentUseCase,
   UpdateOfficeUseCase,
+  UpdatePlatformOfficeModulesUseCase,
+  UpdatePlatformTenantModulesUseCase,
 } from '../modules/tenancy/index.js';
 import { CompositeActorSessionResolver } from '../modules/tenancy/infrastructure/member-session.js';
 import { DrizzleOfficeModuleRepository } from '../modules/tenancy/infrastructure/office-module-repository.js';
@@ -242,6 +246,10 @@ export interface AppContainer {
   readonly attachOfficeCustomRole: AttachOfficeMemberCustomRoleUseCase;
   readonly detachOfficeCustomRole: DetachOfficeMemberCustomRoleUseCase;
   readonly officeModuleRepo: DrizzleOfficeModuleRepository;
+  readonly getPlatformTenantModules: GetPlatformTenantModulesUseCase;
+  readonly updatePlatformTenantModules: UpdatePlatformTenantModulesUseCase;
+  readonly getPlatformOfficeModules: GetPlatformOfficeModulesUseCase;
+  readonly updatePlatformOfficeModules: UpdatePlatformOfficeModulesUseCase;
   readonly getCommerceAnalytics: GetCommerceAnalyticsUseCase;
   readonly getOfficeSummary: GetOfficeSummaryUseCase;
   readonly listOfficeModules: ListOfficeModulesUseCase;
@@ -395,6 +403,18 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
 
   const officeSettingsRepo = new DrizzleOfficeSettingsRepository(db);
   const officeModuleRepo = new DrizzleOfficeModuleRepository(db);
+  const getPlatformTenantModules = new GetPlatformTenantModulesUseCase(officeModuleRepo);
+  const updatePlatformTenantModules = new UpdatePlatformTenantModulesUseCase(
+    officeModuleRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const getPlatformOfficeModules = new GetPlatformOfficeModulesUseCase(officeModuleRepo);
+  const updatePlatformOfficeModules = new UpdatePlatformOfficeModulesUseCase(
+    officeModuleRepo,
+    unitOfWork,
+    auditLog,
+  );
   const fieldDefinitionRepo = new DrizzleFieldDefinitionRepository(db);
   const commerceSummaryRepo = new DrizzleCommerceSummaryRepository(db);
   const getOfficeSummary = new GetOfficeSummaryUseCase(
@@ -817,6 +837,10 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     attachOfficeCustomRole,
     detachOfficeCustomRole,
     officeModuleRepo,
+    getPlatformTenantModules,
+    updatePlatformTenantModules,
+    getPlatformOfficeModules,
+    updatePlatformOfficeModules,
     getCommerceAnalytics,
     getOfficeSummary,
     listOfficeModules,

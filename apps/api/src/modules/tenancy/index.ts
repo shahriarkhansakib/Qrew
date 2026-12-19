@@ -38,6 +38,12 @@ export {
   type TenantPortalAccessContext,
 } from './application/member-auth.js';
 export {
+  GetPlatformOfficeModulesUseCase,
+  GetPlatformTenantModulesUseCase,
+  UpdatePlatformOfficeModulesUseCase,
+  UpdatePlatformTenantModulesUseCase,
+} from './application/platform-modules.js';
+export {
   type InvitationPreview,
   PreviewTenantInvitationUseCase,
 } from './application/preview-tenant-invitation.js';
@@ -47,10 +53,13 @@ export { UpdateMemberRoleUseCase } from './application/update-member-role.js';
 export { UpdateMemberStatusUseCase } from './application/update-member-status.js';
 export { UpdateOfficeUseCase } from './application/update-office.js';
 export { UpdateOfficeAssignmentUseCase } from './application/update-office-assignment.js';
+export { validateModuleTransition } from './domain/module-dependencies.js';
 export type {
+  OfficeModuleConfigRecord,
   OfficeModuleRecord,
   OfficeModuleRef,
   OfficeModuleRepositoryPort,
+  TenantModuleConfigRecord,
 } from './domain/office-modules.js';
 export type {
   ActiveOfficeMemberRolesRecord,
@@ -75,4 +84,5 @@ export type {
   TenantMembershipRow,
   TenantWithRole,
 } from './domain/tenancy.js';
+export { createPlatformModuleRouter } from './http/platform-module-routes.js';
 export { createTenancyRouter } from './http/routes.js';

@@ -8,6 +8,7 @@ export class AppError extends Error {
   public readonly code: string;
   public readonly statusCode: number;
   public readonly details?: readonly ErrorDetail[];
+  public readonly extra?: Readonly<Record<string, unknown>>;
   public readonly exposeMessage: boolean;
 
   constructor(params: {
@@ -15,6 +16,7 @@ export class AppError extends Error {
     message: string;
     statusCode: number;
     details?: readonly ErrorDetail[];
+    extra?: Readonly<Record<string, unknown>>;
     exposeMessage?: boolean;
     cause?: unknown;
   }) {
@@ -23,6 +25,7 @@ export class AppError extends Error {
     this.code = params.code;
     this.statusCode = params.statusCode;
     this.details = params.details;
+    this.extra = params.extra;
     this.exposeMessage = params.exposeMessage ?? params.statusCode < 500;
     Object.setPrototypeOf(this, new.target.prototype);
   }
@@ -59,8 +62,13 @@ export class NotFoundError extends AppError {
 }
 
 export class ConflictError extends AppError {
-  constructor(code = 'CONFLICT', message = 'Resource conflict', details?: readonly ErrorDetail[]) {
-    super({ code, message, statusCode: 409, details, exposeMessage: true });
+  constructor(
+    code = 'CONFLICT',
+    message = 'Resource conflict',
+    details?: readonly ErrorDetail[],
+    extra?: Readonly<Record<string, unknown>>,
+  ) {
+    super({ code, message, statusCode: 409, details, extra, exposeMessage: true });
   }
 }
 

@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { asUserId } from '../../src/modules/authn/index.js';
+import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import type { ErrorContext, ErrorTracker } from '../../src/shared/error-tracker.js';
 import { InternalServerError } from '../../src/shared/errors.js';
 import { createLogger } from '../../src/shared/logger.js';
@@ -69,11 +70,12 @@ describe('Database errors in logs', () => {
     jar.ingest(signIn);
     const authed = { ...headers, cookie: jar.toHeader() };
     const base = `/api/v1/tenants/${tenant.id}/offices/${office.id}`;
-    const enable = await app.request(`${base}/modules/products`, {
-      method: 'PUT',
-      headers: authed,
+    await harness.container.officeModuleRepo.enableModule({
+      tenantId: asTenantId(tenant.id),
+      officeId: asOfficeId(office.id),
+      moduleKey: 'products',
+      enabledBy: null,
     });
-    expect(enable.status).toBe(200);
     lines.length = 0;
     return { app, headers: authed, products: `${base}/commerce/products` };
   }
@@ -235,11 +237,12 @@ describe('HTTP 500 error tracking', () => {
     jar.ingest(signIn);
     const authed = { ...headers, cookie: jar.toHeader() };
     const base = `/api/v1/tenants/${tenant.id}/offices/${office.id}`;
-    const enable = await app.request(`${base}/modules/products`, {
-      method: 'PUT',
-      headers: authed,
+    await harness.container.officeModuleRepo.enableModule({
+      tenantId: asTenantId(tenant.id),
+      officeId: asOfficeId(office.id),
+      moduleKey: 'products',
+      enabledBy: null,
     });
-    expect(enable.status).toBe(200);
     tracker.reports.length = 0;
 
     return {

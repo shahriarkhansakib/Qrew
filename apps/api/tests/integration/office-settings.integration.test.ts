@@ -2,7 +2,7 @@ import { ApiErrorSchema, CommerceOfficeSettingsDtoSchema } from '@qrew/contracts
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import template from '../../src/cli/templates/ecommerce-basic.json' with { type: 'json' };
 import { asUserId } from '../../src/modules/authn/index.js';
-import { asTenantId, type Permission } from '../../src/modules/authz/index.js';
+import { asOfficeId, asTenantId, type Permission } from '../../src/modules/authz/index.js';
 import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
@@ -97,8 +97,12 @@ describe('Office commerce settings', () => {
     const cookie = jar.toHeader();
 
     for (const { id } of [north, south, bare]) {
-      const path = `/api/v1/tenants/${tenant.id}/offices/${id}/modules/products`;
-      expect((await request(cookie, 'PUT', path)).status).toBe(200);
+      await harness.container.officeModuleRepo.enableModule({
+        tenantId: asTenantId(tenant.id),
+        officeId: asOfficeId(id),
+        moduleKey: 'products',
+        enabledBy: null,
+      });
     }
     return { tenant, north, south, bare, cookie };
   }

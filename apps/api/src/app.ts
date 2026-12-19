@@ -31,7 +31,7 @@ import {
   STOREFRONT_PATH,
 } from './modules/commerce/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
-import { createTenancyRouter } from './modules/tenancy/index.js';
+import { createPlatformModuleRouter, createTenancyRouter } from './modules/tenancy/index.js';
 import { AppError, BadRequestError, PayloadTooLargeError } from './shared/errors.js';
 import { openApiDefaultHook } from './shared/openapi.js';
 import { rejectNulCharacters } from './shared/reject-nul-characters.js';
@@ -228,6 +228,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
             code: err.code,
             message: err.exposeMessage ? err.message : 'An internal error occurred',
             ...(err.details ? { details: [...err.details] } : {}),
+            ...(err.exposeMessage && err.extra ? err.extra : {}),
             requestId: reqId,
           },
         },
@@ -512,6 +513,17 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       deleteSubscriptionPlan: container.deleteSubscriptionPlan,
       resetSubscriptionPlans: container.resetSubscriptionPlans,
       tenantStats: container.tenancyRepo,
+    }),
+  );
+  app.route(
+    '/',
+    createPlatformModuleRouter({
+      sessionResolver: container.sessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      getTenantModules: container.getPlatformTenantModules,
+      updateTenantModules: container.updatePlatformTenantModules,
+      getOfficeModules: container.getPlatformOfficeModules,
+      updateOfficeModules: container.updatePlatformOfficeModules,
     }),
   );
 

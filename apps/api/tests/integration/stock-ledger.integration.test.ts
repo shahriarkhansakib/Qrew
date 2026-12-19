@@ -7,7 +7,7 @@ import {
 } from '@qrew/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
-import { asTenantId } from '../../src/modules/authz/index.js';
+import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
@@ -83,8 +83,17 @@ describe('Stock ledger', () => {
     const cookie = jar.toHeader();
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
+    await harness.container.officeModuleRepo.updateTenantAllowModuleToggle(
+      asTenantId(tenant.id),
+      true,
+    );
     for (const { id } of [north, south]) {
-      expect((await request(cookie, 'PUT', `${office(id)}/modules/products`)).status).toBe(200);
+      await harness.container.officeModuleRepo.enableModule({
+        tenantId: asTenantId(tenant.id),
+        officeId: asOfficeId(id),
+        moduleKey: 'products',
+        enabledBy: null,
+      });
     }
     return {
       roles,
