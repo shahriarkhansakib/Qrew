@@ -1,7 +1,10 @@
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 
 const MAILPIT_API_URL = process.env.MAILPIT_API_URL ?? 'http://localhost:8029';
 const WEB_PUBLIC_ORIGIN = process.env.WEB_PUBLIC_ORIGIN ?? 'http://localhost:3000';
+const ROOT_DIR = path.resolve(import.meta.dirname, '../../..');
 const VERIFY_EMAIL_URL_RE = new RegExp(
   `${WEB_PUBLIC_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/api/auth/verify-email\\?[^\\s"'<>]+`,
 );
@@ -67,6 +70,34 @@ async function registerAndVerifyUser(
   const verificationUrl = await waitForMailpitUrl(params.email, VERIFY_EMAIL_URL_RE);
   await page.goto(verificationUrl);
   await expect(page).toHaveURL(/\/dashboard/);
+}
+
+function enableOfficeConfigModule(tenantId: string, officeId: string): void {
+  const script = `
+    import { loadEnv, loadEnvFiles } from './src/shared/env.js';
+    import { createDatabase } from './src/db/client.js';
+    import { asOfficeId, asTenantId } from './src/modules/authz/index.js';
+    import { DrizzleOfficeModuleRepository } from './src/modules/tenancy/infrastructure/office-module-repository.js';
+    loadEnvFiles();
+    const env = loadEnv();
+    const { pool, db } = createDatabase(env.DATABASE_URL);
+    try {
+      const repo = new DrizzleOfficeModuleRepository(db);
+      await repo.enableModule({
+        tenantId: asTenantId(process.argv[1] ?? ''),
+        officeId: asOfficeId(process.argv[2] ?? ''),
+        moduleKey: 'office_config',
+        enabledBy: null,
+      });
+    } finally {
+      await pool.end();
+    }
+  `;
+  execFileSync(
+    process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+    ['--filter', '@qrew/api', 'exec', 'tsx', '-e', script, '--', tenantId, officeId],
+    { cwd: ROOT_DIR, stdio: 'pipe', shell: process.platform === 'win32' },
+  );
 }
 
 test('enforces sub-platform login, office scope, forgot/reset password, ownership promotion to universal account, and subdomain routing', async ({
@@ -146,6 +177,11 @@ test('enforces sub-platform login, office scope, forgot/reset password, ownershi
 
     const ctgHref = await ownerPage.getByTestId(`open-office-${ctgSlug}`).getAttribute('href');
     expect(ctgHref).toBeTruthy();
+
+    const dhakaHref = await ownerPage.getByTestId(`open-office-${dhakaSlug}`).getAttribute('href');
+    const dhakaId = dhakaHref?.split('/').pop() ?? '';
+    expect(dhakaId).toMatch(/^[0-9a-f-]{36}$/i);
+    enableOfficeConfigModule(tenantId, dhakaId);
 
     // Owner creates minimal tenant role (`tenant.read` only, no tenant-wide office.read)
     await ownerPage.getByTestId('nav-tab-roles').click();
