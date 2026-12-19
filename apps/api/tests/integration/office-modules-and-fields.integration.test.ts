@@ -1,8 +1,11 @@
 import {
+  ACTIVE_OFFICE_MODULE_KEYS,
   AccessSnapshotDtoSchema,
   ApiErrorSchema,
   FieldDefinitionDtoSchema,
   OfficeModuleDtoSchema,
+  OfficeModulesDtoSchema,
+  RESERVED_OFFICE_MODULE_KEYS,
 } from '@qrew/contracts';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -234,10 +237,15 @@ describe('Office modules and custom field definitions', () => {
     return FieldDefinitionDtoSchema.array().parse(await res.json());
   }
 
-  async function listModules(cookie: string, base: string) {
+  async function getModules(cookie: string, base: string) {
     const res = await request(cookie, 'GET', `${base}/modules`);
     expect(res.status).toBe(200);
-    return OfficeModuleDtoSchema.array().parse(await res.json());
+    return OfficeModulesDtoSchema.parse(await res.json());
+  }
+
+  /** The modules switched on for the office. */
+  async function listModules(cookie: string, base: string) {
+    return (await getModules(cookie, base)).modules.filter((state) => state.enabled);
   }
 
   async function auditActions(tenantId: string): Promise<string[]> {
@@ -303,6 +311,48 @@ describe('Office modules and custom field definitions', () => {
       expect(disabled.status).toBe(200);
       expect(await listModules(cookie, base(north.id))).toEqual([]);
       await expectError(await probe(cookie), 403, 'MODULE_NOT_ENABLED');
+    });
+
+    it('reports a granted and enabled module with who enabled it and when', async () => {
+      const { cookie, base, north, membershipId } = await seedOwner('acme');
+      await request(cookie, 'PUT', `${base(north.id)}/modules/products`);
+
+      const { allowModuleToggle, modules } = await getModules(cookie, base(north.id));
+      expect(allowModuleToggle).toBe(true);
+      expect(modules.map((state) => state.moduleKey)).toEqual([...ACTIVE_OFFICE_MODULE_KEYS]);
+      const products = modules.find((state) => state.moduleKey === 'products');
+      expect(products).toMatchObject({ granted: true, enabled: true, enabledBy: membershipId });
+      expect(Number.isNaN(Date.parse(products?.enabledAt ?? ''))).toBe(false);
+    });
+
+    it('reports a granted module that is switched off', async () => {
+      const { cookie, base, north } = await seedOwner('acme');
+
+      const { modules } = await getModules(cookie, base(north.id));
+      expect(modules.find((state) => state.moduleKey === 'products')).toEqual({
+        moduleKey: 'products',
+        granted: true,
+        enabled: false,
+        enabledAt: null,
+        enabledBy: null,
+      });
+    });
+
+    it('reports a module the platform did not grant, and keeps reserved keys out', async () => {
+      const { cookie, base, north } = await seedOwner('acme');
+
+      const { modules } = await getModules(cookie, base(north.id));
+      expect(modules).toHaveLength(ACTIVE_OFFICE_MODULE_KEYS.length);
+      expect(modules.find((state) => state.moduleKey === 'orders')).toEqual({
+        moduleKey: 'orders',
+        granted: false,
+        enabled: false,
+        enabledAt: null,
+        enabledBy: null,
+      });
+      for (const reserved of RESERVED_OFFICE_MODULE_KEYS) {
+        expect(modules.some((state) => state.moduleKey === (reserved as string))).toBe(false);
+      }
     });
 
     it('creates, filters, updates and validates against field definitions', async () => {
@@ -408,6 +458,45 @@ describe('Office modules and custom field definitions', () => {
         409,
         'FIELD_RETIRED',
       );
+    });
+
+    it('reports allowModuleToggle false for a tenant that may not toggle', async () => {
+      const { cookie, base, north, tenant } = await seedOwner('acme');
+      await request(cookie, 'PUT', `${base(north.id)}/modules/products`);
+      await harness.container.officeModuleRepo.updateTenantAllowModuleToggle(
+        asTenantId(tenant.id),
+        false,
+      );
+
+      const { allowModuleToggle, modules } = await getModules(cookie, base(north.id));
+      expect(allowModuleToggle).toBe(false);
+      expect(modules.find((state) => state.moduleKey === 'products')).toMatchObject({
+        granted: true,
+        enabled: true,
+      });
+      await expectError(
+        await request(cookie, 'DELETE', `${base(north.id)}/modules/products`),
+        403,
+        'MODULE_TOGGLE_DISABLED',
+      );
+    });
+
+    it('scopes the state to the requested office', async () => {
+      const { cookie, base, north, south, tenant } = await seedOwner('acme');
+      await harness.container.officeModuleRepo.revokeOfficeModules(
+        { tenantId: asTenantId(tenant.id), officeId: asOfficeId(south.id) },
+        ['products'],
+      );
+      await request(cookie, 'PUT', `${base(north.id)}/modules/products`);
+
+      const northProducts = (await getModules(cookie, base(north.id))).modules.find(
+        (state) => state.moduleKey === 'products',
+      );
+      const southProducts = (await getModules(cookie, base(south.id))).modules.find(
+        (state) => state.moduleKey === 'products',
+      );
+      expect(northProducts).toMatchObject({ granted: true, enabled: true });
+      expect(southProducts).toMatchObject({ granted: false, enabled: false });
     });
 
     it('treats repeated enable and disable as no-ops with one audit event each', async () => {
@@ -562,6 +651,20 @@ describe('Office modules and custom field definitions', () => {
   });
 
   describe('error cases', () => {
+    it("answers 403 for another tenant's office modules", async () => {
+      const acme = await seedOwner('acme');
+      const rival = await seedOwner('rival');
+
+      for (const path of [acme.base(acme.north.id), rival.base(acme.north.id)]) {
+        const res = await request(rival.cookie, 'GET', `${path}/modules`);
+        await expectError(res.clone(), 403, 'FORBIDDEN');
+        expect(await res.text()).not.toContain('moduleKey');
+      }
+      expect((await getModules(acme.cookie, acme.base(acme.north.id))).modules).toHaveLength(
+        ACTIVE_OFFICE_MODULE_KEYS.length,
+      );
+    });
+
     it('answers 409 for a duplicate active key, per office and entity', async () => {
       const { cookie, base, north, south } = await seedOwner('acme');
       await createField(cookie, base(north.id), {});

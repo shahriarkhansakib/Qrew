@@ -6,10 +6,10 @@ Office-level commerce: which modules an office has, which custom fields its reco
 
 - [domain/commerce.ts](domain/commerce.ts): records and repository ports for field definitions and office settings (`OfficeModuleRepositoryPort` lives in `modules/tenancy`).
 - [domain/custom-fields.ts](domain/custom-fields.ts): `validateCustomFields(entity, values, definitions, { partial })`, the one validator for custom field values.
-- [application/](application/): enable, disable and list modules; create, update, retire and list field definitions.
+- [application/](application/): enable and disable modules, and list every active module with its state; create, update, retire and list field definitions.
 - [infrastructure/](infrastructure/): `field_definitions` and `office_settings` (currency; written by [onboarding](../../cli/AGENTS.md) and office creation, never updated) schema and repositories (`office_modules` lives in `modules/tenancy`).
 - [http/routes.ts](http/routes.ts), under `/api/v1/tenants/{tenantId}/offices/{officeId}`:
-  - `GET /modules` (`office.module.read`), `PUT` / `DELETE /modules/{moduleKey}` (`office.module.enable` / `disable`)
+  - `GET /modules` (`office.module.read`) returns `{ allowModuleToggle, modules[] }` with one entry per active module key (reserved keys never listed): `granted` (an `office_module_grants` row exists), `enabled` (an `office_modules` row exists), `enabledAt` / `enabledBy` (null while off). `allowModuleToggle` is `tenants.allow_module_toggle`; when false, the toggles below answer `403 MODULE_TOGGLE_DISABLED`. `PUT` / `DELETE /modules/{moduleKey}` (`office.module.enable` / `disable`)
   - `GET /field-definitions?entity=` (`office.custom_field.read`, or the entity's own read key; see How), `POST /field-definitions` (`create`), `PATCH /field-definitions/{fieldId}` (`update`), `POST /field-definitions/{fieldId}/retire` (`retire`)
 - [http/require-module-middleware.ts](http/require-module-middleware.ts): `createRequireModule(repo)('products')`, answering `403 MODULE_NOT_ENABLED`.
 - [domain/products.ts](domain/products.ts), [application/products.ts](application/products.ts): products and variants. Stock, SKU and price live on the variant.

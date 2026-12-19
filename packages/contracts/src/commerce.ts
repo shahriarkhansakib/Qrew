@@ -10,6 +10,27 @@ export const OfficeModuleDtoSchema = z.object({
 });
 export type OfficeModuleDto = z.infer<typeof OfficeModuleDtoSchema>;
 
+export const OfficeModuleStateDtoSchema = z.object({
+  moduleKey: OfficeModuleKeySchema,
+  /** The platform granted the module to the office (an `office_module_grants` row exists). */
+  granted: z.boolean(),
+  /** The module is switched on for the office (an `office_modules` row exists). */
+  enabled: z.boolean(),
+  /** Null while the module is not enabled. */
+  enabledAt: z.string().nullable(),
+  /** Tenant membership id of the actor who enabled the module; null while not enabled. */
+  enabledBy: UuidV7Schema.nullable(),
+});
+export type OfficeModuleStateDto = z.infer<typeof OfficeModuleStateDtoSchema>;
+
+export const OfficeModulesDtoSchema = z.object({
+  /** `tenants.allow_module_toggle`: when false, enabling or disabling answers 403 MODULE_TOGGLE_DISABLED. */
+  allowModuleToggle: z.boolean(),
+  /** One entry per active module key, so clients need no catalog of their own. */
+  modules: z.array(OfficeModuleStateDtoSchema),
+});
+export type OfficeModulesDto = z.infer<typeof OfficeModulesDtoSchema>;
+
 export const CommerceOfficeSettingsDtoSchema = z.object({
   /** ISO 4217 code of the office's money. Set when the office is created, never changed. */
   currency: z.string().regex(/^[A-Z]{3}$/),

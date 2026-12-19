@@ -6,6 +6,7 @@ import {
   ListFieldDefinitionsQuerySchema,
   OfficeModuleDtoSchema,
   OfficeModuleKeySchema,
+  OfficeModulesDtoSchema,
   OfficeSummaryDtoSchema,
   UpdateFieldDefinitionRequestSchema,
   UuidV7Schema,
@@ -65,9 +66,11 @@ const listModulesRoute = createRoute({
   method: 'get',
   path: `${BASE}/modules`,
   tags: ['Office modules'],
-  summary: 'List the modules enabled for an office',
+  summary: 'List every active module with its grant and enabled state for an office',
+  description:
+    'Returns one entry per active module key: `granted` (the platform granted it to the office) and `enabled` (switched on, with `enabledAt` / `enabledBy`). `allowModuleToggle` says whether the tenant may enable or disable modules.',
   request: { params: OfficeParamsSchema },
-  responses: { 200: json(z.array(OfficeModuleDtoSchema), 'Enabled modules'), ...errors },
+  responses: { 200: json(OfficeModulesDtoSchema, 'Office modules and toggle policy'), ...errors },
 });
 
 const getOfficeSummaryRoute = createRoute({
@@ -275,8 +278,17 @@ export function createCommerceRouter(deps: {
 
   router.openapi(listModulesRoute, async (c) => {
     const decision = c.get('authzDecision') as OfficeDecision;
-    const records = await deps.listOfficeModules.execute({ decision });
-    return c.json(records.map(toModuleDto), 200);
+    const view = await deps.listOfficeModules.execute({ decision });
+    return c.json(
+      {
+        allowModuleToggle: view.allowModuleToggle,
+        modules: view.modules.map((state) => ({
+          ...state,
+          enabledAt: state.enabledAt?.toISOString() ?? null,
+        })),
+      },
+      200,
+    );
   });
 
   router.openapi(enableModuleRoute, async (c) => {
