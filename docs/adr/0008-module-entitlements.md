@@ -105,6 +105,25 @@ Add four dot-notation platform permissions to `PERMISSION_CATALOG` and `PLATFORM
 - `platform.office.module.read` — `GET /api/v1/platform/tenants/{tenantId}/offices/{officeId}/modules`
 - `platform.office.module.update` — `PUT /api/v1/platform/tenants/{tenantId}/offices/{officeId}/modules` (grants/revokes + optional `enabled` state)
 
+#### Tenant-side office modules (`GET /api/v1/tenants/{tenantId}/offices/{officeId}/modules`)
+
+Guarded by `office.module.read` (no new permission). Tenant users cannot call the platform endpoints, so this response carries what the customer Office Config → Modules page needs:
+
+```ts
+{
+  allowModuleToggle: boolean,   // tenants.allow_module_toggle
+  modules: Array<{              // one entry per active module key (15); reserved keys are never listed
+    moduleKey: OfficeModuleKey,
+    granted: boolean,           // an office_module_grants row exists
+    enabled: boolean,           // an office_modules row exists
+    enabledAt: string | null,   // null while not enabled
+    enabledBy: UuidV7 | null,   // tenant membership id; null while not enabled
+  }>
+}
+```
+
+`granted: false` means "not in your plan"; `granted: true, enabled: false` means "available but off". With `allowModuleToggle: false` every `PUT` / `DELETE /modules/{moduleKey}` answers `403 MODULE_TOGGLE_DISABLED`. This replaced the former array of enabled modules only; `PUT` still returns a single `{ moduleKey, enabledAt, enabledBy }`.
+
 ### 8. Onboarding (`onboard-shop`)
 
 `onboard-shop` explicitly grants the template's atomic modules across `tenant_module_grants`, `office_module_grants`, and `office_modules` inside its provisioning transaction with `audit_logs` entries. After the database wipe on deploy, the test shop is re-created by running `onboard-shop`.
