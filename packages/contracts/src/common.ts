@@ -20,6 +20,8 @@ export const ApiErrorSchema = z.object({
     code: z.string(),
     message: z.string(),
     details: z.array(ApiErrorDetailSchema).optional(),
+    missingDependencies: z.array(z.string()).optional(),
+    dependents: z.array(z.string()).optional(),
     requestId: z.string(),
   }),
 });

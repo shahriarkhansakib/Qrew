@@ -40,7 +40,21 @@ const TABLE_B_PLATFORM_KEYS = [
   'platform.support.read',
 ] as const;
 
-const TABLE_B_OFFICE_SETTINGS_KEYS = ['office.settings.read', 'office.settings.update'] as const;
+const TABLE_B_OFFICE_SETTINGS_KEYS = [
+  'office.settings.read',
+  'office.settings.update',
+  'office.theme.read',
+  'office.theme.update',
+  'office.dashboard_config.read',
+  'office.dashboard_config.update',
+] as const;
+
+const ADR_0008_PLATFORM_MODULE_KEYS = [
+  'platform.tenant.module.read',
+  'platform.tenant.module.update',
+  'platform.office.module.read',
+  'platform.office.module.update',
+] as const;
 
 const TABLE_B_UNGRANTED_KEYS = [
   'office.ops.file.read',
@@ -106,8 +120,8 @@ function getSystemRolePermissions(
 
 describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
   describe('happy paths', () => {
-    it('bumps PERMISSION_CATALOG_VERSION as a major version (2.0.0)', () => {
-      expect(PERMISSION_CATALOG_VERSION).toBe('2.0.0');
+    it('bumps PERMISSION_CATALOG_VERSION as a minor version (2.1.0)', () => {
+      expect(PERMISSION_CATALOG_VERSION).toBe('2.1.0');
     });
 
     it('includes all Table A and Table B dot keys in PERMISSION_CATALOG and PERMISSIONS with unique codes/keys', () => {
@@ -115,6 +129,7 @@ describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
       const allRequiredDotKeys = [
         ...allTableADotKeys,
         ...TABLE_B_PLATFORM_KEYS,
+        ...ADR_0008_PLATFORM_MODULE_KEYS,
         ...TABLE_B_OFFICE_SETTINGS_KEYS,
         ...TABLE_B_UNGRANTED_KEYS,
       ];
@@ -176,7 +191,7 @@ describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
         const isPlatform = roleKey === 'super_admin' || roleKey === 'platform_admin';
         const hasOfficeManage = PRIOR_SYSTEM_COLON_GRANTS[roleKey].includes('office:manage');
 
-        for (const key of TABLE_B_PLATFORM_KEYS) {
+        for (const key of [...TABLE_B_PLATFORM_KEYS, ...ADR_0008_PLATFORM_MODULE_KEYS]) {
           expect(granted.has(key), `${roleKey} -> ${key}`).toBe(isPlatform);
         }
         for (const key of TABLE_B_OFFICE_SETTINGS_KEYS) {

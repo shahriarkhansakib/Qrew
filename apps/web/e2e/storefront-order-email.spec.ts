@@ -70,25 +70,13 @@ test('web order produces one Mailpit email with the admin link', async ({ reques
   });
   expect(signInRes.ok()).toBe(true);
 
-  const tenantRes = await request.post('/api/v1/tenants', {
-    headers: { origin: WEB_PUBLIC_ORIGIN },
-    data: { name: `Shop ${unique}`, slug: tenantSlug },
-  });
-  expect(tenantRes.status()).toBe(201);
-  const tenant = (await tenantRes.json()) as { id: string };
-
-  const officeRes = await request.post(`/api/v1/tenants/${tenant.id}/offices`, {
-    headers: { origin: WEB_PUBLIC_ORIGIN },
-    data: { name: 'Main Office', slug: officeSlug, currency: 'BDT' },
-  });
-  expect(officeRes.status()).toBe(201);
-  const office = (await officeRes.json()) as { id: string };
-
-  const enableRes = await request.put(
-    `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
-    { headers: { origin: WEB_PUBLIC_ORIGIN } },
+  const onboardOutput = execSync(
+    `pnpm --filter @qrew/api onboard --tenant-name "Shop ${unique}" --tenant-slug ${tenantSlug} --office-name "Main Office" --office-slug ${officeSlug} --currency BDT --owner-email ${ownerEmail} --owner-name "Shop Owner" --template ecommerce-basic`,
+    { cwd: REPO_ROOT, encoding: 'utf8' },
   );
-  expect(enableRes.ok()).toBe(true);
+  const onboardJson = JSON.parse(onboardOutput) as { tenantId: string; officeId: string };
+  const tenant = { id: onboardJson.tenantId };
+  const office = { id: onboardJson.officeId };
 
   const productRes = await request.post(
     `/api/v1/tenants/${tenant.id}/offices/${office.id}/commerce/products`,

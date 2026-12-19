@@ -99,8 +99,17 @@ describe('Products and variants', () => {
     const cookie = jar.toHeader();
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
+    await harness.container.officeModuleRepo.updateTenantAllowModuleToggle(
+      asTenantId(tenant.id),
+      true,
+    );
     for (const { id } of [north, south]) {
-      expect((await request(cookie, 'PUT', `${office(id)}/modules/products`)).status).toBe(200);
+      await harness.container.officeModuleRepo.enableModule({
+        tenantId: asTenantId(tenant.id),
+        officeId: asOfficeId(id),
+        moduleKey: 'products',
+        enabledBy: null,
+      });
     }
     return {
       roles,

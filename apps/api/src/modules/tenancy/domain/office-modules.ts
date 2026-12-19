@@ -13,8 +13,22 @@ export interface OfficeModuleRecord extends OfficeModuleRef {
   readonly enabledBy: string | null;
 }
 
+export interface TenantModuleConfigRecord {
+  readonly allowModuleToggle: boolean;
+  readonly granted: readonly OfficeModuleKey[];
+}
+
+export interface OfficeModuleConfigRecord {
+  readonly tenantGranted: readonly OfficeModuleKey[];
+  readonly granted: readonly OfficeModuleKey[];
+  readonly enabled: readonly OfficeModuleKey[];
+}
+
 export interface OfficeModuleRepositoryPort {
-  listModules(office: OfficeModuleRef): Promise<readonly OfficeModuleRecord[]>;
+  listModules(
+    office: OfficeModuleRef,
+    tx?: TransactionContext,
+  ): Promise<readonly OfficeModuleRecord[]>;
   isModuleEnabled(office: OfficeModuleRef, moduleKey: OfficeModuleKey): Promise<boolean>;
   /** `created` is false when the module was already enabled. */
   enableModule(
@@ -26,6 +40,58 @@ export interface OfficeModuleRepositoryPort {
   ): Promise<{ readonly record: OfficeModuleRecord; readonly created: boolean }>;
   /** Returns false when the module was not enabled. */
   disableModule(
+    office: OfficeModuleRef,
+    moduleKey: OfficeModuleKey,
+    tx?: TransactionContext,
+  ): Promise<boolean>;
+  findTenantModuleConfig(
+    tenantId: TenantId,
+    tx?: TransactionContext,
+  ): Promise<TenantModuleConfigRecord | null>;
+  updateTenantAllowModuleToggle(
+    tenantId: TenantId,
+    allowModuleToggle: boolean,
+    tx?: TransactionContext,
+  ): Promise<void>;
+  grantTenantModules(
+    tenantId: TenantId,
+    moduleKeys: readonly OfficeModuleKey[],
+    grantedBy: string | null,
+    tx?: TransactionContext,
+  ): Promise<void>;
+  revokeTenantModules(
+    tenantId: TenantId,
+    moduleKeys: readonly OfficeModuleKey[],
+    tx?: TransactionContext,
+  ): Promise<void>;
+  findOfficeModuleConfig(
+    office: OfficeModuleRef,
+    tx?: TransactionContext,
+  ): Promise<OfficeModuleConfigRecord | null>;
+  grantOfficeModules(
+    office: OfficeModuleRef,
+    moduleKeys: readonly OfficeModuleKey[],
+    grantedBy: string | null,
+    tx?: TransactionContext,
+  ): Promise<void>;
+  revokeOfficeModules(
+    office: OfficeModuleRef,
+    moduleKeys: readonly OfficeModuleKey[],
+    tx?: TransactionContext,
+  ): Promise<void>;
+  enableOfficeModules(
+    office: OfficeModuleRef,
+    moduleKeys: readonly OfficeModuleKey[],
+    enabledBy: string | null,
+    tx?: TransactionContext,
+  ): Promise<readonly OfficeModuleKey[]>;
+  disableOfficeModules(
+    office: OfficeModuleRef,
+    moduleKeys: readonly OfficeModuleKey[],
+    tx?: TransactionContext,
+  ): Promise<void>;
+  isTenantModuleToggleAllowed(tenantId: TenantId, tx?: TransactionContext): Promise<boolean>;
+  hasOfficeModuleGrant(
     office: OfficeModuleRef,
     moduleKey: OfficeModuleKey,
     tx?: TransactionContext,

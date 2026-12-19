@@ -10,7 +10,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '2.0.0';
+export const PERMISSION_CATALOG_VERSION = '2.1.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -2057,6 +2057,62 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'office',
     'Workspace',
     "View the signed-in member's workspace activity feed.",
+  ],
+  [
+    'PER_000326',
+    'platform.tenant.module.read',
+    'platform',
+    'Platform',
+    'Inspect module grants and toggle configuration for a customer tenant.',
+  ],
+  [
+    'PER_000327',
+    'platform.tenant.module.update',
+    'platform',
+    'Platform',
+    'Update module grants and toggle configuration for a customer tenant.',
+  ],
+  [
+    'PER_000328',
+    'platform.office.module.read',
+    'platform',
+    'Platform',
+    'Inspect module grants and enabled state for a customer office.',
+  ],
+  [
+    'PER_000329',
+    'platform.office.module.update',
+    'platform',
+    'Platform',
+    'Update module grants and enabled state for a customer office.',
+  ],
+  [
+    'PER_000330',
+    'office.theme.read',
+    'office',
+    'Office settings',
+    'View office theme configuration.',
+  ],
+  [
+    'PER_000331',
+    'office.theme.update',
+    'office',
+    'Office settings',
+    'Update office theme configuration.',
+  ],
+  [
+    'PER_000332',
+    'office.dashboard_config.read',
+    'office',
+    'Office settings',
+    'View office dashboard configuration.',
+  ],
+  [
+    'PER_000333',
+    'office.dashboard_config.update',
+    'office',
+    'Office settings',
+    'Update office dashboard configuration.',
   ],
 ];
 

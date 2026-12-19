@@ -148,12 +148,12 @@ describe('Summary endpoints', () => {
     });
 
     for (const office of [north, south]) {
-      const modRes = await request(
-        owner.cookie,
-        'PUT',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
-      );
-      expect(modRes.status).toBe(200);
+      await harness.container.officeModuleRepo.enableModule({
+        tenantId: asTenantId(tenant.id),
+        officeId: asOfficeId(office.id),
+        moduleKey: 'products',
+        enabledBy: null,
+      });
     }
 
     return { roles, tenant, north, south, ownerCookie: owner.cookie };

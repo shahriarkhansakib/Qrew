@@ -76,7 +76,7 @@ describe('Office modules and custom field definitions', () => {
   }
 
   async function seedTenant(slug: string) {
-    const { authzRepo, tenancyRepo } = harness.container;
+    const { authzRepo, officeModuleRepo, tenancyRepo } = harness.container;
     const roles = await authzRepo.ensureSystemRolesSeeded();
     const tenant = await tenancyRepo.insertTenant({ name: slug, slug });
     const north = await tenancyRepo.insertOffice({
@@ -89,6 +89,18 @@ describe('Office modules and custom field definitions', () => {
       name: 'South',
       slug: 'south',
     });
+    await officeModuleRepo.updateTenantAllowModuleToggle(asTenantId(tenant.id), true);
+    await officeModuleRepo.grantTenantModules(asTenantId(tenant.id), ['products'], null);
+    await officeModuleRepo.grantOfficeModules(
+      { tenantId: asTenantId(tenant.id), officeId: asOfficeId(north.id) },
+      ['products'],
+      null,
+    );
+    await officeModuleRepo.grantOfficeModules(
+      { tenantId: asTenantId(tenant.id), officeId: asOfficeId(south.id) },
+      ['products'],
+      null,
+    );
     const base = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
     return { roles, tenant, north, south, base };
   }

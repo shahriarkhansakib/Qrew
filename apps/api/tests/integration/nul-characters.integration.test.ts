@@ -1,6 +1,7 @@
 import { ApiErrorSchema } from '@qrew/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
+import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
@@ -72,7 +73,12 @@ describe('NUL characters in requests', () => {
     jar.ingest(signIn);
     const cookie = jar.toHeader();
     const base = `/api/v1/tenants/${tenant.id}/offices/${office.id}`;
-    expect((await request(cookie, 'PUT', `${base}/modules/products`)).status).toBe(200);
+    await harness.container.officeModuleRepo.enableModule({
+      tenantId: asTenantId(tenant.id),
+      officeId: asOfficeId(office.id),
+      moduleKey: 'products',
+      enabledBy: null,
+    });
     return { cookie, base, commerce: `${base}/commerce` };
   }
 

@@ -1,5 +1,5 @@
 import type { OfficeModuleKey } from '@qrew/contracts';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import {
@@ -10,11 +10,19 @@ import {
   type TenantId,
 } from '../../authz/index.js';
 import type {
+  OfficeModuleConfigRecord,
   OfficeModuleRecord,
   OfficeModuleRef,
   OfficeModuleRepositoryPort,
+  TenantModuleConfigRecord,
 } from '../domain/office-modules.js';
-import { officeModuleGrants, officeModules, tenantModuleGrants } from './schema.js';
+import {
+  officeModuleGrants,
+  officeModules,
+  offices,
+  tenantModuleGrants,
+  tenants,
+} from './schema.js';
 
 function toModule(row: typeof officeModules.$inferSelect): OfficeModuleRecord {
   return {
@@ -34,8 +42,11 @@ export class DrizzleOfficeModuleRepository
 {
   constructor(private readonly db: AppDatabase) {}
 
-  async listModules(office: OfficeModuleRef): Promise<readonly OfficeModuleRecord[]> {
-    const rows = await this.db
+  async listModules(
+    office: OfficeModuleRef,
+    tx?: TransactionContext,
+  ): Promise<readonly OfficeModuleRecord[]> {
+    const rows = await resolveDbExecutor(this.db, tx)
       .select()
       .from(officeModules)
       .where(moduleScope(office))
@@ -76,7 +87,7 @@ export class DrizzleOfficeModuleRepository
     tx?: TransactionContext,
   ): Promise<{ readonly record: OfficeModuleRecord; readonly created: boolean }> {
     const executor = resolveDbExecutor(this.db, tx);
-    // Compatibility bridge until platform grant endpoints land: ensure parent grant rows exist.
+    // Compatibility bridge until onboard-shop is updated in Issue 4.
     await executor
       .insert(tenantModuleGrants)
       .values({
@@ -123,5 +134,211 @@ export class DrizzleOfficeModuleRepository
       .where(and(moduleScope(office), eq(officeModules.moduleKey, moduleKey)))
       .returning({ moduleKey: officeModules.moduleKey });
     return deleted.length > 0;
+  }
+
+  async findTenantModuleConfig(
+    tenantId: TenantId,
+    tx?: TransactionContext,
+  ): Promise<TenantModuleConfigRecord | null> {
+    const executor = resolveDbExecutor(this.db, tx);
+    const [tenant] = await executor
+      .select({ allowModuleToggle: tenants.allowModuleToggle })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .limit(1);
+    if (!tenant) {
+      return null;
+    }
+    const grantRows = await executor
+      .select({ moduleKey: tenantModuleGrants.moduleKey })
+      .from(tenantModuleGrants)
+      .where(eq(tenantModuleGrants.tenantId, tenantId))
+      .orderBy(asc(tenantModuleGrants.moduleKey));
+    return {
+      allowModuleToggle: tenant.allowModuleToggle,
+      granted: grantRows.map((row) => row.moduleKey as OfficeModuleKey),
+    };
+  }
+
+  async updateTenantAllowModuleToggle(
+    tenantId: TenantId,
+    allowModuleToggle: boolean,
+    tx?: TransactionContext,
+  ): Promise<void> {
+    await resolveDbExecutor(this.db, tx)
+      .update(tenants)
+      .set({ allowModuleToggle, updatedAt: new Date() })
+      .where(eq(tenants.id, tenantId));
+  }
+
+  async grantTenantModules(
+    tenantId: TenantId,
+    moduleKeys: readonly OfficeModuleKey[],
+    grantedBy: string | null,
+    tx?: TransactionContext,
+  ): Promise<void> {
+    if (moduleKeys.length === 0) return;
+    await resolveDbExecutor(this.db, tx)
+      .insert(tenantModuleGrants)
+      .values(moduleKeys.map((moduleKey) => ({ tenantId, moduleKey, grantedBy })))
+      .onConflictDoNothing();
+  }
+
+  async revokeTenantModules(
+    tenantId: TenantId,
+    moduleKeys: readonly OfficeModuleKey[],
+    tx?: TransactionContext,
+  ): Promise<void> {
+    if (moduleKeys.length === 0) return;
+    await resolveDbExecutor(this.db, tx)
+      .delete(tenantModuleGrants)
+      .where(
+        and(
+          eq(tenantModuleGrants.tenantId, tenantId),
+          inArray(tenantModuleGrants.moduleKey, [...moduleKeys]),
+        ),
+      );
+  }
+
+  async findOfficeModuleConfig(
+    office: OfficeModuleRef,
+    tx?: TransactionContext,
+  ): Promise<OfficeModuleConfigRecord | null> {
+    const executor = resolveDbExecutor(this.db, tx);
+    const [existingOffice] = await executor
+      .select({ id: offices.id })
+      .from(offices)
+      .where(and(eq(offices.tenantId, office.tenantId), eq(offices.id, office.officeId)))
+      .limit(1);
+    if (!existingOffice) {
+      return null;
+    }
+
+    const [tenantGrantRows, officeGrantRows, enabledRows] = await Promise.all([
+      executor
+        .select({ moduleKey: tenantModuleGrants.moduleKey })
+        .from(tenantModuleGrants)
+        .where(eq(tenantModuleGrants.tenantId, office.tenantId))
+        .orderBy(asc(tenantModuleGrants.moduleKey)),
+      executor
+        .select({ moduleKey: officeModuleGrants.moduleKey })
+        .from(officeModuleGrants)
+        .where(
+          and(
+            eq(officeModuleGrants.tenantId, office.tenantId),
+            eq(officeModuleGrants.officeId, office.officeId),
+          ),
+        )
+        .orderBy(asc(officeModuleGrants.moduleKey)),
+      executor
+        .select({ moduleKey: officeModules.moduleKey })
+        .from(officeModules)
+        .where(moduleScope(office))
+        .orderBy(asc(officeModules.moduleKey)),
+    ]);
+
+    return {
+      tenantGranted: tenantGrantRows.map((row) => row.moduleKey as OfficeModuleKey),
+      granted: officeGrantRows.map((row) => row.moduleKey as OfficeModuleKey),
+      enabled: enabledRows.map((row) => row.moduleKey as OfficeModuleKey),
+    };
+  }
+
+  async grantOfficeModules(
+    office: OfficeModuleRef,
+    moduleKeys: readonly OfficeModuleKey[],
+    grantedBy: string | null,
+    tx?: TransactionContext,
+  ): Promise<void> {
+    if (moduleKeys.length === 0) return;
+    await resolveDbExecutor(this.db, tx)
+      .insert(officeModuleGrants)
+      .values(
+        moduleKeys.map((moduleKey) => ({
+          tenantId: office.tenantId,
+          officeId: office.officeId,
+          moduleKey,
+          grantedBy,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+
+  async revokeOfficeModules(
+    office: OfficeModuleRef,
+    moduleKeys: readonly OfficeModuleKey[],
+    tx?: TransactionContext,
+  ): Promise<void> {
+    if (moduleKeys.length === 0) return;
+    await resolveDbExecutor(this.db, tx)
+      .delete(officeModuleGrants)
+      .where(
+        and(
+          eq(officeModuleGrants.tenantId, office.tenantId),
+          eq(officeModuleGrants.officeId, office.officeId),
+          inArray(officeModuleGrants.moduleKey, [...moduleKeys]),
+        ),
+      );
+  }
+
+  async enableOfficeModules(
+    office: OfficeModuleRef,
+    moduleKeys: readonly OfficeModuleKey[],
+    enabledBy: string | null,
+    tx?: TransactionContext,
+  ): Promise<readonly OfficeModuleKey[]> {
+    if (moduleKeys.length === 0) return [];
+    const inserted = await resolveDbExecutor(this.db, tx)
+      .insert(officeModules)
+      .values(
+        moduleKeys.map((moduleKey) => ({
+          tenantId: office.tenantId,
+          officeId: office.officeId,
+          moduleKey,
+          enabledBy,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning({ moduleKey: officeModules.moduleKey });
+    return inserted.map((row) => row.moduleKey as OfficeModuleKey);
+  }
+
+  async disableOfficeModules(
+    office: OfficeModuleRef,
+    moduleKeys: readonly OfficeModuleKey[],
+    tx?: TransactionContext,
+  ): Promise<void> {
+    if (moduleKeys.length === 0) return;
+    await resolveDbExecutor(this.db, tx)
+      .delete(officeModules)
+      .where(and(moduleScope(office), inArray(officeModules.moduleKey, [...moduleKeys])));
+  }
+
+  async isTenantModuleToggleAllowed(tenantId: TenantId, tx?: TransactionContext): Promise<boolean> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select({ allowModuleToggle: tenants.allowModuleToggle })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .limit(1);
+    return row?.allowModuleToggle ?? false;
+  }
+
+  async hasOfficeModuleGrant(
+    office: OfficeModuleRef,
+    moduleKey: OfficeModuleKey,
+    tx?: TransactionContext,
+  ): Promise<boolean> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select({ moduleKey: officeModuleGrants.moduleKey })
+      .from(officeModuleGrants)
+      .where(
+        and(
+          eq(officeModuleGrants.tenantId, office.tenantId),
+          eq(officeModuleGrants.officeId, office.officeId),
+          eq(officeModuleGrants.moduleKey, moduleKey),
+        ),
+      )
+      .limit(1);
+    return Boolean(row);
   }
 }

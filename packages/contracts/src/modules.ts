@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { UuidV7Schema } from './common.js';
 
 /** Active atomic office module keys (8 feature modules + 7 admin-panel page modules). */
 export const ACTIVE_OFFICE_MODULE_KEYS = [
@@ -83,3 +84,48 @@ export const ALL_OFFICE_MODULE_DEPENDENCIES: Readonly<
   ...OFFICE_MODULE_DEPENDENCIES,
   ...RESERVED_OFFICE_MODULE_DEPENDENCIES,
 };
+
+function uniqueModuleKeys(keys: readonly OfficeModuleKey[]): boolean {
+  return new Set(keys).size === keys.length;
+}
+
+const UniqueOfficeModuleKeyArraySchema = z
+  .array(OfficeModuleKeySchema)
+  .refine(uniqueModuleKeys, 'Module keys must be unique');
+
+export const PlatformTenantModulesDtoSchema = z.object({
+  tenantId: UuidV7Schema,
+  allowModuleToggle: z.boolean(),
+  granted: z.array(OfficeModuleKeySchema),
+});
+export type PlatformTenantModulesDto = z.infer<typeof PlatformTenantModulesDtoSchema>;
+
+export const UpdatePlatformTenantModulesRequestSchema = z
+  .strictObject({
+    granted: UniqueOfficeModuleKeyArraySchema.optional(),
+    allowModuleToggle: z.boolean().optional(),
+  })
+  .refine(
+    (body) => body.granted !== undefined || body.allowModuleToggle !== undefined,
+    'Provide at least one property to update',
+  );
+export type UpdatePlatformTenantModulesRequest = z.infer<
+  typeof UpdatePlatformTenantModulesRequestSchema
+>;
+
+export const PlatformOfficeModulesDtoSchema = z.object({
+  tenantId: UuidV7Schema,
+  officeId: UuidV7Schema,
+  tenantGranted: z.array(OfficeModuleKeySchema),
+  granted: z.array(OfficeModuleKeySchema),
+  enabled: z.array(OfficeModuleKeySchema),
+});
+export type PlatformOfficeModulesDto = z.infer<typeof PlatformOfficeModulesDtoSchema>;
+
+export const UpdatePlatformOfficeModulesRequestSchema = z.strictObject({
+  granted: UniqueOfficeModuleKeyArraySchema,
+  enabled: UniqueOfficeModuleKeyArraySchema.optional(),
+});
+export type UpdatePlatformOfficeModulesRequest = z.infer<
+  typeof UpdatePlatformOfficeModulesRequestSchema
+>;
