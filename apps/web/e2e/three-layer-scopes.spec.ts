@@ -81,17 +81,22 @@ function enableOfficeConfigModule(tenantId: string, officeId: string): void {
     loadEnvFiles();
     const env = loadEnv();
     const { pool, db } = createDatabase(env.DATABASE_URL);
-    try {
-      const repo = new DrizzleOfficeModuleRepository(db);
-      await repo.enableModule({
-        tenantId: asTenantId(process.argv[1] ?? ''),
-        officeId: asOfficeId(process.argv[2] ?? ''),
-        moduleKey: 'office_config',
-        enabledBy: null,
-      });
-    } finally {
-      await pool.end();
-    }
+    (async () => {
+      try {
+        const repo = new DrizzleOfficeModuleRepository(db);
+        await repo.enableModule({
+          tenantId: asTenantId(process.argv[1] ?? ''),
+          officeId: asOfficeId(process.argv[2] ?? ''),
+          moduleKey: 'office_config',
+          enabledBy: null,
+        });
+      } finally {
+        await pool.end();
+      }
+    })().catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
   `;
   execFileSync(
     process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
