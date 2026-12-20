@@ -72,7 +72,7 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
       .select(categoryColumns)
       .from(expenseCategories)
       .where(and(categoryScope(office), eq(expenseCategories.id, id)));
-    const [row] = tx ? await query.for('update') : await query;
+    const [row] = tx ? await query.for('share') : await query;
     return row ?? null;
   }
 

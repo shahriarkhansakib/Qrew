@@ -78,12 +78,14 @@ export class DrizzleWalletRepository implements WalletRepositoryPort {
   }
 
   async listWallets(office: OfficeRef, { page, pageSize }: PageQuery) {
-    const balance = sql<string>`coalesce((select sum(${walletTransactions.amountMinor}) from ${walletTransactions} where ${walletTransactions.walletId} = ${wallets.id}), 0)`;
+    const balance = sql<string>`coalesce(sum(${walletTransactions.amountMinor}), 0)`;
     const [rows, [total]] = await Promise.all([
       this.db
         .select({ ...walletColumns, balance })
         .from(wallets)
+        .leftJoin(walletTransactions, eq(walletTransactions.walletId, wallets.id))
         .where(walletScope(office))
+        .groupBy(wallets.id)
         .orderBy(asc(wallets.id))
         .limit(pageSize)
         .offset((page - 1) * pageSize),

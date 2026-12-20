@@ -254,6 +254,17 @@ describe('Wallets and expenses', () => {
       );
     });
 
+    it('lists wallets with their balances', async () => {
+      const s = await seedOffice('list');
+      const funded = await s.openWallet(s.staff);
+      await s.openWallet(s.admin);
+      await s.fund(funded, s.staff, 3_000);
+      const res = await request(s.admin.cookie, 'GET', `${s.base}/wallets`);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { items: { id: string; balanceMinor: number }[] };
+      expect(body.items.map((w) => w.balanceMinor).sort()).toEqual([0, 3_000]);
+    });
+
     it('settles a wallet with a return and a reimbursement', async () => {
       const s = await seedOffice('settle');
       const wallet = await s.openWallet(s.staff);

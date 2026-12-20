@@ -29,6 +29,8 @@ Staff wallets, requisitions, expense categories and expenses for the `wallets` a
 - Money is an integer in minor units of the office currency (`MAX_MONEY_MINOR` per entry).
 - Two lookups read tables of other modules with plain SQL (`office_assignments`, `customers`), because modules may not import each other's tables.
 
+- **Accepted gaps, owner to decide:** nobody stops a requester who also holds `approve` or `disburse` from deciding their own requisition; settlements and adjustments have no own-wallet rule (they are office-wide by permission); statement order uses UUIDv7 ids made under the wallet lock, which assumes one API instance (add a per-wallet sequence before running several).
+
 ## Why
 
 - A ledger with a lock beats a stored balance: there is nothing to drift, and a void is a visible reversing entry.
