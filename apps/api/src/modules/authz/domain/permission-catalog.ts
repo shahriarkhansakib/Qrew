@@ -10,7 +10,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '3.0.0';
+export const PERMISSION_CATALOG_VERSION = '3.1.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -2077,6 +2077,80 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'office',
     'Office settings',
     'Update office dashboard configuration.',
+  ],
+  [
+    'PER_000334',
+    'office.wallet.read',
+    'office',
+    'Wallets',
+    'View wallets, balances and statements.',
+  ],
+  [
+    'PER_000335',
+    'office.wallet.create',
+    'office',
+    'Wallets',
+    'Open a wallet for an office member.',
+  ],
+  [
+    'PER_000336',
+    'office.wallet.settle',
+    'office',
+    'Wallets',
+    'Record a return of cash or a reimbursement on a wallet.',
+  ],
+  [
+    'PER_000337',
+    'office.wallet.adjust',
+    'office',
+    'Wallets',
+    'Post a manual correction to a wallet, with a reason.',
+  ],
+  ['PER_000338', 'office.requisition.read', 'office', 'Wallets', 'View requisitions.'],
+  [
+    'PER_000339',
+    'office.requisition.create',
+    'office',
+    'Wallets',
+    'Request money for a wallet you own.',
+  ],
+  [
+    'PER_000340',
+    'office.requisition.approve',
+    'office',
+    'Wallets',
+    'Approve a pending requisition.',
+  ],
+  ['PER_000341', 'office.requisition.reject', 'office', 'Wallets', 'Reject a pending requisition.'],
+  [
+    'PER_000342',
+    'office.requisition.disburse',
+    'office',
+    'Wallets',
+    'Pay out an approved requisition into its wallet.',
+  ],
+  ['PER_000343', 'office.expense.read', 'office', 'Expenses', 'View expenses and expense totals.'],
+  [
+    'PER_000344',
+    'office.expense.create',
+    'office',
+    'Expenses',
+    'Record an expense paid from a wallet you own.',
+  ],
+  [
+    'PER_000345',
+    'office.expense.void',
+    'office',
+    'Expenses',
+    'Void an expense and return its money to the wallet.',
+  ],
+  ['PER_000346', 'office.expense_category.read', 'office', 'Expenses', 'View expense categories.'],
+  [
+    'PER_000347',
+    'office.expense_category.manage',
+    'office',
+    'Expenses',
+    'Create, rename and archive expense categories.',
   ],
 ];
 

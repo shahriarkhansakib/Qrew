@@ -11,8 +11,8 @@ import { describe, expect, it } from 'vitest';
 
 describe('module catalog and dependency map', () => {
   describe('happy paths', () => {
-    it('validates all 16 active module keys', () => {
-      expect(ACTIVE_OFFICE_MODULE_KEYS).toHaveLength(16);
+    it('validates all 18 active module keys', () => {
+      expect(ACTIVE_OFFICE_MODULE_KEYS).toHaveLength(18);
       for (const key of ACTIVE_OFFICE_MODULE_KEYS) {
         expect(OfficeModuleKeySchema.parse(key)).toBe(key);
       }
@@ -39,11 +39,13 @@ describe('module catalog and dependency map', () => {
         theme: ['office_config'],
         invoice_templates: ['office_config'],
         dashboard_config: ['office_config'],
+        wallets: [],
+        expenses: ['wallets'],
       });
     });
 
     it('maps every reserved module to its ADR-0008 dependencies', () => {
-      expect(RESERVED_OFFICE_MODULE_KEYS).toHaveLength(10);
+      expect(RESERVED_OFFICE_MODULE_KEYS).toHaveLength(8);
       expect(Object.keys(RESERVED_OFFICE_MODULE_DEPENDENCIES).sort()).toEqual(
         [...RESERVED_OFFICE_MODULE_KEYS].sort(),
       );
@@ -52,8 +54,6 @@ describe('module catalog and dependency map', () => {
         reviews: ['products'],
         finances: [],
         invoices: ['orders', 'clients'],
-        expenses: ['finances'],
-        wallets: [],
         delivery: ['orders'],
         returns: ['orders'],
         promotions: ['orders'],
