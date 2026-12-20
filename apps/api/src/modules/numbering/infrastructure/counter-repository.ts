@@ -15,14 +15,16 @@ export class DrizzleNumberingCounterRepository implements NumberingCounterReposi
     tx: TransactionContext,
   ): Promise<number> {
     const c = numberingCounters;
-    const first = seedFromScope
-      ? sql`coalesce((select max(${c.lastNumber}) from ${c} where ${c.officeId} = ${office.officeId} and ${c.scope} = ${scope}), 0) + 1`
-      : sql`1`;
+    const scopeMax = sql`coalesce((select max(${c.lastNumber}) from ${c} where ${c.officeId} = ${office.officeId} and ${c.scope} = ${scope}), 0)`;
+    const first = seedFromScope ? sql`${scopeMax} + 1` : sql`1`;
+    const next = seedFromScope
+      ? sql`greatest(${c.lastNumber}, ${scopeMax}) + 1`
+      : sql`${c.lastNumber} + 1`;
     const result = await resolveDbExecutor(this.db, tx).execute<{ last_number: string | number }>(
       sql`insert into ${c} (tenant_id, office_id, scope, period_key, last_number)
         values (${office.tenantId}, ${office.officeId}, ${scope}, ${periodKey}, ${first})
         on conflict (office_id, scope, period_key)
-        do update set last_number = ${c.lastNumber} + 1
+        do update set last_number = ${next}
         returning last_number`,
     );
     const row = result.rows[0];
@@ -50,11 +52,8 @@ export class DrizzleNumberingCounterRepository implements NumberingCounterReposi
           eq(numberingCounters.periodKey, periodKey),
         ),
       );
-    if (own) {
-      return own.last;
-    }
     if (!seedFromScope) {
-      return 0;
+      return own?.last ?? 0;
     }
     const [max] = await executor
       .select({ last: sql<string | null>`max(${numberingCounters.lastNumber})` })
@@ -62,6 +61,6 @@ export class DrizzleNumberingCounterRepository implements NumberingCounterReposi
       .where(
         and(eq(numberingCounters.officeId, office.officeId), eq(numberingCounters.scope, scope)),
       );
-    return Number(max?.last ?? 0);
+    return Math.max(own?.last ?? 0, Number(max?.last ?? 0));
   }
 }

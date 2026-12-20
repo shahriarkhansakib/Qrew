@@ -19,4 +19,5 @@ One numbering service for every module that numbers records (orders now; clients
 
 - The counter does not store the format, so changing a format mid-year continues the sequence.
 - Numbers are never reused: switching a reset period to `never` seeds the new `all` counter from the highest counter of that scope.
+- A yearly reset needs `{YYYY}`/`{YY}` in the format and a monthly one also `{MM}` (`400`; config PUT `422`), or restarted sequences would repeat a display number.
 - `{SEQ:n}` pads to at least `n` digits and grows past it, because truncating would repeat a number.

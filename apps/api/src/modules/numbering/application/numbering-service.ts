@@ -1,6 +1,7 @@
 import {
   numberFormatNeedsFileNo,
   numberPeriodKey,
+  numberResetProblem,
   parseNumberFormat,
   renderNumber,
 } from '@qrew/contracts';
@@ -14,6 +15,7 @@ import {
   type TakenNumber,
 } from '../domain/numbering.js';
 
+/** `scope` must come from trusted code (e.g. `invoice_template:<uuid>:draft`), never raw input. */
 function prepare(request: NumberingRequest) {
   if (!NUMBERING_SCOPE_PATTERN.test(request.scope)) {
     throw new Error(`Invalid numbering scope: ${request.scope}`);
@@ -26,6 +28,10 @@ function prepare(request: NumberingRequest) {
     throw new BadRequestError('NUMBER_FILE_NO_REQUIRED', 'This format needs a file number');
   }
   const resetPeriod = request.resetPeriod ?? 'never';
+  const resetProblem = numberResetProblem(parsed.parts, resetPeriod);
+  if (resetProblem) {
+    throw new BadRequestError('INVALID_NUMBER_FORMAT', resetProblem);
+  }
   const now = request.now ?? new Date();
   return {
     parts: parsed.parts,

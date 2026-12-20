@@ -160,3 +160,23 @@ export function numberPeriodKey(resetPeriod: NumberResetPeriod, now: Date): stri
   }
   return 'all';
 }
+
+/**
+ * Why a reset period cannot work with a format, or null when it can.
+ * A yearly reset needs `{YYYY}` or `{YY}` and a monthly one also `{MM}`, or restarted
+ * sequences would repeat the same number.
+ */
+export function numberResetProblem(
+  parts: readonly NumberFormatPart[],
+  resetPeriod: NumberResetPeriod,
+): string | null {
+  const hasYear = parts.some((part) => part.kind === 'year');
+  const hasMonth = parts.some((part) => part.kind === 'month');
+  if (resetPeriod === 'yearly' && !hasYear) {
+    return 'A yearly reset needs {YYYY} or {YY} in the format';
+  }
+  if (resetPeriod === 'monthly' && !(hasYear && hasMonth)) {
+    return 'A monthly reset needs {YYYY} or {YY}, and {MM}, in the format';
+  }
+  return null;
+}

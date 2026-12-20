@@ -30,10 +30,10 @@ describe('number formats', () => {
       expect(
         ModuleNumberingConfigSchema.parse({
           prefix: 'ORD',
-          format: '{PREFIX}-{SEQ:4}',
+          format: '{PREFIX}-{YYYY}-{SEQ:4}',
           resetPeriod: 'yearly',
         }),
-      ).toEqual({ prefix: 'ORD', format: '{PREFIX}-{SEQ:4}', resetPeriod: 'yearly' });
+      ).toEqual({ prefix: 'ORD', format: '{PREFIX}-{YYYY}-{SEQ:4}', resetPeriod: 'yearly' });
       expect(ModuleNumberingConfigSchema.parse({ prefix: 'ORD' })).toEqual({ prefix: 'ORD' });
     });
   });
@@ -65,6 +65,21 @@ describe('number formats', () => {
     ])('rejects %s', (_name, format) => {
       expect(parseNumberFormat(format).ok).toBe(false);
       expect(ModuleNumberingConfigSchema.safeParse({ format }).success).toBe(false);
+    });
+
+    it.each([
+      ['yearly', 'ORD-{SEQ}'],
+      ['monthly', 'ORD-{YYYY}-{SEQ}'],
+      ['monthly', 'ORD-{MM}-{SEQ}'],
+    ] as const)('rejects a %s reset with %s', (resetPeriod, format) => {
+      expect(ModuleNumberingConfigSchema.safeParse({ format, resetPeriod }).success).toBe(false);
+    });
+
+    it('accepts resets the format can show', () => {
+      expect(
+        ModuleNumberingConfigSchema.safeParse({ format: '{YY}{MM}-{SEQ}', resetPeriod: 'monthly' })
+          .success,
+      ).toBe(true);
     });
 
     it('rejects an unknown reset period', () => {

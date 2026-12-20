@@ -6,7 +6,12 @@ import {
   type OfficeModuleKey,
   OfficeModuleKeySchema,
 } from './modules.js';
-import { NumberFormatSchema, NumberResetPeriodSchema } from './numbering.js';
+import {
+  NumberFormatSchema,
+  NumberResetPeriodSchema,
+  numberResetProblem,
+  parseNumberFormat,
+} from './numbering.js';
 
 export const LabelValueSchema = z.string().trim().min(1).max(80);
 
@@ -135,16 +140,27 @@ export const MODULE_LABELS_SCHEMAS = {
  * Numbering settings for a module. `prefix` alone keeps the legacy `PREFIX-1001` style;
  * `format` (tokens, see `numbering.ts`) and `resetPeriod` use the shared numbering service.
  */
-export const ModuleNumberingConfigSchema = z.strictObject({
-  prefix: z
-    .string()
-    .trim()
-    .max(16)
-    .regex(/^[A-Za-z0-9_-]*$/, 'Prefix may contain letters, numbers, hyphens, or underscores')
-    .optional(),
-  format: NumberFormatSchema.optional(),
-  resetPeriod: NumberResetPeriodSchema.optional(),
-});
+export const ModuleNumberingConfigSchema = z
+  .strictObject({
+    prefix: z
+      .string()
+      .trim()
+      .max(16)
+      .regex(/^[A-Za-z0-9_-]*$/, 'Prefix may contain letters, numbers, hyphens, or underscores')
+      .optional(),
+    format: NumberFormatSchema.optional(),
+    resetPeriod: NumberResetPeriodSchema.optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.format || !value.resetPeriod) {
+      return;
+    }
+    const parsed = parseNumberFormat(value.format);
+    const problem = parsed.ok ? numberResetProblem(parsed.parts, value.resetPeriod) : null;
+    if (problem) {
+      ctx.addIssue({ code: 'custom', path: ['resetPeriod'], message: problem });
+    }
+  });
 export type ModuleNumberingConfig = z.infer<typeof ModuleNumberingConfigSchema>;
 
 /** Format a sequential record number using an office's module numbering config. */

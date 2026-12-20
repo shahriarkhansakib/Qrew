@@ -259,7 +259,6 @@ export interface AppContainer {
   readonly officeModuleRepo: DrizzleOfficeModuleRepository;
   readonly moduleConfigRepo: DrizzleModuleConfigRepository;
   readonly numbering: NumberingService;
-  readonly unitOfWork: DrizzleUnitOfWork;
   readonly getPlatformTenantModules: GetPlatformTenantModulesUseCase;
   readonly updatePlatformTenantModules: UpdatePlatformTenantModulesUseCase;
   readonly getPlatformOfficeModules: GetPlatformOfficeModulesUseCase;
@@ -913,7 +912,6 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     officeModuleRepo,
     moduleConfigRepo,
     numbering: numberingService,
-    unitOfWork,
     getPlatformTenantModules,
     updatePlatformTenantModules,
     getPlatformOfficeModules,

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { DrizzleUnitOfWork } from '../../src/db/client.js';
 import type { NumberingService } from '../../src/modules/numbering/index.js';
 import type { TransactionContext } from '../../src/shared/unit-of-work.js';
 import { createTestHarness, type TestHarness } from '../helpers/test-harness.js';
@@ -32,7 +33,7 @@ describe('Numbering service', () => {
   }
 
   function inTx<T>(fn: (tx: TransactionContext) => Promise<T>): Promise<T> {
-    return harness.container.unitOfWork.execute(fn);
+    return new DrizzleUnitOfWork(harness.container.db).execute(fn);
   }
 
   const invoice = (scope: string, now: Date, resetPeriod?: 'never' | 'yearly' | 'monthly') => ({
@@ -137,7 +138,7 @@ describe('Numbering service', () => {
       const office = await seedOffice('edge-4');
       const yearly = {
         scope: 'orders',
-        format: '{SEQ}',
+        format: '{YYYY}-{SEQ}',
         resetPeriod: 'yearly' as const,
         now: JAN_2026,
       };
@@ -149,6 +150,25 @@ describe('Numbering service', () => {
       );
 
       expect(next.seq).toBe(3);
+    });
+
+    it('does not reuse numbers on a never -> yearly -> never round trip', async () => {
+      const office = await seedOffice('edge-4b');
+      const base = { scope: 'orders', format: '{YYYY}-{SEQ}', now: JAN_2026 };
+      for (let i = 0; i < 2; i += 1) {
+        await inTx((tx) => numbering.take(office, { ...base, resetPeriod: 'never' }, tx));
+      }
+      for (let i = 0; i < 5; i += 1) {
+        await inTx((tx) => numbering.take(office, { ...base, resetPeriod: 'yearly' }, tx));
+      }
+
+      const back = await inTx((tx) =>
+        numbering.take(office, { ...base, resetPeriod: 'never' }, tx),
+      );
+      const preview = await numbering.previewNext(office, { ...base, resetPeriod: 'never' });
+
+      expect(back.seq).toBe(6);
+      expect(preview.seq).toBe(7);
     });
 
     it('keeps offices apart', async () => {
@@ -174,6 +194,19 @@ describe('Numbering service', () => {
         inTx((tx) => numbering.take(office, { scope: 'orders', format }, tx)),
       ).rejects.toMatchObject({ statusCode: 400, code: 'INVALID_NUMBER_FORMAT' });
     });
+
+    it.each([
+      ['yearly', 'ORD-{SEQ}'],
+      ['monthly', 'ORD-{YYYY}-{SEQ}'],
+    ] as const)(
+      'answers 400 for a %s reset the format cannot show',
+      async (resetPeriod, format) => {
+        const office = await seedOffice('err-reset');
+        await expect(
+          inTx((tx) => numbering.take(office, { scope: 'orders', format, resetPeriod }, tx)),
+        ).rejects.toMatchObject({ statusCode: 400, code: 'INVALID_NUMBER_FORMAT' });
+      },
+    );
 
     it('answers 400 when {FILE_NO} is not supplied', async () => {
       const office = await seedOffice('err-2');
