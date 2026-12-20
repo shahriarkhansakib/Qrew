@@ -1,5 +1,5 @@
 {
-  "id": "d551b3b5-0cda-4d6e-b262-69b5eccb5169",
+  "id": "baea2834-d851-40f5-8046-4ae78ac53be4",
   "prevId": "44ee4127-096f-4663-ac00-1afcd88d4564",
   "version": "7",
   "dialect": "postgresql",
@@ -3048,74 +3048,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.numbering_counters": {
-      "name": "numbering_counters",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "office_id": {
-          "name": "office_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "period_key": {
-          "name": "period_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_number": {
-          "name": "last_number",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "numbering_counters_tenant_office_fk": {
-          "name": "numbering_counters_tenant_office_fk",
-          "tableFrom": "numbering_counters",
-          "tableTo": "offices",
-          "columnsFrom": [
-            "tenant_id",
-            "office_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "numbering_counters_pk": {
-          "name": "numbering_counters_pk",
-          "columns": [
-            "office_id",
-            "scope",
-            "period_key"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.subscription_plans": {
       "name": "subscription_plans",
       "schema": "",
@@ -4474,6 +4406,13 @@
         },
         "labels": {
           "name": "labels",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "terms": {
+          "name": "terms",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,

@@ -389,6 +389,11 @@ export const tenantLabels = pgTable(
       .primaryKey()
       .references(() => tenants.id, { onDelete: 'cascade' }),
     labels: jsonb('labels').$type<Record<string, Record<string, string>>>().notNull().default({}),
+    /** Structure-word overrides (`tenant` / `office` / `member`), each `{ singular, plural }`. */
+    terms: jsonb('terms')
+      .$type<Record<string, { singular: string; plural: string }>>()
+      .notNull()
+      .default({}),
     version: integer('version').notNull().default(1),
     /** Platform user id; no FK so label history survives user deletion. */
     updatedBy: uuid('updated_by'),

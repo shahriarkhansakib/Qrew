@@ -13,7 +13,7 @@ Under ADR-0008, offices are composed dynamically from atomic modules rather than
 ### 1. Storage & Persistence (`modules/tenancy`)
 
 - **`office_module_configs`:** Keyed by `(office_id, module_key)` with a composite `ON DELETE CASCADE` foreign key to `offices(tenant_id, id)`. We intentionally do **not** reference `office_modules` or `office_module_grants` so an office's configuration survives disabling and re-enabling a module.
-- **`tenant_labels`:** Keyed by `tenant_id` (`ON DELETE CASCADE` to `tenants(id)`), holding tenant-wide label overrides per active module.
+- **`tenant_labels`:** Keyed by `tenant_id` (`ON DELETE CASCADE` to `tenants(id)`), holding tenant-interface label overrides per active module plus `terms`, the structure-word overrides (`tenant`, `office`, `member`, each `{ singular, plural }`).
 - **Optimistic concurrency:** Both tables store an integer `version` (`>= 1`). Writes accept `expectedVersion` (`0` when no row exists yet) and fail with `409 CONFIG_VERSION_CONFLICT` (`{ currentVersion }`) on mismatch. All writes run inside `UnitOfWork` with `audit_logs`.
 
 ### 2. Per-Module Strict Schemas (`packages/contracts`)
@@ -26,7 +26,9 @@ Under ADR-0008, offices are composed dynamically from atomic modules rather than
 
 ### 3. Two-Level Labels & Effective Read
 
-- Precedence is **office → tenant → Qrew defaults** (`MODULE_LABEL_DEFAULTS`, resolved by `resolveEffectiveOfficeLabels`).
+- **Labels do not inherit between tenant and office** (owner decision, 2026-12-21). An office's effective labels are its own labels over Qrew defaults (`MODULE_LABEL_DEFAULTS`, `resolveEffectiveOfficeLabels`). Tenant labels apply only to the tenant interface (`resolveTenantLabels`).
+- **Structure words** (Tenant, Office, Member) are renamed per tenant by platform admins through the same `PUT`, under the same version check; omitting `terms` leaves them unchanged. The canonical word stays `member` in code, tables, paths and permission keys. The platform interface always shows canonical words.
+- Any active member of a tenant reads `{ labels, terms }` via `GET /api/v1/tenants/{tenantId}/labels`; the office labels `GET` also returns `terms`.
 - Platform admins manage tenant overrides via `GET`/`PUT /api/v1/platform/tenants/{tenantId}/labels`.
 - Any active office member can read merged labels in one call via `GET /api/v1/tenants/{tenantId}/offices/{officeId}/labels` (verified against active office membership, not gated on `office_config`).
 

@@ -1,3 +1,4 @@
+import { builtinModules } from 'node:module';
 import tseslint from 'typescript-eslint';
 
 const DOMAIN_APPLICATION_PATHS = [
@@ -71,6 +72,44 @@ const AUTHN_ISOLATION_PATTERNS = [
     message:
       'modules/authn owns authentication only and must never import authz, tenancy, or platform-admin.',
   },
+];
+
+const FORMULA_BANNED_PACKAGES = [
+  '@qrew/api',
+  'hono',
+  'drizzle-orm',
+  'pg',
+  'better-auth',
+  'next',
+  'react',
+  'react-dom',
+  'zod',
+];
+
+const NODE_BUILTINS = builtinModules.filter((name) => !name.startsWith('_'));
+
+const FORMULA_BANNED_GLOBALS = [
+  'process',
+  'Buffer',
+  'require',
+  '__dirname',
+  '__filename',
+  'window',
+  'document',
+  'navigator',
+  'location',
+  'localStorage',
+  'sessionStorage',
+  'fetch',
+  'XMLHttpRequest',
+  'WebSocket',
+  'setTimeout',
+  'setInterval',
+  'setImmediate',
+  'queueMicrotask',
+  'structuredClone',
+  'performance',
+  'crypto',
 ];
 
 // ESLint is retained solely for architectural import boundaries that Biome cannot express.
@@ -172,6 +211,51 @@ export const baseEslintConfig = [
             },
           ],
         },
+      ],
+    },
+  },
+  // Boundary Rule 2b: The formula engine (packages/formula) is pure TypeScript. It is copied
+  // verbatim into the wiring repo, so it imports nothing from apps/*, other workspace packages,
+  // frameworks, the database, or Node built-ins, and touches no Node or DOM globals.
+  {
+    files: ['packages/formula/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            ...FORMULA_BANNED_PACKAGES.map((name) => ({
+              name,
+              message: 'packages/formula must stay pure: no frameworks, database or auth SDKs.',
+            })),
+            ...NODE_BUILTINS.map((name) => ({
+              name,
+              message: 'packages/formula must not use Node built-ins.',
+            })),
+          ],
+          patterns: [
+            {
+              group: ['node:*', 'hono/*', '@hono/*', 'drizzle-orm/*', 'better-auth/*', 'next/*'],
+              message:
+                'packages/formula must stay pure: no Node built-ins, frameworks or database.',
+            },
+            {
+              group: ['@qrew/*'],
+              message: 'packages/formula must not depend on other workspace packages.',
+            },
+            {
+              group: ['**/apps/*', '**/apps/**', '../../../apps/*'],
+              message: 'packages/formula must not import from apps/*.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...FORMULA_BANNED_GLOBALS.map((name) => ({
+          name,
+          message: 'packages/formula must not use Node or DOM APIs.',
+        })),
       ],
     },
   },

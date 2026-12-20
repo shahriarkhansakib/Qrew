@@ -41,6 +41,7 @@ export {
   GetEffectiveOfficeLabelsUseCase,
   GetOfficeModuleConfigUseCase,
   GetPlatformOfficeModuleConfigUseCase,
+  GetTenantInterfaceLabelsUseCase,
   GetTenantLabelsUseCase,
   UpdateOfficeModuleConfigUseCase,
   UpdatePlatformOfficeModuleConfigUseCase,

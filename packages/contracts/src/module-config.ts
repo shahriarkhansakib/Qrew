@@ -17,7 +17,7 @@ export const LabelValueSchema = z.string().trim().min(1).max(80);
 
 /**
  * Default English labels per active module.
- * Office labels override tenant labels, which override these defaults.
+ * An office's own labels override these defaults; labels do not inherit between tenant and office.
  */
 export const MODULE_LABEL_DEFAULTS = {
   orders: {
@@ -268,27 +268,76 @@ export const TenantLabelsMapSchema = z.strictObject({
 });
 export type TenantLabelsMap = z.infer<typeof TenantLabelsMapSchema>;
 
-/** Merge labels with precedence: office -> tenant -> Qrew defaults. */
-export function resolveEffectiveOfficeLabels(input: {
-  readonly tenantLabels: Readonly<Record<string, Readonly<Record<string, string>> | undefined>>;
-  readonly officeLabelsByModule: Readonly<
-    Record<string, Readonly<Record<string, string>> | undefined>
-  >;
-}): Record<OfficeModuleKey, Record<string, string>> {
+function mergeLabelsOverDefaults(
+  overrides: Readonly<Record<string, Readonly<Record<string, string>> | undefined>>,
+): Record<OfficeModuleKey, Record<string, string>> {
   const result = {} as Record<OfficeModuleKey, Record<string, string>>;
   for (const moduleKey of ACTIVE_OFFICE_MODULE_KEYS) {
     const defaults = MODULE_LABEL_DEFAULTS[moduleKey];
-    const tenant = input.tenantLabels[moduleKey] ?? {};
-    const office = input.officeLabelsByModule[moduleKey] ?? {};
+    const own = overrides[moduleKey] ?? {};
     const merged: Record<string, string> = {};
     for (const [labelKey, defaultValue] of Object.entries(defaults)) {
-      const officeVal = office[labelKey];
-      const tenantVal = tenant[labelKey];
-      merged[labelKey] = officeVal ?? tenantVal ?? defaultValue;
+      merged[labelKey] = own[labelKey] ?? defaultValue;
     }
     result[moduleKey] = merged;
   }
   return result;
+}
+
+/** An office's effective labels: its own labels over Qrew defaults. No tenant layer. */
+export function resolveEffectiveOfficeLabels(input: {
+  readonly officeLabelsByModule: Readonly<
+    Record<string, Readonly<Record<string, string>> | undefined>
+  >;
+}): Record<OfficeModuleKey, Record<string, string>> {
+  return mergeLabelsOverDefaults(input.officeLabelsByModule);
+}
+
+/** The tenant interface's labels: the tenant's own labels over Qrew defaults. */
+export function resolveTenantLabels(input: {
+  readonly tenantLabels: Readonly<Record<string, Readonly<Record<string, string>> | undefined>>;
+}): Record<OfficeModuleKey, Record<string, string>> {
+  return mergeLabelsOverDefaults(input.tenantLabels);
+}
+
+/** Structure words a platform admin can rename for a tenant (canonical word stays `member`). */
+export const STRUCTURE_TERM_KEYS = ['tenant', 'office', 'member'] as const;
+export type StructureTermKey = (typeof STRUCTURE_TERM_KEYS)[number];
+
+export const StructureTermSchema = z.strictObject({
+  singular: LabelValueSchema,
+  plural: LabelValueSchema,
+});
+export type StructureTerm = z.infer<typeof StructureTermSchema>;
+
+export const STRUCTURE_TERM_DEFAULTS: Readonly<Record<StructureTermKey, StructureTerm>> = {
+  tenant: { singular: 'Tenant', plural: 'Tenants' },
+  office: { singular: 'Office', plural: 'Offices' },
+  member: { singular: 'Member', plural: 'Members' },
+};
+
+/** Stored overrides: any subset of the structure words. */
+export const TenantTermsSchema = z.strictObject({
+  tenant: StructureTermSchema.optional(),
+  office: StructureTermSchema.optional(),
+  member: StructureTermSchema.optional(),
+});
+export type TenantTerms = z.infer<typeof TenantTermsSchema>;
+
+export const EffectiveTermsSchema = z.strictObject({
+  tenant: StructureTermSchema,
+  office: StructureTermSchema,
+  member: StructureTermSchema,
+});
+export type EffectiveTerms = z.infer<typeof EffectiveTermsSchema>;
+
+/** Structure words with stored overrides over the defaults. */
+export function resolveStructureTerms(overrides: TenantTerms | undefined): EffectiveTerms {
+  return {
+    tenant: overrides?.tenant ?? STRUCTURE_TERM_DEFAULTS.tenant,
+    office: overrides?.office ?? STRUCTURE_TERM_DEFAULTS.office,
+    member: overrides?.member ?? STRUCTURE_TERM_DEFAULTS.member,
+  };
 }
 
 export const OfficeModuleConfigDtoSchema = z.object({
@@ -311,6 +360,7 @@ export type UpdateOfficeModuleConfigRequest = z.infer<typeof UpdateOfficeModuleC
 export const TenantLabelsDtoSchema = z.object({
   tenantId: UuidV7Schema,
   labels: TenantLabelsMapSchema,
+  terms: TenantTermsSchema,
   version: z.number().int().min(0),
   updatedAt: z.string().nullable(),
   updatedBy: UuidV7Schema.nullable(),
@@ -320,6 +370,8 @@ export type TenantLabelsDto = z.infer<typeof TenantLabelsDtoSchema>;
 export const UpdateTenantLabelsRequestSchema = z.strictObject({
   expectedVersion: z.number().int().min(0),
   labels: TenantLabelsMapSchema,
+  /** Omitted leaves the stored structure words unchanged; present replaces them. */
+  terms: TenantTermsSchema.optional(),
 });
 export type UpdateTenantLabelsRequest = z.infer<typeof UpdateTenantLabelsRequestSchema>;
 
@@ -327,5 +379,14 @@ export const EffectiveOfficeLabelsDtoSchema = z.object({
   tenantId: UuidV7Schema,
   officeId: UuidV7Schema,
   labels: z.record(OfficeModuleKeySchema, z.record(z.string(), z.string())),
+  terms: EffectiveTermsSchema,
 });
 export type EffectiveOfficeLabelsDto = z.infer<typeof EffectiveOfficeLabelsDtoSchema>;
+
+/** What the tenant interface reads: the tenant's module labels and structure words, over defaults. */
+export const TenantInterfaceLabelsDtoSchema = z.object({
+  tenantId: UuidV7Schema,
+  labels: z.record(OfficeModuleKeySchema, z.record(z.string(), z.string())),
+  terms: EffectiveTermsSchema,
+});
+export type TenantInterfaceLabelsDto = z.infer<typeof TenantInterfaceLabelsDtoSchema>;
