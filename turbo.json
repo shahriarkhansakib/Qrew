@@ -54,7 +54,8 @@
         "apps/*/src/**",
         "apps/*/e2e/**",
         "apps/*/tests/**",
-        "packages/contracts/src/**"
+        "packages/contracts/src/**",
+        "packages/formula/src/**"
       ],
       "outputs": []
     },
