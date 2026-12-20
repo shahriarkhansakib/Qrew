@@ -4,6 +4,7 @@ import { UuidV7Schema } from './common.js';
 /** Active atomic office module keys (feature modules + admin-panel/config modules). */
 export const ACTIVE_OFFICE_MODULE_KEYS = [
   'clients',
+  'finances',
   'orders',
   'inventory',
   'products',
@@ -27,7 +28,6 @@ export const ACTIVE_OFFICE_MODULE_KEYS = [
 export const RESERVED_OFFICE_MODULE_KEYS = [
   'analytics',
   'reviews',
-  'finances',
   'invoices',
   'delivery',
   'returns',
@@ -56,6 +56,7 @@ export const OFFICE_MODULE_DEPENDENCIES: Readonly<
   products: [],
   inventory: ['products'],
   clients: [],
+  finances: ['clients'],
   orders: ['products', 'inventory', 'clients'],
   channels: ['products', 'orders'],
   suppliers: ['products'],
@@ -79,7 +80,6 @@ export const RESERVED_OFFICE_MODULE_DEPENDENCIES: Readonly<
 > = {
   analytics: ['orders', 'inventory'],
   reviews: ['products'],
-  finances: [],
   invoices: ['orders', 'clients'],
   delivery: ['orders'],
   returns: ['orders'],

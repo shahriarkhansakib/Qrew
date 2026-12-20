@@ -10,7 +10,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '3.1.0';
+export const PERMISSION_CATALOG_VERSION = '3.2.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -2151,6 +2151,41 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'office',
     'Expenses',
     'Create, rename and archive expense categories.',
+  ],
+  [
+    'PER_000348',
+    'office.finance.ledger.read',
+    'office',
+    'Finances',
+    'View a client ledger: statement, balance and available credit.',
+  ],
+  [
+    'PER_000349',
+    'office.finance.ledger.record_payment',
+    'office',
+    'Finances',
+    'Record a payment received from a client.',
+  ],
+  [
+    'PER_000350',
+    'office.finance.ledger.void_payment',
+    'office',
+    'Finances',
+    'Void a recorded payment with a reason and a reversing ledger entry.',
+  ],
+  [
+    'PER_000351',
+    'office.finance.payment_methods.manage',
+    'office',
+    'Finances',
+    'Add, rename, reorder and archive the office payment methods.',
+  ],
+  [
+    'PER_000352',
+    'office.finance.ledger.adjust',
+    'office',
+    'Finances',
+    'Post a manual ledger adjustment with a reason.',
   ],
 ];
 
