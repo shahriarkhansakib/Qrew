@@ -9,6 +9,7 @@ import {
   UpdateOfficeModuleConfigRequestSchema,
   UuidV7Schema,
 } from '@qrew/contracts';
+import type { MiddlewareHandler } from 'hono';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
 import {
   type ActorSessionResolverPort,
@@ -184,9 +185,9 @@ export function createOfficeConfigRouter(
     defaultHook: openApiDefaultHook,
   });
 
-  const guardOfficeSettings = async (
-    c: Parameters<Parameters<typeof router.use>[1]>[0],
-    next: Parameters<Parameters<typeof router.use>[1]>[1],
+  const guardOfficeSettings: MiddlewareHandler<{ Variables: AuthzEnvVariables }> = async (
+    c,
+    next,
   ) => {
     const parsed = OfficeParamsSchema.safeParse(c.req.param());
     if (!parsed.success) return next();
