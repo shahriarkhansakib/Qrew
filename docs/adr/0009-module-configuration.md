@@ -22,7 +22,7 @@ Under ADR-0008, offices are composed dynamically from atomic modules rather than
   - `orders`: `labels` (including rename-only `status.*` labels; transitions stay coded), `numbering` (`{ prefix? }`), `defaultDeliveryFeeMinor`.
   - `inventory`: `labels`, `defaultLowStockThreshold`.
   - All other active modules: `labels` (`nav`, and `singular`/`plural` for entity modules).
-- **Numbering extensibility:** `ModuleNumberingConfigSchema` nests `prefix` under `numbering` so a future shared numbering service (#96) can add `format` tokens and `resetPeriod` without breaking existing configs. `orders.display_number` stores the formatted number at creation time; older rows fall back to `#<number>`.
+- **Numbering extensibility:** `ModuleNumberingConfigSchema` nests `prefix` under `numbering` so a future shared numbering service (#96) can add `format` tokens and `resetPeriod` without breaking existing configs. The service now exists (`modules/numbering`, #102): `numbering` also takes `format` and `resetPeriod`, and orders use it when `format` is set. `orders.display_number` stores the formatted number at creation time; older rows fall back to `#<number>`.
 
 ### 3. Two-Level Labels & Effective Read
 

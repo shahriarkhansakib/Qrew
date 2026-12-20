@@ -376,6 +376,47 @@ describe('Orders', () => {
     });
   });
 
+  async function putOrdersConfig(s: Awaited<ReturnType<typeof seedCatalog>>, config: unknown) {
+    await harness.container.officeModuleRepo.enableModule({
+      tenantId: asTenantId(s.tenant.id),
+      officeId: asOfficeId(s.north.id),
+      moduleKey: 'orders',
+      enabledBy: null,
+    });
+    return request(s.cookie, 'PUT', `${s.office(s.north.id)}/modules/orders/config`, {
+      expectedVersion: 0,
+      config,
+    });
+  }
+
+  describe('numbering', () => {
+    it('numbers new orders from the configured format and leaves old orders alone', async () => {
+      const s = await seedCatalog('numbering');
+      const before = await createOrder(s.cookie, s.shop, s.oneShirt);
+      const put = await putOrdersConfig(s, {
+        numbering: { prefix: 'ORD', format: '{PREFIX}-{YYYY}-{SEQ:4}', resetPeriod: 'yearly' },
+      });
+      expect(put.status).toBe(200);
+
+      const first = await createOrder(s.cookie, s.shop, s.oneShirt);
+      const second = await createOrder(s.cookie, s.shop, s.oneShirt);
+
+      const year = new Date().getUTCFullYear();
+      expect(before.displayNumber).toBe('#1001');
+      expect([first.displayNumber, second.displayNumber]).toEqual([
+        `ORD-${year}-0001`,
+        `ORD-${year}-0002`,
+      ]);
+      expect([first.number, second.number]).toEqual([1002, 1003]);
+    });
+
+    it('rejects a config format with two {SEQ} tokens', async () => {
+      const s = await seedCatalog('numbering-bad');
+      const put = await putOrdersConfig(s, { numbering: { format: '{SEQ}-{SEQ}' } });
+      expect(put.status).toBe(422);
+    });
+  });
+
   describe('edge cases', () => {
     it('merges the same variant named twice into one line', async () => {
       const s = await seedCatalog('merge');

@@ -1,0 +1,22 @@
+# `modules/numbering` — Agent Guide
+
+One numbering service for every module that numbers records (orders now; clients, files, suppliers and invoice templates later).
+
+## What
+
+- [domain/numbering.ts](domain/numbering.ts): `NumberingRequest`, `NumberingOfficeRef` and `NumberingCounterRepositoryPort`.
+- [application/numbering-service.ts](application/numbering-service.ts): `NumberingService.take(office, request, tx)` takes the next number inside the caller's transaction; `previewNext` shows it without reserving it. Bad formats answer `400 INVALID_NUMBER_FORMAT`, a `{FILE_NO}` format without a file number `400 NUMBER_FILE_NO_REQUIRED`.
+- [infrastructure/](infrastructure/): `numbering_counters` (`schema.ts`) and `DrizzleNumberingCounterRepository`.
+- Format tokens, parsing, validation, rendering and the `numbering` config shape (`format`, `resetPeriod`, `prefix`) are pure code in `packages/contracts/src/numbering.ts`. There are no routes: modules call the service and later wiring copies the config shape.
+
+## How
+
+- Callers import only [index.ts](index.ts) and pass their own transaction (`UnitOfWork`). `take` is one `INSERT .. ON CONFLICT DO UPDATE last_number + 1 RETURNING`: the row lock lasts until the caller commits, so parallel takes are serialized and gapless, and a rollback gives the number back.
+- A counter is keyed by `(office, scope, period_key)`. `scope` names the counter (`orders`, `invoice_template:<id>:draft`, `invoice_template:<id>:issued`), so one owner can have several. `period_key` is `all`, `YYYY` (yearly) or `YYYY-MM` (monthly), in UTC.
+- Orders: `CreateOrderUseCase` uses the service when `orders.numbering.format` is set; otherwise it keeps the `prefix` / `#<number>` path. `orders.number` still comes from `order_counters`.
+
+## Why
+
+- The counter does not store the format, so changing a format mid-year continues the sequence.
+- Numbers are never reused: switching a reset period to `never` seeds the new `all` counter from the highest counter of that scope.
+- `{SEQ:n}` pads to at least `n` digits and grows past it, because truncating would repeat a number.

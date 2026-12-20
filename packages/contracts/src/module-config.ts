@@ -6,6 +6,7 @@ import {
   type OfficeModuleKey,
   OfficeModuleKeySchema,
 } from './modules.js';
+import { NumberFormatSchema, NumberResetPeriodSchema } from './numbering.js';
 
 export const LabelValueSchema = z.string().trim().min(1).max(80);
 
@@ -131,9 +132,8 @@ export const MODULE_LABELS_SCHEMAS = {
 } as const satisfies Record<OfficeModuleKey, z.ZodType>;
 
 /**
- * Numbering settings for a module.
- * Designed so the shared numbering service (#96) can add `format` / `resetPeriod`
- * without breaking existing `prefix` configs.
+ * Numbering settings for a module. `prefix` alone keeps the legacy `PREFIX-1001` style;
+ * `format` (tokens, see `numbering.ts`) and `resetPeriod` use the shared numbering service.
  */
 export const ModuleNumberingConfigSchema = z.strictObject({
   prefix: z
@@ -142,6 +142,8 @@ export const ModuleNumberingConfigSchema = z.strictObject({
     .max(16)
     .regex(/^[A-Za-z0-9_-]*$/, 'Prefix may contain letters, numbers, hyphens, or underscores')
     .optional(),
+  format: NumberFormatSchema.optional(),
+  resetPeriod: NumberResetPeriodSchema.optional(),
 });
 export type ModuleNumberingConfig = z.infer<typeof ModuleNumberingConfigSchema>;
 

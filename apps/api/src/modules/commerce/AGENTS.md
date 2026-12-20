@@ -45,7 +45,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
   - `GET /catalog`, `GET /catalog/products?category&q&cursor&limit`, `GET /catalog/products/{productId}`
   - `POST /checkout` with an `Idempotency-Key` header
 - [http/](http/) also includes [http/platform-field-routes.ts](http/platform-field-routes.ts): platform-admin mirrors of `GET/POST/PATCH/POST .../retire` field definitions under `/api/v1/platform/tenants/{tenantId}/offices/{officeId}/field-definitions` (`platform.office.module.read`/`update`).
-- **New-record-only module config ([ADR-0009](../../../../../docs/adr/0009-module-configuration.md)):** `CreateOrderUseCase` (both staff and storefront checkout) reads `orders` module config (`numbering.prefix`, `defaultDeliveryFeeMinor`) via `OfficeModuleConfigReaderPort` to format `orders.display_number` and default `deliveryFeeMinor` when omitted; `CreateProductUseCase` and `AddVariantUseCase` read `inventory.defaultLowStockThreshold` when `lowStockThreshold` is omitted. Existing records are never updated retroactively.
+- **New-record-only module config ([ADR-0009](../../../../../docs/adr/0009-module-configuration.md)):** `CreateOrderUseCase` (both staff and storefront checkout) reads `orders` module config (`numbering.prefix` / `format` / `resetPeriod`, `defaultDeliveryFeeMinor`) via `OfficeModuleConfigReaderPort` to format `orders.display_number` (with a `format`, through `modules/numbering`) and default `deliveryFeeMinor` when omitted; `CreateProductUseCase` and `AddVariantUseCase` read `inventory.defaultLowStockThreshold` when `lowStockThreshold` is omitted. Existing records are never updated retroactively.
 - Everything public is re-exported from [index.ts](index.ts) only.
 
 ## How

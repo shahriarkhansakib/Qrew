@@ -55,6 +55,7 @@ export async function createTestHarness(
         "tenant_member_sessions",
         "office_assignments",
         "idempotency_keys",
+        "numbering_counters",
         "order_counters",
         "order_items",
         "orders",
