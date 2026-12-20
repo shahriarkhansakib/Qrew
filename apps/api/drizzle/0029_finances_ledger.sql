@@ -47,4 +47,24 @@ ALTER TABLE "ledger_entries" ADD CONSTRAINT "ledger_entries_client_fk" FOREIGN K
 ALTER TABLE "ledger_entries" ADD CONSTRAINT "ledger_entries_payment_fk" FOREIGN KEY ("tenant_id","office_id","payment_id") REFERENCES "public"."payments"("tenant_id","office_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "payments" ADD CONSTRAINT "payments_client_fk" FOREIGN KEY ("tenant_id","office_id","client_id") REFERENCES "public"."customers"("tenant_id","office_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "ledger_entries_client_idx" ON "ledger_entries" USING btree ("office_id","client_id","occurred_on","id");--> statement-breakpoint
-CREATE INDEX "payments_client_idx" ON "payments" USING btree ("office_id","client_id","id");
+CREATE INDEX "payments_client_idx" ON "payments" USING btree ("office_id","client_id","id");--> statement-breakpoint
+-- Grant the ledger keys to system roles that already exist (fresh databases get them when seeded).
+INSERT INTO "role_permissions" ("id", "role_id", "permission")
+SELECT uuidv7(), r."id", grants."permission"
+FROM "roles" r
+JOIN (
+  VALUES
+    ('tenant_owner', 'office.finance.ledger.read'),
+    ('tenant_owner', 'office.finance.ledger.record_payment'),
+    ('tenant_owner', 'office.finance.ledger.void_payment'),
+    ('tenant_owner', 'office.finance.ledger.apply_credit'),
+    ('tenant_owner', 'office.finance.ledger.adjust'),
+    ('tenant_admin', 'office.finance.ledger.read'),
+    ('tenant_admin', 'office.finance.ledger.record_payment'),
+    ('tenant_admin', 'office.finance.ledger.void_payment'),
+    ('tenant_admin', 'office.finance.ledger.apply_credit'),
+    ('tenant_admin', 'office.finance.ledger.adjust'),
+    ('office_manager', 'office.finance.ledger.read')
+) AS grants("role_key", "permission") ON grants."role_key" = r."key"
+WHERE r."tenant_id" IS NULL AND r."is_system"
+ON CONFLICT ("role_id", "permission") DO NOTHING;

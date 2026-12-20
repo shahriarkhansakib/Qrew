@@ -456,6 +456,40 @@ describe('Finances client ledger', () => {
       expect(error.message).toBeTruthy();
     });
 
+    it('answers 409 when voiding a payment whose credit was already applied', async () => {
+      const { cookie, northBase } = await seedShop('acme');
+      const clientId = await createClient(cookie, northBase);
+      const { payment } = await pay(cookie, northBase, clientId, 500);
+      const applied = await request(
+        cookie,
+        'POST',
+        `${northBase}/finances/clients/${clientId}/credit/apply`,
+        { amountMinor: 500 },
+      );
+      expect(applied.status).toBe(201);
+      await expectError(
+        await request(cookie, 'POST', `${northBase}/finances/payments/${payment.id}/void`, {
+          reason: 'Mistake',
+        }),
+        409,
+        'PAYMENT_CREDIT_ALREADY_APPLIED',
+      );
+      expect((await statement(cookie, northBase, clientId)).balanceMinor).toBe(-500);
+    });
+
+    it('lets only one of two parallel credit applications past the available credit', async () => {
+      const { cookie, northBase } = await seedShop('acme');
+      const clientId = await createClient(cookie, northBase);
+      await pay(cookie, northBase, clientId, 500);
+      const url = `${northBase}/finances/clients/${clientId}/credit/apply`;
+      const results = await Promise.all([
+        request(cookie, 'POST', url, { amountMinor: 300 }),
+        request(cookie, 'POST', url, { amountMinor: 300 }),
+      ]);
+      expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
+      expect((await statement(cookie, northBase, clientId)).availableCreditMinor).toBe(200);
+    });
+
     it('answers 404 for a client or payment of another office', async () => {
       const seeded = await seedShop('acme');
       const { cookie, northBase, southBase } = seeded;

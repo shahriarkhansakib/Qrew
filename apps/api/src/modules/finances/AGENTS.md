@@ -14,7 +14,7 @@ The client ledger: an append-only list of entries per client with a running bala
   - `POST /payments/{paymentId}/void` `{ reason }` (`ledger.void_payment`), `200` `{ payment, entry }`; the entry is the `payment_reversal`.
   - `POST /clients/{clientId}/credit/apply` `{ amountMinor, note? }` (`ledger.apply_credit`), `201` entry.
   - `POST /clients/{clientId}/adjustments` `{ amountMinor, reason }` (`ledger.adjust`), `201` entry.
-- Errors: `404 CLIENT_NOT_FOUND` / `PAYMENT_NOT_FOUND` (also for another office's id), `409 PAYMENT_ALREADY_VOIDED`, `409 INSUFFICIENT_CREDIT`, `422` for a zero or negative payment, a zero adjustment or a reversed date range.
+- Errors: `404 CLIENT_NOT_FOUND` / `PAYMENT_NOT_FOUND` (also for another office's id), `409 PAYMENT_ALREADY_VOIDED`, `409 PAYMENT_CREDIT_ALREADY_APPLIED` (a void would take back applied credit), `409 INSUFFICIENT_CREDIT`, `422` for a zero or negative payment, a zero adjustment or a reversed date range.
 - Grants: `tenant_owner` and `tenant_admin` hold all five `office.finance.ledger.*` keys; `office_manager` only `read`; `office_member` none.
 - Activates module key `finances` (depends on `clients`). Turning it on needs a wiring re-sync merged at the same time.
 

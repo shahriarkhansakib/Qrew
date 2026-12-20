@@ -168,6 +168,15 @@ export class VoidPaymentUseCase extends LedgerWriteUseCase {
         throw new ConflictError('PAYMENT_ALREADY_VOIDED', 'This payment is already voided');
       }
       await this.deps.clients.lockClient(scope, existing.clientId, tx);
+      // Voiding removes credit; it cannot take back credit that is already set aside.
+      const totals = await this.deps.ledger.totals(scope, existing.clientId, tx);
+      const creditAfter = Math.max(0, -(totals.balanceMinor + existing.amountMinor));
+      if (totals.appliedMinor > creditAfter) {
+        throw new ConflictError(
+          'PAYMENT_CREDIT_ALREADY_APPLIED',
+          'Credit from this payment has already been applied',
+        );
+      }
       const payment = await this.deps.ledger.markPaymentVoided(
         scope,
         paymentId,

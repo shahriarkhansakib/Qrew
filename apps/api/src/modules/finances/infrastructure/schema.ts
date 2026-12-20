@@ -14,7 +14,10 @@ import {
 import { generateId } from '../../../shared/id.js';
 import { customers } from '../../commerce/infrastructure/schema.js';
 
-/** A payment received from a client. Never deleted: a void keeps the row and says why. */
+/**
+ * A payment received from a client. Never deleted: a void keeps the row and says why. Rows
+ * cascade only with their client (and so their office), never on their own.
+ */
 export const payments = pgTable(
   'payments',
   {
