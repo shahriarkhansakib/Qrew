@@ -16,3 +16,4 @@ export * from './platform.js';
 export * from './storefront.js';
 export * from './subscription-plans.js';
 export * from './tenancy.js';
+export * from './wallets.js';

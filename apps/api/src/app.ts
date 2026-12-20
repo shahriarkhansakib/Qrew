@@ -38,6 +38,7 @@ import {
   createPlatformModuleRouter,
   createTenancyRouter,
 } from './modules/tenancy/index.js';
+import { createExpenseRouter, createWalletRouter } from './modules/wallets/index.js';
 import { AppError, BadRequestError, PayloadTooLargeError } from './shared/errors.js';
 import { openApiDefaultHook } from './shared/openapi.js';
 import { rejectNulCharacters } from './shared/reject-nul-characters.js';
@@ -508,6 +509,13 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       listLowStock: container.listLowStock,
     }),
   );
+  const walletGuardDeps = {
+    actorSessionResolver: container.actorSessionResolver,
+    authorizationEngine: container.authorizationEngine,
+    officeModuleRepo: container.officeModuleRepo,
+  };
+  app.route('/', createWalletRouter({ ...walletGuardDeps, ...container.wallets }));
+  app.route('/', createExpenseRouter({ ...walletGuardDeps, ...container.expenses }));
   app.route(
     '/',
     createAnalyticsRouter({

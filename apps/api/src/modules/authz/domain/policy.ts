@@ -127,6 +127,20 @@ export const PERMISSIONS = {
   OFFICE_WORKSPACE_TASK_CREATE: 'office.workspace.task.create',
   OFFICE_WORKSPACE_TASK_UPDATE: 'office.workspace.task.update',
   OFFICE_WORKSPACE_ACTIVITY_READ: 'office.workspace.activity.read',
+  OFFICE_WALLET_READ: 'office.wallet.read',
+  OFFICE_WALLET_CREATE: 'office.wallet.create',
+  OFFICE_WALLET_SETTLE: 'office.wallet.settle',
+  OFFICE_WALLET_ADJUST: 'office.wallet.adjust',
+  OFFICE_REQUISITION_READ: 'office.requisition.read',
+  OFFICE_REQUISITION_CREATE: 'office.requisition.create',
+  OFFICE_REQUISITION_APPROVE: 'office.requisition.approve',
+  OFFICE_REQUISITION_REJECT: 'office.requisition.reject',
+  OFFICE_REQUISITION_DISBURSE: 'office.requisition.disburse',
+  OFFICE_EXPENSE_READ: 'office.expense.read',
+  OFFICE_EXPENSE_CREATE: 'office.expense.create',
+  OFFICE_EXPENSE_VOID: 'office.expense.void',
+  OFFICE_EXPENSE_CATEGORY_READ: 'office.expense_category.read',
+  OFFICE_EXPENSE_CATEGORY_MANAGE: 'office.expense_category.manage',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

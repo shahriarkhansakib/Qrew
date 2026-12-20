@@ -1,0 +1,31 @@
+export {
+  ArchiveExpenseCategoryUseCase,
+  CreateExpenseCategoryUseCase,
+  CreateExpenseUseCase,
+  type ExpenseUseCaseDeps,
+  GetExpenseTotalsUseCase,
+  ListExpenseCategoriesUseCase,
+  ListExpensesUseCase,
+  UpdateExpenseCategoryUseCase,
+  VoidExpenseUseCase,
+} from './application/expenses.js';
+export {
+  ApproveRequisitionUseCase,
+  CreateRequisitionUseCase,
+  DisburseRequisitionUseCase,
+  ListRequisitionsUseCase,
+  RejectRequisitionUseCase,
+} from './application/requisitions.js';
+export { WalletLedger } from './application/wallet-ledger.js';
+export {
+  AdjustWalletUseCase,
+  CreateWalletUseCase,
+  GetWalletStatementUseCase,
+  GetWalletUseCase,
+  ListWalletsUseCase,
+  SettleWalletUseCase,
+  type WalletUseCaseDeps,
+} from './application/wallets.js';
+export type { CategoryTotal, ExpenseTotalsPort } from './domain/expenses.js';
+export { createExpenseRouter } from './http/expense-routes.js';
+export { createWalletRouter } from './http/wallet-routes.js';
