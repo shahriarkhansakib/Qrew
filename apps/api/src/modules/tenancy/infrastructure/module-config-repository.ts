@@ -28,6 +28,7 @@ function toTenantLabels(row: typeof tenantLabels.$inferSelect): TenantLabelsReco
   return {
     tenantId: asTenantId(row.tenantId),
     labels: row.labels,
+    terms: row.terms,
     version: row.version,
     updatedAt: row.updatedAt,
     updatedBy: row.updatedBy,
@@ -158,6 +159,7 @@ export class DrizzleModuleConfigRepository implements ModuleConfigRepositoryPort
       readonly tenantId: TenantId;
       readonly expectedVersion: number;
       readonly labels: Record<string, Record<string, string>>;
+      readonly terms?: Record<string, { singular: string; plural: string }>;
       readonly updatedBy: string | null;
     },
     tx: TransactionContext,
@@ -171,6 +173,7 @@ export class DrizzleModuleConfigRepository implements ModuleConfigRepositoryPort
         .values({
           tenantId: input.tenantId,
           labels: input.labels,
+          terms: input.terms ?? {},
           version: 1,
           updatedBy: input.updatedBy,
           createdAt: now,
@@ -189,6 +192,7 @@ export class DrizzleModuleConfigRepository implements ModuleConfigRepositoryPort
       .update(tenantLabels)
       .set({
         labels: input.labels,
+        ...(input.terms !== undefined ? { terms: input.terms } : {}),
         version: input.expectedVersion + 1,
         updatedBy: input.updatedBy,
         updatedAt: now,

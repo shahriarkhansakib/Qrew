@@ -6,6 +6,7 @@ import {
   ProductDetailDtoSchema,
   ProductVariantDtoSchema,
   StorefrontCheckoutDtoSchema,
+  TenantInterfaceLabelsDtoSchema,
   TenantLabelsDtoSchema,
 } from '@qrew/contracts';
 import { eq } from 'drizzle-orm';
@@ -195,7 +196,7 @@ describe('per-module office configuration (#94)', () => {
       expect(audits.map((a) => a.scopeType).sort()).toEqual(['office', 'platform']);
     });
 
-    it('manages tenant labels and resolves effective labels (office -> tenant -> default) for office members', async () => {
+    it('manages tenant labels; office labels ignore tenant labels and the tenant GET returns them', async () => {
       const admin = await signInUser('admin@qrew.test', 'Platform Admin', true);
       const { tenant, office, owner, member } = await seedShop('labels-happy');
 
@@ -229,9 +230,10 @@ describe('per-module office configuration (#94)', () => {
       const effectiveRes = await req('GET', effectivePath, member.cookie);
       expect(effectiveRes.status).toBe(200);
       const effective = EffectiveOfficeLabelsDtoSchema.parse(await effectiveRes.json());
+      // Tenant labels never leak into an office: office labels over defaults only.
       expect(effective.labels.orders).toEqual({
         nav: 'Office Sales',
-        singular: 'Tenant Order',
+        singular: 'Order',
         plural: 'Orders',
         'status.pending': 'Pending',
         'status.confirmed': 'Confirmed',
@@ -243,6 +245,81 @@ describe('per-module office configuration (#94)', () => {
         nav: 'Clients',
         singular: 'Client',
         plural: 'Clients',
+      });
+      expect(effective.terms.office).toEqual({ singular: 'Office', plural: 'Offices' });
+
+      // The tenant interface reads the tenant's own labels over defaults.
+      const tenantRes = await req('GET', `/api/v1/tenants/${tenant.id}/labels`, member.cookie);
+      expect(tenantRes.status).toBe(200);
+      const tenantView = TenantInterfaceLabelsDtoSchema.parse(await tenantRes.json());
+      expect(tenantView.labels.orders?.nav).toBe('Tenant Orders');
+      expect(tenantView.labels.orders?.singular).toBe('Tenant Order');
+      expect(tenantView.labels.orders?.plural).toBe('Orders');
+    });
+
+    it('renames structure words for the tenant and office interfaces', async () => {
+      const admin = await signInUser('admin@qrew.test', 'Platform Admin', true);
+      const { tenant, office, member } = await seedShop('terms-happy');
+      const platformPath = `/api/v1/platform/tenants/${tenant.id}/labels`;
+
+      const putRes = await req('PUT', platformPath, admin.cookie, {
+        expectedVersion: 0,
+        labels: {},
+        terms: { office: { singular: 'Branch', plural: 'Branches' } },
+      });
+      expect(putRes.status).toBe(200);
+      const put = TenantLabelsDtoSchema.parse(await putRes.json());
+      expect(put.terms).toEqual({ office: { singular: 'Branch', plural: 'Branches' } });
+
+      const tenantView = TenantInterfaceLabelsDtoSchema.parse(
+        await (await req('GET', `/api/v1/tenants/${tenant.id}/labels`, member.cookie)).json(),
+      );
+      const officeView = EffectiveOfficeLabelsDtoSchema.parse(
+        await (
+          await req(
+            'GET',
+            `/api/v1/tenants/${tenant.id}/offices/${office.id}/labels`,
+            member.cookie,
+          )
+        ).json(),
+      );
+      for (const terms of [tenantView.terms, officeView.terms]) {
+        expect(terms.office).toEqual({ singular: 'Branch', plural: 'Branches' });
+        // Partial: the rest fall back to the defaults.
+        expect(terms.tenant).toEqual({ singular: 'Tenant', plural: 'Tenants' });
+        expect(terms.member).toEqual({ singular: 'Member', plural: 'Members' });
+      }
+
+      // The platform side keeps the canonical words: it reads stored overrides only.
+      const platformGet = TenantLabelsDtoSchema.parse(
+        await (await req('GET', platformPath, admin.cookie)).json(),
+      );
+      expect(platformGet.terms).toEqual({ office: { singular: 'Branch', plural: 'Branches' } });
+
+      const audits = await harness.container.db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.action, 'tenant.labels.updated'));
+      expect(audits).toHaveLength(1);
+    });
+
+    it('keeps stored structure words when a PUT omits terms', async () => {
+      const admin = await signInUser('admin@qrew.test', 'Platform Admin', true);
+      const { tenant } = await seedShop('terms-keep');
+      const platformPath = `/api/v1/platform/tenants/${tenant.id}/labels`;
+
+      await req('PUT', platformPath, admin.cookie, {
+        expectedVersion: 0,
+        labels: {},
+        terms: { member: { singular: 'Agent', plural: 'Agents' } },
+      });
+      const second = await req('PUT', platformPath, admin.cookie, {
+        expectedVersion: 1,
+        labels: { orders: { nav: 'Sales' } },
+      });
+      expect(second.status).toBe(200);
+      expect(TenantLabelsDtoSchema.parse(await second.json()).terms).toEqual({
+        member: { singular: 'Agent', plural: 'Agents' },
       });
     });
 
@@ -447,6 +524,55 @@ describe('per-module office configuration (#94)', () => {
   });
 
   describe('edge cases', () => {
+    it('returns default terms and labels at version 0 when the tenant has no labels row', async () => {
+      const admin = await signInUser('admin@qrew.test', 'Platform Admin', true);
+      const { tenant, member } = await seedShop('terms-default');
+
+      const platform = TenantLabelsDtoSchema.parse(
+        await (
+          await req('GET', `/api/v1/platform/tenants/${tenant.id}/labels`, admin.cookie)
+        ).json(),
+      );
+      expect(platform).toMatchObject({ version: 0, labels: {}, terms: {} });
+
+      const view = TenantInterfaceLabelsDtoSchema.parse(
+        await (await req('GET', `/api/v1/tenants/${tenant.id}/labels`, member.cookie)).json(),
+      );
+      expect(view.terms).toEqual({
+        tenant: { singular: 'Tenant', plural: 'Tenants' },
+        office: { singular: 'Office', plural: 'Offices' },
+        member: { singular: 'Member', plural: 'Members' },
+      });
+      expect(view.labels.clients).toEqual({
+        nav: 'Clients',
+        singular: 'Client',
+        plural: 'Clients',
+      });
+    });
+
+    it('does not let a tenant label change the office effective label', async () => {
+      const admin = await signInUser('admin@qrew.test', 'Platform Admin', true);
+      const { tenant, office, member } = await seedShop('terms-noinherit');
+      await req('PUT', `/api/v1/platform/tenants/${tenant.id}/labels`, admin.cookie, {
+        expectedVersion: 0,
+        labels: { clients: { nav: 'Accounts', singular: 'Account', plural: 'Accounts' } },
+      });
+
+      const officeView = EffectiveOfficeLabelsDtoSchema.parse(
+        await (
+          await req(
+            'GET',
+            `/api/v1/tenants/${tenant.id}/offices/${office.id}/labels`,
+            member.cookie,
+          )
+        ).json(),
+      );
+      expect(officeView.labels.clients).toEqual({
+        nav: 'Clients',
+        singular: 'Client',
+        plural: 'Clients',
+      });
+    });
     it('allows explicit 0 deliveryFeeMinor and explicit 0 lowStockThreshold to override office defaults', async () => {
       const { tenant, office, owner } = await seedShop('explicit-zero');
 
@@ -544,6 +670,51 @@ describe('per-module office configuration (#94)', () => {
   });
 
   describe('error cases', () => {
+    it('rejects structure words from non-platform actors, other tenants, stale versions and bad input', async () => {
+      const admin = await signInUser('admin@qrew.test', 'Platform Admin', true);
+      const t1 = await seedShop('terms-err-1');
+      const t2 = await seedShop('terms-err-2');
+      const platformPath = `/api/v1/platform/tenants/${t1.tenant.id}/labels`;
+      const body = {
+        expectedVersion: 0,
+        labels: {},
+        terms: { office: { singular: 'Branch', plural: 'Branches' } },
+      };
+
+      // Non-platform actor cannot PUT
+      expect((await req('PUT', platformPath, t1.owner.cookie, body)).status).toBe(403);
+
+      // A member of another tenant cannot read this tenant's labels
+      expect(
+        (await req('GET', `/api/v1/tenants/${t1.tenant.id}/labels`, t2.owner.cookie)).status,
+      ).toBe(403);
+      expect(
+        (await req('GET', `/api/v1/tenants/${t1.tenant.id}/labels`, admin.cookie)).status,
+      ).toBe(403);
+
+      // Stale version -> 409 with the current version
+      expect((await req('PUT', platformPath, admin.cookie, body)).status).toBe(200);
+      const stale = await req('PUT', platformPath, admin.cookie, body);
+      expect(stale.status).toBe(409);
+      expect(await stale.json()).toMatchObject({
+        error: { code: 'CONFIG_VERSION_CONFLICT', currentVersion: 1 },
+      });
+
+      // Empty, over-long, and unknown keys are rejected
+      for (const terms of [
+        { office: { singular: '', plural: 'Branches' } },
+        { office: { singular: 'x'.repeat(81), plural: 'Branches' } },
+        { office: { singular: 'Branch' } },
+        { staff: { singular: 'Agent', plural: 'Agents' } },
+      ]) {
+        const res = await req('PUT', platformPath, admin.cookie, {
+          expectedVersion: 1,
+          labels: {},
+          terms,
+        });
+        expect(res.status).toBe(422);
+      }
+    });
     it('returns 409 CONFIG_VERSION_CONFLICT on stale expectedVersion for office config and tenant labels', async () => {
       const admin = await signInUser('admin@qrew.test', 'Platform Admin', true);
       const { tenant, office, owner } = await seedShop('conflict-cfg');

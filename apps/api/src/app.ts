@@ -556,6 +556,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       getOfficeModuleConfig: container.getOfficeModuleConfig,
       updateOfficeModuleConfig: container.updateOfficeModuleConfig,
       getEffectiveOfficeLabels: container.getEffectiveOfficeLabels,
+      getTenantInterfaceLabels: container.getTenantInterfaceLabels,
     }),
   );
 
