@@ -22,6 +22,8 @@ import {
   AuthorizationEngine,
   type AuthorizationEnginePort,
   type AuthzRepositoryPort,
+  asOfficeId,
+  asTenantId,
   CreateCustomRoleUseCase,
   DeleteCustomRoleUseCase,
   GetAccessSnapshotUseCase,
@@ -97,6 +99,16 @@ import {
 } from '../modules/commerce/infrastructure/storefront-repository.js';
 import { DrizzleCommerceSummaryRepository } from '../modules/commerce/infrastructure/summary-repository.js';
 import { CloudflareTurnstileVerifier } from '../modules/commerce/infrastructure/turnstile-verifier.js';
+import {
+  AdjustLedgerUseCase,
+  ApplyCreditUseCase,
+  type ClientDirectoryPort,
+  DrizzleLedgerRepository,
+  GetClientLedgerUseCase,
+  LedgerService,
+  RecordPaymentUseCase,
+  VoidPaymentUseCase,
+} from '../modules/finances/index.js';
 import { DrizzleNumberingCounterRepository, NumberingService } from '../modules/numbering/index.js';
 import {
   BootstrapSuperAdminUseCase,
@@ -296,6 +308,12 @@ export interface AppContainer {
   readonly createOrder: CreateOrderUseCase;
   readonly updateOrderStatus: UpdateOrderStatusUseCase;
   readonly cancelOrder: CancelOrderUseCase;
+  readonly ledgerService: LedgerService;
+  readonly getClientLedger: GetClientLedgerUseCase;
+  readonly recordPayment: RecordPaymentUseCase;
+  readonly voidPayment: VoidPaymentUseCase;
+  readonly applyCredit: ApplyCreditUseCase;
+  readonly adjustLedger: AdjustLedgerUseCase;
   readonly adjustStock: AdjustStockUseCase;
   readonly receiveStock: ReceiveStockUseCase;
   readonly listStockMovements: ListStockMovementsUseCase;
@@ -562,6 +580,32 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const numberingService = new NumberingService(new DrizzleNumberingCounterRepository(db));
   const orderRepo = new DrizzleOrderRepository(db);
   const customerRepo = new DrizzleCustomerRepository(db);
+  const clientDirectory: ClientDirectoryPort = {
+    lockClient: async (office, clientId, tx) =>
+      customerRepo.findCustomer(
+        { tenantId: asTenantId(office.tenantId), officeId: asOfficeId(office.officeId) },
+        clientId,
+        tx,
+      ),
+    clientExists: async (office, clientId) =>
+      (await customerRepo.findCustomer(
+        { tenantId: asTenantId(office.tenantId), officeId: asOfficeId(office.officeId) },
+        clientId,
+      )) !== null,
+  };
+  const ledgerRepo = new DrizzleLedgerRepository(db);
+  const ledgerDeps = {
+    ledger: ledgerRepo,
+    ledgerService: new LedgerService(ledgerRepo),
+    clients: clientDirectory,
+    unitOfWork,
+    auditLog,
+  };
+  const getClientLedger = new GetClientLedgerUseCase(ledgerDeps);
+  const recordPayment = new RecordPaymentUseCase(ledgerDeps);
+  const voidPayment = new VoidPaymentUseCase(ledgerDeps);
+  const applyCredit = new ApplyCreditUseCase(ledgerDeps);
+  const adjustLedger = new AdjustLedgerUseCase(ledgerDeps);
   const orderDeps = {
     orders: orderRepo,
     customers: customerRepo,
@@ -955,6 +999,12 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     createOrder,
     updateOrderStatus,
     cancelOrder,
+    ledgerService: ledgerDeps.ledgerService,
+    getClientLedger,
+    recordPayment,
+    voidPayment,
+    applyCredit,
+    adjustLedger,
     adjustStock,
     receiveStock,
     listStockMovements,

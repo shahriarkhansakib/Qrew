@@ -204,6 +204,13 @@
       "when": 1797794536757,
       "tag": "0028_numbering_counters",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797796085567,
+      "tag": "0029_finances_ledger",
+      "breakpoints": true
     }
   ]
 }
