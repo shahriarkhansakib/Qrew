@@ -79,7 +79,7 @@ describe('Authentication Integration (Better Auth + Real PostgreSQL)', () => {
   let harness: TestHarness;
 
   beforeAll(async () => {
-    harness = await createTestHarness();
+    harness = await createTestHarness({ realPasswordHasher: true });
   });
 
   beforeEach(async () => {
@@ -987,7 +987,7 @@ describe('Authentication Integration (Better Auth + Real PostgreSQL)', () => {
     let proxied: TestHarness | undefined;
     let server: ReturnType<typeof serve> | undefined;
     try {
-      proxied = await createTestHarness({ enableRateLimit: true });
+      proxied = await createTestHarness({ enableRateLimit: true, realPasswordHasher: true });
       await proxied.resetDatabase();
       const { app, env } = proxied;
       // Over a real socket: the route rebuilds the Node server's request before Better Auth.
@@ -1032,7 +1032,10 @@ describe('Authentication Integration (Better Auth + Real PostgreSQL)', () => {
   });
 
   it('enforces database-backed rate limits and Fetch Metadata / API CSRF origin checks', async () => {
-    const rateLimitedHarness = await createTestHarness({ enableRateLimit: true });
+    const rateLimitedHarness = await createTestHarness({
+      enableRateLimit: true,
+      realPasswordHasher: true,
+    });
     try {
       await rateLimitedHarness.resetDatabase();
 

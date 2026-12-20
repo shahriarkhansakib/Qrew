@@ -24,7 +24,11 @@ export interface TestHarness {
 }
 
 export async function createTestHarness(
-  overrides: Omit<ContainerOverrides, 'emailPort'> & { useSmtp?: boolean } = {},
+  overrides: Omit<ContainerOverrides, 'emailPort' | 'passwordHasher'> & {
+    useSmtp?: boolean;
+    /** Keep Better Auth's real scrypt (the authn tests check the stored hash format). */
+    realPasswordHasher?: boolean;
+  } = {},
 ): Promise<TestHarness> {
   process.env.NODE_ENV = 'test';
   // The Google sign-in tests need the provider registered, whatever the developer's `.env` holds.
@@ -41,7 +45,7 @@ export async function createTestHarness(
     // Never the developer's real bucket, whatever `.env` holds.
     objectStorage: overrides.objectStorage === null ? null : objectStorage,
     turnstile: overrides.turnstile,
-    passwordHasher: new FastTestPasswordHasher(),
+    passwordHasher: overrides.realPasswordHasher ? undefined : new FastTestPasswordHasher(),
   });
 
   const migrationsFolder = path.resolve(import.meta.dirname, '../../drizzle');
