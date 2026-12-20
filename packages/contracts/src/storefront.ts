@@ -122,6 +122,7 @@ export type StorefrontCheckoutInput = z.input<typeof StorefrontCheckoutRequestSc
 
 export const StorefrontCheckoutDtoSchema = z.object({
   orderNumber: z.number().int(),
+  orderDisplayNumber: z.string(),
   status: OrderStatusSchema,
   /** Paid in cash on delivery. */
   totalMinor: z.number().int().nonnegative(),

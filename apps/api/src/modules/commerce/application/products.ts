@@ -1,13 +1,15 @@
-import type {
-  CreateProductRequest,
-  CreateVariantRequest,
-  UpdateProductRequest,
-  UpdateVariantRequest,
+import {
+  type CreateProductRequest,
+  type CreateVariantRequest,
+  parseModuleConfig,
+  type UpdateProductRequest,
+  type UpdateVariantRequest,
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, type ErrorDetail, ForbiddenError } from '../../../shared/errors.js';
 import type { ObjectStoragePort } from '../../../shared/object-storage-port.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import type { OfficeModuleConfigReaderPort } from '../../tenancy/index.js';
 import type { FieldDefinitionRepositoryPort } from '../domain/commerce.js';
 import type { CustomFieldValues } from '../domain/custom-fields.js';
 import type { ProductImageRepositoryPort } from '../domain/product-images.js';
@@ -34,6 +36,7 @@ export interface ProductDetail {
 export interface ProductUseCaseDeps {
   readonly products: ProductRepositoryPort;
   readonly fieldDefinitions: FieldDefinitionRepositoryPort;
+  readonly moduleConfig: OfficeModuleConfigReaderPort;
   readonly stock: StockService;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
@@ -78,13 +81,14 @@ async function insertVariantWithStock(
   decision: OfficeDecision,
   productId: string,
   variant: CreateVariantRequest,
+  lowStockThreshold: number,
   fields: CustomFieldValues,
   tx: TransactionContext,
 ): Promise<VariantRecord> {
   const { tenantId, officeId } = decision.scope;
-  const { initialStock, ...values } = variant;
+  const { initialStock, lowStockThreshold: _ignored, ...values } = variant;
   const created = await deps.products.insertVariant(
-    { ...values, fields, tenantId, officeId, productId },
+    { ...values, lowStockThreshold, fields, tenantId, officeId, productId },
     tx,
   );
   if (initialStock === 0) {
@@ -229,11 +233,30 @@ export class CreateProductUseCase {
         },
         tx,
       );
+      let defaultLowStockThreshold = 0;
+      if (variants.some(({ variant }) => variant.lowStockThreshold === undefined)) {
+        const inventoryEntry = await this.deps.moduleConfig.findModuleConfig(
+          decision.scope,
+          'inventory',
+          tx,
+        );
+        const inventoryConfig = parseModuleConfig('inventory', inventoryEntry?.config ?? {});
+        defaultLowStockThreshold = inventoryConfig.defaultLowStockThreshold ?? 0;
+      }
+
       const createdVariants: VariantRecord[] = [];
       for (const [index, { variant, fields }] of variants.entries()) {
         try {
           createdVariants.push(
-            await insertVariantWithStock(this.deps, decision, created.id, variant, fields, tx),
+            await insertVariantWithStock(
+              this.deps,
+              decision,
+              created.id,
+              variant,
+              variant.lowStockThreshold ?? defaultLowStockThreshold,
+              fields,
+              tx,
+            ),
           );
         } catch (error) {
           throw atVariant(error, index, variant.sku);
@@ -366,11 +389,23 @@ export class AddVariantUseCase {
       const fields = customValues('variant', variant.fields, definitions, details);
       assertValid(details);
 
+      let lowStockThreshold = variant.lowStockThreshold;
+      if (lowStockThreshold === undefined) {
+        const inventoryEntry = await this.deps.moduleConfig.findModuleConfig(
+          decision.scope,
+          'inventory',
+          tx,
+        );
+        const inventoryConfig = parseModuleConfig('inventory', inventoryEntry?.config ?? {});
+        lowStockThreshold = inventoryConfig.defaultLowStockThreshold ?? 0;
+      }
+
       const created = await insertVariantWithStock(
         this.deps,
         decision,
         productId,
         variant,
+        lowStockThreshold,
         fields,
         tx,
       );

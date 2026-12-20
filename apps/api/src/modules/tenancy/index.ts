@@ -38,6 +38,15 @@ export {
   type TenantPortalAccessContext,
 } from './application/member-auth.js';
 export {
+  GetEffectiveOfficeLabelsUseCase,
+  GetOfficeModuleConfigUseCase,
+  GetPlatformOfficeModuleConfigUseCase,
+  GetTenantLabelsUseCase,
+  UpdateOfficeModuleConfigUseCase,
+  UpdatePlatformOfficeModuleConfigUseCase,
+  UpdateTenantLabelsUseCase,
+} from './application/module-config.js';
+export {
   GetOfficeConfigSettingsUseCase,
   UpdateOfficeConfigSettingsUseCase,
 } from './application/office-config-settings.js';
@@ -57,6 +66,12 @@ export { UpdateMemberRoleUseCase } from './application/update-member-role.js';
 export { UpdateMemberStatusUseCase } from './application/update-member-status.js';
 export { UpdateOfficeUseCase } from './application/update-office.js';
 export { UpdateOfficeAssignmentUseCase } from './application/update-office-assignment.js';
+export type {
+  ModuleConfigRepositoryPort,
+  OfficeModuleConfigEntry,
+  OfficeModuleConfigReaderPort,
+  TenantLabelsRecord,
+} from './domain/module-config.js';
 export { validateModuleTransition } from './domain/module-dependencies.js';
 export type {
   OfficeModuleConfigRecord,

@@ -43,7 +43,7 @@ describe('module catalog and dependency map', () => {
     });
 
     it('maps every reserved module to its ADR-0008 dependencies', () => {
-      expect(RESERVED_OFFICE_MODULE_KEYS).toHaveLength(6);
+      expect(RESERVED_OFFICE_MODULE_KEYS).toHaveLength(11);
       expect(Object.keys(RESERVED_OFFICE_MODULE_DEPENDENCIES).sort()).toEqual(
         [...RESERVED_OFFICE_MODULE_KEYS].sort(),
       );
@@ -54,6 +54,11 @@ describe('module catalog and dependency map', () => {
         finances: [],
         invoices: ['orders', 'customers'],
         expenses: ['finances'],
+        wallets: [],
+        delivery: ['orders'],
+        returns: ['orders'],
+        promotions: ['orders'],
+        quotations: ['customers'],
       });
     });
   });
@@ -66,8 +71,8 @@ describe('module catalog and dependency map', () => {
       for (const key of reservedSet) {
         expect(activeSet.has(key)).toBe(false);
       }
-      expect(ALL_OFFICE_MODULE_KEYS).toHaveLength(22);
-      expect(new Set(ALL_OFFICE_MODULE_KEYS).size).toBe(22);
+      expect(ALL_OFFICE_MODULE_KEYS).toHaveLength(27);
+      expect(new Set(ALL_OFFICE_MODULE_KEYS).size).toBe(27);
     });
 
     it('contains no self-dependencies or cycles across the dependency graph', () => {
@@ -101,6 +106,7 @@ describe('module catalog and dependency map', () => {
       }
       expect(OfficeModuleKeySchema.safeParse('commerce').success).toBe(false);
       expect(OfficeModuleKeySchema.safeParse('office_admin').success).toBe(false);
+      expect(OfficeModuleKeySchema.safeParse('requisitions').success).toBe(false);
       expect(OfficeModuleKeySchema.safeParse('unknown_module').success).toBe(false);
     });
   });

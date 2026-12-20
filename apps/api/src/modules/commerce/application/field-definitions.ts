@@ -7,9 +7,23 @@ import type {
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
-import type { FieldDefinitionRecord, FieldDefinitionRepositoryPort } from '../domain/commerce.js';
+import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
+import type {
+  FieldDefinitionRecord,
+  FieldDefinitionRepositoryPort,
+  OfficeRef,
+} from '../domain/commerce.js';
 import { typeTakesOptions } from '../domain/custom-fields.js';
 import type { OfficeDecision } from './office-modules.js';
+
+export type FieldDefinitionActor =
+  | OfficeDecision
+  | {
+      readonly scopeType: 'platform';
+      readonly actorUserId: string;
+      readonly actorMembershipId: null;
+      readonly scope: OfficeRef;
+    };
 
 function assertOptionsMatchType(type: CustomFieldType, options: readonly string[]): void {
   if (typeTakesOptions(type) === options.length > 0) {
@@ -25,24 +39,43 @@ function fieldNotFound(): NotFoundError {
   return new NotFoundError('FIELD_NOT_FOUND', 'Field definition not found in this office');
 }
 
+function actorScopeType(actor: FieldDefinitionActor): 'office' | 'platform' {
+  return 'scopeType' in actor ? actor.scopeType : 'office';
+}
+
+async function assertPlatformOfficeExists(
+  actor: FieldDefinitionActor,
+  modules: Pick<OfficeModuleRepositoryPort, 'findOfficeModuleConfig'> | undefined,
+  tx?: TransactionContext,
+): Promise<void> {
+  if (actorScopeType(actor) !== 'platform' || !modules) {
+    return;
+  }
+  const exists = await modules.findOfficeModuleConfig(actor.scope, tx);
+  if (!exists) {
+    throw new NotFoundError('OFFICE_NOT_FOUND', 'Office was not found');
+  }
+}
+
 function recordFieldAudit(
   auditLog: AuditLogPort,
-  decision: OfficeDecision,
+  decision: FieldDefinitionActor,
   action: 'created' | 'updated' | 'retired',
   definition: FieldDefinitionRecord,
   tx: TransactionContext,
 ): Promise<void> {
+  const scopeType = actorScopeType(decision);
   return auditLog.record(
     {
       actorUserId: decision.actorUserId,
       tenantId: definition.tenantId,
       officeId: definition.officeId,
-      scopeType: 'office',
+      scopeType,
       action: `office.custom_field.${action}`,
       targetType: 'field_definition',
       targetId: definition.id,
       metadata: {
-        actorMembershipId: decision.actorMembershipId,
+        ...(decision.actorMembershipId ? { actorMembershipId: decision.actorMembershipId } : {}),
         entity: definition.entity,
         key: definition.key,
       },
@@ -52,15 +85,19 @@ function recordFieldAudit(
 }
 
 export class ListFieldDefinitionsUseCase {
-  constructor(private readonly fields: FieldDefinitionRepositoryPort) {}
+  constructor(
+    private readonly fields: FieldDefinitionRepositoryPort,
+    private readonly modules?: Pick<OfficeModuleRepositoryPort, 'findOfficeModuleConfig'>,
+  ) {}
 
   async execute(input: {
-    readonly decision: OfficeDecision;
+    readonly decision: FieldDefinitionActor;
     readonly entity?: CustomFieldEntity;
     /** Narrows the result to what the actor may read. Omit for every entity. */
     readonly readableEntities?: readonly CustomFieldEntity[];
   }): Promise<readonly FieldDefinitionRecord[]> {
     const { decision, entity, readableEntities } = input;
+    await assertPlatformOfficeExists(decision, this.modules);
     const records = await this.fields.listActive(decision.scope, entity);
     return readableEntities
       ? records.filter((record) => readableEntities.includes(record.entity))
@@ -73,10 +110,11 @@ export class CreateFieldDefinitionUseCase {
     private readonly fields: FieldDefinitionRepositoryPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
+    private readonly modules?: Pick<OfficeModuleRepositoryPort, 'findOfficeModuleConfig'>,
   ) {}
 
   async execute(input: {
-    readonly decision: OfficeDecision;
+    readonly decision: FieldDefinitionActor;
     readonly definition: CreateFieldDefinitionRequest;
   }): Promise<FieldDefinitionRecord> {
     const { decision, definition } = input;
@@ -84,6 +122,7 @@ export class CreateFieldDefinitionUseCase {
     assertOptionsMatchType(definition.type, options);
 
     return this.unitOfWork.execute(async (tx) => {
+      await assertPlatformOfficeExists(decision, this.modules, tx);
       const created = await this.fields.insert(
         {
           ...definition,
@@ -104,17 +143,19 @@ export class UpdateFieldDefinitionUseCase {
     private readonly fields: FieldDefinitionRepositoryPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
+    private readonly modules?: Pick<OfficeModuleRepositoryPort, 'findOfficeModuleConfig'>,
   ) {}
 
   /** Never rewrites stored record values: new rules apply to new writes only. */
   async execute(input: {
-    readonly decision: OfficeDecision;
+    readonly decision: FieldDefinitionActor;
     readonly fieldId: string;
     readonly changes: UpdateFieldDefinitionRequest;
   }): Promise<FieldDefinitionRecord> {
     const { decision, fieldId, changes } = input;
 
     return this.unitOfWork.execute(async (tx) => {
+      await assertPlatformOfficeExists(decision, this.modules, tx);
       const existing = await this.fields.findById(decision.scope, fieldId, tx);
       if (!existing) {
         throw fieldNotFound();
@@ -138,16 +179,18 @@ export class RetireFieldDefinitionUseCase {
     private readonly fields: FieldDefinitionRepositoryPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
+    private readonly modules?: Pick<OfficeModuleRepositoryPort, 'findOfficeModuleConfig'>,
   ) {}
 
   /** Idempotent. The row and any stored record values are kept. */
   async execute(input: {
-    readonly decision: OfficeDecision;
+    readonly decision: FieldDefinitionActor;
     readonly fieldId: string;
   }): Promise<FieldDefinitionRecord> {
     const { decision, fieldId } = input;
 
     return this.unitOfWork.execute(async (tx) => {
+      await assertPlatformOfficeExists(decision, this.modules, tx);
       const existing = await this.fields.findById(decision.scope, fieldId, tx);
       if (!existing) {
         throw fieldNotFound();

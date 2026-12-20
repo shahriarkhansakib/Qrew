@@ -52,6 +52,7 @@ function matching(search: string) {
   const number = /^#?([0-9]{1,9})$/.exec(search)?.[1];
   return or(
     number ? eq(orders.number, Number(number)) : undefined,
+    ilike(orders.displayNumber, containing(search)),
     ilike(orders.customerName, containing(search)),
     ilike(orders.customerPhone, containing(phoneText(search))),
   );

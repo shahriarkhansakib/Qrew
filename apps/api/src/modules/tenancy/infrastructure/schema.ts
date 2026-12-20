@@ -1,8 +1,11 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   foreignKey,
   index,
+  integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -352,4 +355,45 @@ export const officeModules = pgTable(
     }).onDelete('cascade'),
     index('office_modules_tenant_office_idx').on(t.tenantId, t.officeId),
   ],
+);
+
+export const officeModuleConfigs = pgTable(
+  'office_module_configs',
+  {
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').notNull(),
+    moduleKey: text('module_key').notNull(),
+    config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
+    version: integer('version').notNull().default(1),
+    /** User or membership id; no FK so config history survives member/user deletion. */
+    updatedBy: uuid('updated_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'office_module_configs_pk', columns: [t.officeId, t.moduleKey] }),
+    foreignKey({
+      name: 'office_module_configs_tenant_office_fk',
+      columns: [t.tenantId, t.officeId],
+      foreignColumns: [offices.tenantId, offices.id],
+    }).onDelete('cascade'),
+    index('office_module_configs_tenant_office_idx').on(t.tenantId, t.officeId),
+    check('office_module_configs_version_check', sql`${t.version} >= 1`),
+  ],
+);
+
+export const tenantLabels = pgTable(
+  'tenant_labels',
+  {
+    tenantId: uuid('tenant_id')
+      .primaryKey()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    labels: jsonb('labels').$type<Record<string, Record<string, string>>>().notNull().default({}),
+    version: integer('version').notNull().default(1),
+    /** Platform user id; no FK so label history survives user deletion. */
+    updatedBy: uuid('updated_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('tenant_labels_version_check', sql`${t.version} >= 1`)],
 );

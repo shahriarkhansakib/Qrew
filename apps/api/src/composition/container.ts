@@ -127,10 +127,14 @@ import {
   DeleteMemberPermanentlyUseCase,
   DetachMemberCustomRoleUseCase,
   DetachOfficeMemberCustomRoleUseCase,
+  GetEffectiveOfficeLabelsUseCase,
   GetOfficeConfigSettingsUseCase,
   GetOfficeDetailUseCase,
+  GetOfficeModuleConfigUseCase,
+  GetPlatformOfficeModuleConfigUseCase,
   GetPlatformOfficeModulesUseCase,
   GetPlatformTenantModulesUseCase,
+  GetTenantLabelsUseCase,
   GetTenantPortalSummaryUseCase,
   GetTenantSummaryUseCase,
   ListAccessibleOfficesUseCase,
@@ -151,11 +155,15 @@ import {
   UpdateMemberStatusUseCase,
   UpdateOfficeAssignmentUseCase,
   UpdateOfficeConfigSettingsUseCase,
+  UpdateOfficeModuleConfigUseCase,
   UpdateOfficeUseCase,
+  UpdatePlatformOfficeModuleConfigUseCase,
   UpdatePlatformOfficeModulesUseCase,
   UpdatePlatformTenantModulesUseCase,
+  UpdateTenantLabelsUseCase,
 } from '../modules/tenancy/index.js';
 import { CompositeActorSessionResolver } from '../modules/tenancy/infrastructure/member-session.js';
+import { DrizzleModuleConfigRepository } from '../modules/tenancy/infrastructure/module-config-repository.js';
 import { DrizzleOfficeModuleRepository } from '../modules/tenancy/infrastructure/office-module-repository.js';
 import { DrizzleTenancyRepository } from '../modules/tenancy/infrastructure/tenancy-repository.js';
 import { createEmailPort, type EmailOutboundPort } from '../shared/email-port.js';
@@ -248,12 +256,20 @@ export interface AppContainer {
   readonly attachOfficeCustomRole: AttachOfficeMemberCustomRoleUseCase;
   readonly detachOfficeCustomRole: DetachOfficeMemberCustomRoleUseCase;
   readonly officeModuleRepo: DrizzleOfficeModuleRepository;
+  readonly moduleConfigRepo: DrizzleModuleConfigRepository;
   readonly getPlatformTenantModules: GetPlatformTenantModulesUseCase;
   readonly updatePlatformTenantModules: UpdatePlatformTenantModulesUseCase;
   readonly getPlatformOfficeModules: GetPlatformOfficeModulesUseCase;
   readonly updatePlatformOfficeModules: UpdatePlatformOfficeModulesUseCase;
   readonly getOfficeConfigSettings: GetOfficeConfigSettingsUseCase;
   readonly updateOfficeConfigSettings: UpdateOfficeConfigSettingsUseCase;
+  readonly getOfficeModuleConfig: GetOfficeModuleConfigUseCase;
+  readonly updateOfficeModuleConfig: UpdateOfficeModuleConfigUseCase;
+  readonly getPlatformOfficeModuleConfig: GetPlatformOfficeModuleConfigUseCase;
+  readonly updatePlatformOfficeModuleConfig: UpdatePlatformOfficeModuleConfigUseCase;
+  readonly getTenantLabels: GetTenantLabelsUseCase;
+  readonly updateTenantLabels: UpdateTenantLabelsUseCase;
+  readonly getEffectiveOfficeLabels: GetEffectiveOfficeLabelsUseCase;
   readonly getCommerceAnalytics: GetCommerceAnalyticsUseCase;
   readonly getOfficeSummary: GetOfficeSummaryUseCase;
   readonly listOfficeModules: ListOfficeModulesUseCase;
@@ -409,6 +425,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   );
 
   const officeSettingsRepo = new DrizzleOfficeSettingsRepository(db);
+  const moduleConfigRepo = new DrizzleModuleConfigRepository(db);
   const getPlatformTenantModules = new GetPlatformTenantModulesUseCase(officeModuleRepo);
   const updatePlatformTenantModules = new UpdatePlatformTenantModulesUseCase(
     officeModuleRepo,
@@ -427,6 +444,38 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   );
+  const getOfficeModuleConfig = new GetOfficeModuleConfigUseCase(
+    officeModuleRepo,
+    moduleConfigRepo,
+  );
+  const updateOfficeModuleConfig = new UpdateOfficeModuleConfigUseCase(
+    officeModuleRepo,
+    moduleConfigRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const getPlatformOfficeModuleConfig = new GetPlatformOfficeModuleConfigUseCase(
+    officeModuleRepo,
+    moduleConfigRepo,
+  );
+  const updatePlatformOfficeModuleConfig = new UpdatePlatformOfficeModuleConfigUseCase(
+    officeModuleRepo,
+    moduleConfigRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const getTenantLabels = new GetTenantLabelsUseCase(officeModuleRepo, moduleConfigRepo);
+  const updateTenantLabels = new UpdateTenantLabelsUseCase(
+    officeModuleRepo,
+    moduleConfigRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const getEffectiveOfficeLabels = new GetEffectiveOfficeLabelsUseCase(
+    moduleConfigRepo,
+    authorizationEngine,
+    tenancyRepo,
+  );
   const fieldDefinitionRepo = new DrizzleFieldDefinitionRepository(db);
   const commerceSummaryRepo = new DrizzleCommerceSummaryRepository(db);
   const getOfficeSummary = new GetOfficeSummaryUseCase(
@@ -442,21 +491,27 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   );
-  const listFieldDefinitions = new ListFieldDefinitionsUseCase(fieldDefinitionRepo);
+  const listFieldDefinitions = new ListFieldDefinitionsUseCase(
+    fieldDefinitionRepo,
+    officeModuleRepo,
+  );
   const createFieldDefinition = new CreateFieldDefinitionUseCase(
     fieldDefinitionRepo,
     unitOfWork,
     auditLog,
+    officeModuleRepo,
   );
   const updateFieldDefinition = new UpdateFieldDefinitionUseCase(
     fieldDefinitionRepo,
     unitOfWork,
     auditLog,
+    officeModuleRepo,
   );
   const retireFieldDefinition = new RetireFieldDefinitionUseCase(
     fieldDefinitionRepo,
     unitOfWork,
     auditLog,
+    officeModuleRepo,
   );
 
   const productRepo = new DrizzleProductRepository(db);
@@ -470,6 +525,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     images: productImageRepo,
     storage: objectStorage,
     fieldDefinitions: fieldDefinitionRepo,
+    moduleConfig: moduleConfigRepo,
     stock: stockService,
     unitOfWork,
     auditLog,
@@ -501,6 +557,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     customers: customerRepo,
     stock: stockService,
     officeSettings: officeSettingsRepo,
+    moduleConfig: moduleConfigRepo,
     unitOfWork,
     auditLog,
   };
@@ -849,12 +906,20 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     attachOfficeCustomRole,
     detachOfficeCustomRole,
     officeModuleRepo,
+    moduleConfigRepo,
     getPlatformTenantModules,
     updatePlatformTenantModules,
     getPlatformOfficeModules,
     updatePlatformOfficeModules,
     getOfficeConfigSettings,
     updateOfficeConfigSettings,
+    getOfficeModuleConfig,
+    updateOfficeModuleConfig,
+    getPlatformOfficeModuleConfig,
+    updatePlatformOfficeModuleConfig,
+    getTenantLabels,
+    updateTenantLabels,
+    getEffectiveOfficeLabels,
     getCommerceAnalytics,
     getOfficeSummary,
     listOfficeModules,

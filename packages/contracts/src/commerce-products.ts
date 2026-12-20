@@ -27,7 +27,7 @@ export const CreateVariantRequestSchema = z.strictObject({
   priceMinor: PriceMinorSchema,
   /** Recorded as an `opening` stock movement. */
   initialStock: StockQuantitySchema.default(0),
-  lowStockThreshold: StockQuantitySchema.default(0),
+  lowStockThreshold: StockQuantitySchema.optional(),
   fields: CustomFieldsSchema.default({}),
 });
 export type CreateVariantRequest = z.infer<typeof CreateVariantRequestSchema>;

@@ -277,6 +277,7 @@ export class StorefrontCheckoutUseCase {
         channel,
         orderId: created.id,
         orderNumber: created.number,
+        orderDisplayNumber: created.displayNumber,
         totalMinor: created.totalMinor,
         currency: created.currency,
         itemCount,
@@ -285,6 +286,7 @@ export class StorefrontCheckoutUseCase {
     }
     return {
       orderNumber: created.number,
+      orderDisplayNumber: created.displayNumber,
       status: created.status,
       totalMinor: created.totalMinor,
       currency: created.currency,
@@ -295,6 +297,7 @@ export class StorefrontCheckoutUseCase {
     readonly channel: StorefrontChannelRecord;
     readonly orderId: string;
     readonly orderNumber: number;
+    readonly orderDisplayNumber: string;
     readonly totalMinor: number;
     readonly currency: string;
     readonly itemCount: number;
@@ -311,16 +314,16 @@ export class StorefrontCheckoutUseCase {
       const totalFormatted = formatOrderTotal(input.totalMinor, input.currency);
       const itemLabel = input.itemCount === 1 ? '1 item' : `${input.itemCount} items`;
       const adminUrl = `${this.deps.webPublicOrigin}/office/${encodeURIComponent(target.tenantSlug)}/${encodeURIComponent(target.officeSlug)}/orders`;
-      const subject = `New web order #${input.orderNumber} (${totalFormatted})`;
+      const subject = `New web order ${input.orderDisplayNumber} (${totalFormatted})`;
       const text = [
-        `A new web order (#${input.orderNumber}) has been placed.`,
+        `A new web order (${input.orderDisplayNumber}) has been placed.`,
         `Total: ${totalFormatted}`,
         `Items: ${itemLabel}`,
         `District: ${input.district}`,
         `View orders: ${adminUrl}`,
       ].join('\n');
       const html = [
-        `<p>A new web order (<strong>#${input.orderNumber}</strong>) has been placed.</p>`,
+        `<p>A new web order (<strong>${escapeHtml(input.orderDisplayNumber)}</strong>) has been placed.</p>`,
         `<ul>`,
         `<li><strong>Total:</strong> ${escapeHtml(totalFormatted)}</li>`,
         `<li><strong>Items:</strong> ${escapeHtml(itemLabel)}</li>`,
@@ -391,9 +394,7 @@ export class StorefrontCheckoutUseCase {
         items: order.lines,
         shippingAddress: `${order.address}, ${order.district}`,
         note: order.note,
-        // Nothing configures a delivery fee yet.
         discountMinor: 0,
-        deliveryFeeMinor: 0,
       },
     };
   }

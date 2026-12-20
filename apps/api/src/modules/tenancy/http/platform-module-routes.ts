@@ -1,10 +1,15 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import {
   ApiErrorSchema,
+  OfficeModuleConfigDtoSchema,
+  OfficeModuleKeySchema,
   PlatformOfficeModulesDtoSchema,
   PlatformTenantModulesDtoSchema,
+  TenantLabelsDtoSchema,
+  UpdateOfficeModuleConfigRequestSchema,
   UpdatePlatformOfficeModulesRequestSchema,
   UpdatePlatformTenantModulesRequestSchema,
+  UpdateTenantLabelsRequestSchema,
   UuidV7Schema,
 } from '@qrew/contracts';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
@@ -17,6 +22,12 @@ import {
   createAuthorizeMiddleware,
   PERMISSIONS,
 } from '../../authz/index.js';
+import type {
+  GetPlatformOfficeModuleConfigUseCase,
+  GetTenantLabelsUseCase,
+  UpdatePlatformOfficeModuleConfigUseCase,
+  UpdateTenantLabelsUseCase,
+} from '../application/module-config.js';
 import type {
   GetPlatformOfficeModulesUseCase,
   GetPlatformTenantModulesUseCase,
@@ -32,6 +43,10 @@ const TenantParamsSchema = z.object({
 const OfficeParamsSchema = z.object({
   tenantId: UuidV7Schema,
   officeId: UuidV7Schema,
+});
+
+const OfficeModuleParamsSchema = OfficeParamsSchema.extend({
+  moduleKey: OfficeModuleKeySchema,
 });
 
 const errorResponses = {
@@ -120,6 +135,78 @@ const updatePlatformOfficeModulesRoute = createRoute({
   },
 });
 
+const getPlatformOfficeModuleConfigRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/platform/tenants/{tenantId}/offices/{officeId}/modules/{moduleKey}/config',
+  tags: ['Platform Admin'],
+  summary: 'Read module configuration for an office (platform admin)',
+  request: { params: OfficeModuleParamsSchema },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: OfficeModuleConfigDtoSchema } },
+      description: 'Office module configuration',
+    },
+    ...errorResponses,
+  },
+});
+
+const updatePlatformOfficeModuleConfigRoute = createRoute({
+  method: 'put',
+  path: '/api/v1/platform/tenants/{tenantId}/offices/{officeId}/modules/{moduleKey}/config',
+  tags: ['Platform Admin'],
+  summary: 'Replace module configuration for an office (platform admin)',
+  request: {
+    params: OfficeModuleParamsSchema,
+    body: {
+      required: true,
+      content: { 'application/json': { schema: UpdateOfficeModuleConfigRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: OfficeModuleConfigDtoSchema } },
+      description: 'Updated office module configuration',
+    },
+    ...errorResponses,
+  },
+});
+
+const getPlatformTenantLabelsRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/platform/tenants/{tenantId}/labels',
+  tags: ['Platform Admin'],
+  summary: 'Read tenant-level module label overrides',
+  request: { params: TenantParamsSchema },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: TenantLabelsDtoSchema } },
+      description: 'Tenant label overrides',
+    },
+    ...errorResponses,
+  },
+});
+
+const updatePlatformTenantLabelsRoute = createRoute({
+  method: 'put',
+  path: '/api/v1/platform/tenants/{tenantId}/labels',
+  tags: ['Platform Admin'],
+  summary: 'Replace tenant-level module label overrides',
+  request: {
+    params: TenantParamsSchema,
+    body: {
+      required: true,
+      content: { 'application/json': { schema: UpdateTenantLabelsRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: TenantLabelsDtoSchema } },
+      description: 'Updated tenant label overrides',
+    },
+    ...errorResponses,
+  },
+});
+
 export interface PlatformModuleRouterDeps {
   readonly sessionResolver: Parameters<typeof createRequireAuthMiddleware>[0];
   readonly authorizationEngine: AuthorizationEnginePort;
@@ -127,6 +214,10 @@ export interface PlatformModuleRouterDeps {
   readonly updateTenantModules: UpdatePlatformTenantModulesUseCase;
   readonly getOfficeModules: GetPlatformOfficeModulesUseCase;
   readonly updateOfficeModules: UpdatePlatformOfficeModulesUseCase;
+  readonly getOfficeModuleConfig: GetPlatformOfficeModuleConfigUseCase;
+  readonly updateOfficeModuleConfig: UpdatePlatformOfficeModuleConfigUseCase;
+  readonly getTenantLabels: GetTenantLabelsUseCase;
+  readonly updateTenantLabels: UpdateTenantLabelsUseCase;
 }
 
 export function createPlatformModuleRouter(deps: PlatformModuleRouterDeps) {
@@ -157,6 +248,26 @@ export function createPlatformModuleRouter(deps: PlatformModuleRouterDeps) {
       return authorize(permission)(c, next);
     },
   );
+
+  router.use(
+    '/api/v1/platform/tenants/:tenantId/offices/:officeId/modules/:moduleKey/config',
+    requireAuth,
+    async (c, next) => {
+      const permission =
+        c.req.method === 'GET'
+          ? PERMISSIONS.PLATFORM_OFFICE_MODULE_READ
+          : PERMISSIONS.PLATFORM_OFFICE_MODULE_UPDATE;
+      return authorize(permission)(c, next);
+    },
+  );
+
+  router.use('/api/v1/platform/tenants/:tenantId/labels', requireAuth, async (c, next) => {
+    const permission =
+      c.req.method === 'GET'
+        ? PERMISSIONS.PLATFORM_TENANT_MODULE_READ
+        : PERMISSIONS.PLATFORM_TENANT_MODULE_UPDATE;
+    return authorize(permission)(c, next);
+  });
 
   router.openapi(getPlatformTenantModulesRoute, async (c) => {
     const { tenantId } = c.req.valid('param');
@@ -194,6 +305,50 @@ export function createPlatformModuleRouter(deps: PlatformModuleRouterDeps) {
       tenantId: asTenantId(tenantId),
       officeId: asOfficeId(officeId),
       changes,
+    });
+    return c.json(result, 200);
+  });
+
+  router.openapi(getPlatformOfficeModuleConfigRoute, async (c) => {
+    const { tenantId, officeId, moduleKey } = c.req.valid('param');
+    const result = await deps.getOfficeModuleConfig.execute({
+      tenantId: asTenantId(tenantId),
+      officeId: asOfficeId(officeId),
+      moduleKey,
+    });
+    return c.json(result, 200);
+  });
+
+  router.openapi(updatePlatformOfficeModuleConfigRoute, async (c) => {
+    const decision = c.get('authzDecision') as PlatformDecision;
+    const { tenantId, officeId, moduleKey } = c.req.valid('param');
+    const body = c.req.valid('json');
+    const result = await deps.updateOfficeModuleConfig.execute({
+      decision,
+      tenantId: asTenantId(tenantId),
+      officeId: asOfficeId(officeId),
+      moduleKey,
+      expectedVersion: body.expectedVersion,
+      config: body.config,
+    });
+    return c.json(result, 200);
+  });
+
+  router.openapi(getPlatformTenantLabelsRoute, async (c) => {
+    const { tenantId } = c.req.valid('param');
+    const result = await deps.getTenantLabels.execute({ tenantId: asTenantId(tenantId) });
+    return c.json(result, 200);
+  });
+
+  router.openapi(updatePlatformTenantLabelsRoute, async (c) => {
+    const decision = c.get('authzDecision') as PlatformDecision;
+    const { tenantId } = c.req.valid('param');
+    const body = c.req.valid('json');
+    const result = await deps.updateTenantLabels.execute({
+      decision,
+      tenantId: asTenantId(tenantId),
+      expectedVersion: body.expectedVersion,
+      labels: body.labels,
     });
     return c.json(result, 200);
   });
