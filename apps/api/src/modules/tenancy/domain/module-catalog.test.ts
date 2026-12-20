@@ -11,8 +11,8 @@ import { describe, expect, it } from 'vitest';
 
 describe('module catalog and dependency map', () => {
   describe('happy paths', () => {
-    it('validates all 18 active module keys', () => {
-      expect(ACTIVE_OFFICE_MODULE_KEYS).toHaveLength(18);
+    it('validates all 19 active module keys', () => {
+      expect(ACTIVE_OFFICE_MODULE_KEYS).toHaveLength(19);
       for (const key of ACTIVE_OFFICE_MODULE_KEYS) {
         expect(OfficeModuleKeySchema.parse(key)).toBe(key);
       }
@@ -26,6 +26,7 @@ describe('module catalog and dependency map', () => {
         products: [],
         inventory: ['products'],
         clients: [],
+        finances: ['clients'],
         orders: ['products', 'inventory', 'clients'],
         channels: ['products', 'orders'],
         suppliers: ['products'],
@@ -45,14 +46,13 @@ describe('module catalog and dependency map', () => {
     });
 
     it('maps every reserved module to its ADR-0008 dependencies', () => {
-      expect(RESERVED_OFFICE_MODULE_KEYS).toHaveLength(8);
+      expect(RESERVED_OFFICE_MODULE_KEYS).toHaveLength(7);
       expect(Object.keys(RESERVED_OFFICE_MODULE_DEPENDENCIES).sort()).toEqual(
         [...RESERVED_OFFICE_MODULE_KEYS].sort(),
       );
       expect(RESERVED_OFFICE_MODULE_DEPENDENCIES).toEqual({
         analytics: ['orders', 'inventory'],
         reviews: ['products'],
-        finances: [],
         invoices: ['orders', 'clients'],
         delivery: ['orders'],
         returns: ['orders'],

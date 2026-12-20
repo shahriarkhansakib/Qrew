@@ -31,6 +31,7 @@ import {
   createStorefrontRouter,
   STOREFRONT_PATH,
 } from './modules/commerce/index.js';
+import { createFinancesRouter } from './modules/finances/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import {
   createOfficeConfigRouter,
@@ -474,6 +475,26 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       authorizationEngine: container.authorizationEngine,
       officeModuleRepo: container.officeModuleRepo,
       getOfficeSettings: container.getOfficeSettings,
+    }),
+  );
+  app.route(
+    '/',
+    createFinancesRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      getClientLedger: container.getClientLedger,
+      recordPayment: container.recordPayment,
+      voidPayment: container.voidPayment,
+      adjustLedger: container.adjustLedger,
+      listBalances: container.listBalances,
+      listPayments: container.listPayments,
+      getFinanceSummary: container.getFinanceSummary,
+      listPaymentMethods: container.listPaymentMethods,
+      createPaymentMethod: container.createPaymentMethod,
+      renamePaymentMethod: container.renamePaymentMethod,
+      archivePaymentMethod: container.archivePaymentMethod,
+      reorderPaymentMethods: container.reorderPaymentMethods,
     }),
   );
   app.route(

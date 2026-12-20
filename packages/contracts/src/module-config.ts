@@ -45,6 +45,11 @@ export const MODULE_LABEL_DEFAULTS = {
     singular: 'Client',
     plural: 'Clients',
   },
+  finances: {
+    nav: 'Finances',
+    singular: 'Ledger',
+    plural: 'Ledgers',
+  },
   suppliers: {
     nav: 'Suppliers',
     singular: 'Supplier',
@@ -99,6 +104,9 @@ const InventoryLabelsSchema = buildLabelsSchema(
 const ClientsLabelsSchema = buildLabelsSchema(
   Object.keys(MODULE_LABEL_DEFAULTS.clients) as Array<keyof typeof MODULE_LABEL_DEFAULTS.clients>,
 );
+const FinancesLabelsSchema = buildLabelsSchema(
+  Object.keys(MODULE_LABEL_DEFAULTS.finances) as Array<keyof typeof MODULE_LABEL_DEFAULTS.finances>,
+);
 const SuppliersLabelsSchema = buildLabelsSchema(
   Object.keys(MODULE_LABEL_DEFAULTS.suppliers) as Array<
     keyof typeof MODULE_LABEL_DEFAULTS.suppliers
@@ -130,6 +138,7 @@ export const MODULE_LABELS_SCHEMAS = {
   products: ProductsLabelsSchema,
   inventory: InventoryLabelsSchema,
   clients: ClientsLabelsSchema,
+  finances: FinancesLabelsSchema,
   suppliers: SuppliersLabelsSchema,
   channels: ChannelsLabelsSchema,
   ops_files: OpsFilesLabelsSchema,
@@ -209,6 +218,11 @@ export const ProductsModuleConfigSchema = z.strictObject({
 export const ClientsModuleConfigSchema = z.strictObject({
   labels: ClientsLabelsSchema.optional(),
 });
+export const FinancesModuleConfigSchema = z.strictObject({
+  labels: FinancesLabelsSchema.optional(),
+  /** Money-receipt numbers (scope `payments`); the default format is `MR-{SEQ:4}`. */
+  numbering: ModuleNumberingConfigSchema.optional(),
+});
 export const SuppliersModuleConfigSchema = z.strictObject({
   labels: SuppliersLabelsSchema.optional(),
 });
@@ -241,6 +255,7 @@ export const MODULE_CONFIG_SCHEMAS: Readonly<Record<OfficeModuleKey, z.ZodType>>
   inventory: InventoryModuleConfigSchema,
   products: ProductsModuleConfigSchema,
   clients: ClientsModuleConfigSchema,
+  finances: FinancesModuleConfigSchema,
   suppliers: SuppliersModuleConfigSchema,
   channels: ChannelsModuleConfigSchema,
   ops_files: OpsFilesModuleConfigSchema,
@@ -275,6 +290,7 @@ export const TenantLabelsMapSchema = z.strictObject({
   products: ProductsLabelsSchema.optional(),
   inventory: InventoryLabelsSchema.optional(),
   clients: ClientsLabelsSchema.optional(),
+  finances: FinancesLabelsSchema.optional(),
   suppliers: SuppliersLabelsSchema.optional(),
   channels: ChannelsLabelsSchema.optional(),
   ops_files: OpsFilesLabelsSchema.optional(),
