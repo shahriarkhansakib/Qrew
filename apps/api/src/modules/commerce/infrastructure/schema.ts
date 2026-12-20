@@ -278,6 +278,7 @@ export const orders = pgTable(
     tenantId: uuid('tenant_id').notNull(),
     officeId: uuid('office_id').notNull(),
     number: integer('number').notNull(),
+    displayNumber: text('display_number'),
     customerId: uuid('customer_id').notNull(),
     /** Copied from the customer at sale time, as is the phone. */
     customerName: text('customer_name').notNull(),

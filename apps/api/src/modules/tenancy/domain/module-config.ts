@@ -1,0 +1,57 @@
+import type { OfficeModuleKey } from '@qrew/contracts';
+import type { TransactionContext } from '../../../shared/unit-of-work.js';
+import type { OfficeId, TenantId } from '../../authz/index.js';
+import type { OfficeModuleRef } from './office-modules.js';
+
+export interface OfficeModuleConfigEntry {
+  readonly tenantId: TenantId;
+  readonly officeId: OfficeId;
+  readonly moduleKey: OfficeModuleKey;
+  readonly config: Record<string, unknown>;
+  readonly version: number;
+  readonly updatedAt: Date;
+  readonly updatedBy: string | null;
+}
+
+export interface TenantLabelsRecord {
+  readonly tenantId: TenantId;
+  readonly labels: Record<string, Record<string, string>>;
+  readonly version: number;
+  readonly updatedAt: Date;
+  readonly updatedBy: string | null;
+}
+
+/** Slim read-only port for other modules (e.g. `modules/commerce`) to read an office's module config. */
+export interface OfficeModuleConfigReaderPort {
+  findModuleConfig(
+    office: OfficeModuleRef,
+    moduleKey: OfficeModuleKey,
+    tx?: TransactionContext,
+  ): Promise<OfficeModuleConfigEntry | null>;
+}
+
+export interface ModuleConfigRepositoryPort extends OfficeModuleConfigReaderPort {
+  listOfficeModuleConfigs(
+    office: OfficeModuleRef,
+    tx?: TransactionContext,
+  ): Promise<readonly OfficeModuleConfigEntry[]>;
+  upsertOfficeModuleConfig(
+    input: OfficeModuleRef & {
+      readonly moduleKey: OfficeModuleKey;
+      readonly expectedVersion: number;
+      readonly config: Record<string, unknown>;
+      readonly updatedBy: string | null;
+    },
+    tx: TransactionContext,
+  ): Promise<OfficeModuleConfigEntry>;
+  findTenantLabels(tenantId: TenantId, tx?: TransactionContext): Promise<TenantLabelsRecord | null>;
+  upsertTenantLabels(
+    input: {
+      readonly tenantId: TenantId;
+      readonly expectedVersion: number;
+      readonly labels: Record<string, Record<string, string>>;
+      readonly updatedBy: string | null;
+    },
+    tx: TransactionContext,
+  ): Promise<TenantLabelsRecord>;
+}

@@ -23,6 +23,7 @@ import {
   createCommerceRouter,
   createCustomerRouter,
   createOrderRouter,
+  createPlatformFieldRouter,
   createProductImageRouter,
   createProductRouter,
   createSettingsRouter,
@@ -528,6 +529,21 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       updateTenantModules: container.updatePlatformTenantModules,
       getOfficeModules: container.getPlatformOfficeModules,
       updateOfficeModules: container.updatePlatformOfficeModules,
+      getOfficeModuleConfig: container.getPlatformOfficeModuleConfig,
+      updateOfficeModuleConfig: container.updatePlatformOfficeModuleConfig,
+      getTenantLabels: container.getTenantLabels,
+      updateTenantLabels: container.updateTenantLabels,
+    }),
+  );
+  app.route(
+    '/',
+    createPlatformFieldRouter({
+      sessionResolver: container.sessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      listFieldDefinitions: container.listFieldDefinitions,
+      createFieldDefinition: container.createFieldDefinition,
+      updateFieldDefinition: container.updateFieldDefinition,
+      retireFieldDefinition: container.retireFieldDefinition,
     }),
   );
   app.route(
@@ -537,6 +553,9 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       authorizationEngine: container.authorizationEngine,
       getOfficeConfigSettings: container.getOfficeConfigSettings,
       updateOfficeConfigSettings: container.updateOfficeConfigSettings,
+      getOfficeModuleConfig: container.getOfficeModuleConfig,
+      updateOfficeModuleConfig: container.updateOfficeModuleConfig,
+      getEffectiveOfficeLabels: container.getEffectiveOfficeLabels,
     }),
   );
 

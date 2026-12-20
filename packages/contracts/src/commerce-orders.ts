@@ -38,7 +38,7 @@ export const CreateOrderRequestSchema = z.strictObject({
   shippingAddress: FreeTextSchema.nullable().default(null),
   note: FreeTextSchema.nullable().default(null),
   discountMinor: MoneyMinorSchema.default(0),
-  deliveryFeeMinor: MoneyMinorSchema.default(0),
+  deliveryFeeMinor: MoneyMinorSchema.optional(),
 });
 export type CreateOrderRequest = z.infer<typeof CreateOrderRequestSchema>;
 
@@ -85,6 +85,8 @@ export const OrderDtoSchema = z.object({
   officeId: UuidV7Schema,
   /** Counts up from 1001 in each office. */
   number: z.number().int(),
+  /** Formatted order number using the office's orders numbering config (e.g. `#1001` or `ORD-1001`). */
+  displayNumber: z.string(),
   customerId: UuidV7Schema,
   customerName: z.string(),
   customerPhone: z.string().nullable(),

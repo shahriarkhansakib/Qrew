@@ -1,0 +1,210 @@
+import type { OfficeModuleKey } from '@qrew/contracts';
+import { and, asc, eq } from 'drizzle-orm';
+import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
+import { ConflictError } from '../../../shared/errors.js';
+import type { TransactionContext } from '../../../shared/unit-of-work.js';
+import { asOfficeId, asTenantId, type TenantId } from '../../authz/index.js';
+import type {
+  ModuleConfigRepositoryPort,
+  OfficeModuleConfigEntry,
+  TenantLabelsRecord,
+} from '../domain/module-config.js';
+import type { OfficeModuleRef } from '../domain/office-modules.js';
+import { officeModuleConfigs, tenantLabels } from './schema.js';
+
+function toConfigEntry(row: typeof officeModuleConfigs.$inferSelect): OfficeModuleConfigEntry {
+  return {
+    tenantId: asTenantId(row.tenantId),
+    officeId: asOfficeId(row.officeId),
+    moduleKey: row.moduleKey as OfficeModuleKey,
+    config: row.config,
+    version: row.version,
+    updatedAt: row.updatedAt,
+    updatedBy: row.updatedBy,
+  };
+}
+
+function toTenantLabels(row: typeof tenantLabels.$inferSelect): TenantLabelsRecord {
+  return {
+    tenantId: asTenantId(row.tenantId),
+    labels: row.labels,
+    version: row.version,
+    updatedAt: row.updatedAt,
+    updatedBy: row.updatedBy,
+  };
+}
+
+function versionConflict(currentVersion: number): ConflictError {
+  return new ConflictError(
+    'CONFIG_VERSION_CONFLICT',
+    'Configuration was modified by another request; reload and try again',
+    undefined,
+    { currentVersion },
+  );
+}
+
+export class DrizzleModuleConfigRepository implements ModuleConfigRepositoryPort {
+  constructor(private readonly db: AppDatabase) {}
+
+  async findModuleConfig(
+    office: OfficeModuleRef,
+    moduleKey: OfficeModuleKey,
+    tx?: TransactionContext,
+  ): Promise<OfficeModuleConfigEntry | null> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select()
+      .from(officeModuleConfigs)
+      .where(
+        and(
+          eq(officeModuleConfigs.tenantId, office.tenantId),
+          eq(officeModuleConfigs.officeId, office.officeId),
+          eq(officeModuleConfigs.moduleKey, moduleKey),
+        ),
+      )
+      .limit(1);
+    return row ? toConfigEntry(row) : null;
+  }
+
+  async listOfficeModuleConfigs(
+    office: OfficeModuleRef,
+    tx?: TransactionContext,
+  ): Promise<readonly OfficeModuleConfigEntry[]> {
+    const rows = await resolveDbExecutor(this.db, tx)
+      .select()
+      .from(officeModuleConfigs)
+      .where(
+        and(
+          eq(officeModuleConfigs.tenantId, office.tenantId),
+          eq(officeModuleConfigs.officeId, office.officeId),
+        ),
+      )
+      .orderBy(asc(officeModuleConfigs.moduleKey));
+    return rows.map(toConfigEntry);
+  }
+
+  async upsertOfficeModuleConfig(
+    input: OfficeModuleRef & {
+      readonly moduleKey: OfficeModuleKey;
+      readonly expectedVersion: number;
+      readonly config: Record<string, unknown>;
+      readonly updatedBy: string | null;
+    },
+    tx: TransactionContext,
+  ): Promise<OfficeModuleConfigEntry> {
+    const executor = resolveDbExecutor(this.db, tx);
+    const now = new Date();
+
+    if (input.expectedVersion === 0) {
+      const [inserted] = await executor
+        .insert(officeModuleConfigs)
+        .values({
+          tenantId: input.tenantId,
+          officeId: input.officeId,
+          moduleKey: input.moduleKey,
+          config: input.config,
+          version: 1,
+          updatedBy: input.updatedBy,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (inserted) {
+        return toConfigEntry(inserted);
+      }
+      const existing = await this.findModuleConfig(input, input.moduleKey, tx);
+      throw versionConflict(existing?.version ?? 1);
+    }
+
+    const [updated] = await executor
+      .update(officeModuleConfigs)
+      .set({
+        config: input.config,
+        version: input.expectedVersion + 1,
+        updatedBy: input.updatedBy,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(officeModuleConfigs.tenantId, input.tenantId),
+          eq(officeModuleConfigs.officeId, input.officeId),
+          eq(officeModuleConfigs.moduleKey, input.moduleKey),
+          eq(officeModuleConfigs.version, input.expectedVersion),
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      const existing = await this.findModuleConfig(input, input.moduleKey, tx);
+      throw versionConflict(existing?.version ?? 0);
+    }
+    return toConfigEntry(updated);
+  }
+
+  async findTenantLabels(
+    tenantId: TenantId,
+    tx?: TransactionContext,
+  ): Promise<TenantLabelsRecord | null> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select()
+      .from(tenantLabels)
+      .where(eq(tenantLabels.tenantId, tenantId))
+      .limit(1);
+    return row ? toTenantLabels(row) : null;
+  }
+
+  async upsertTenantLabels(
+    input: {
+      readonly tenantId: TenantId;
+      readonly expectedVersion: number;
+      readonly labels: Record<string, Record<string, string>>;
+      readonly updatedBy: string | null;
+    },
+    tx: TransactionContext,
+  ): Promise<TenantLabelsRecord> {
+    const executor = resolveDbExecutor(this.db, tx);
+    const now = new Date();
+
+    if (input.expectedVersion === 0) {
+      const [inserted] = await executor
+        .insert(tenantLabels)
+        .values({
+          tenantId: input.tenantId,
+          labels: input.labels,
+          version: 1,
+          updatedBy: input.updatedBy,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (inserted) {
+        return toTenantLabels(inserted);
+      }
+      const existing = await this.findTenantLabels(input.tenantId, tx);
+      throw versionConflict(existing?.version ?? 1);
+    }
+
+    const [updated] = await executor
+      .update(tenantLabels)
+      .set({
+        labels: input.labels,
+        version: input.expectedVersion + 1,
+        updatedBy: input.updatedBy,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(tenantLabels.tenantId, input.tenantId),
+          eq(tenantLabels.version, input.expectedVersion),
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      const existing = await this.findTenantLabels(input.tenantId, tx);
+      throw versionConflict(existing?.version ?? 0);
+    }
+    return toTenantLabels(updated);
+  }
+}

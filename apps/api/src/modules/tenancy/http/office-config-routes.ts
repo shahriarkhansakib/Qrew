@@ -1,8 +1,12 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import {
   ApiErrorSchema,
+  EffectiveOfficeLabelsDtoSchema,
   OfficeConfigSettingsDtoSchema,
+  OfficeModuleConfigDtoSchema,
+  OfficeModuleKeySchema,
   UpdateOfficeConfigSettingsRequestSchema,
+  UpdateOfficeModuleConfigRequestSchema,
   UuidV7Schema,
 } from '@qrew/contracts';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
@@ -13,8 +17,14 @@ import {
   asOfficeId,
   asTenantId,
   createAuthorizeActorMiddleware,
+  createRequireActorForTenantMiddleware,
   PERMISSIONS,
 } from '../../authz/index.js';
+import type {
+  GetEffectiveOfficeLabelsUseCase,
+  GetOfficeModuleConfigUseCase,
+  UpdateOfficeModuleConfigUseCase,
+} from '../application/module-config.js';
 import type {
   GetOfficeConfigSettingsUseCase,
   OfficeConfigDecision,
@@ -24,6 +34,10 @@ import type {
 const OfficeParamsSchema = z.object({
   tenantId: UuidV7Schema,
   officeId: UuidV7Schema,
+});
+
+const OfficeModuleParamsSchema = OfficeParamsSchema.extend({
+  moduleKey: OfficeModuleKeySchema,
 });
 
 const getOfficeConfigSettingsRoute = createRoute({
@@ -75,11 +89,92 @@ const updateOfficeConfigSettingsRoute = createRoute({
   },
 });
 
+const getOfficeModuleConfigRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/tenants/{tenantId}/offices/{officeId}/modules/{moduleKey}/config',
+  tags: ['Office Config'],
+  summary: 'Read module configuration for an office',
+  request: { params: OfficeModuleParamsSchema },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: OfficeModuleConfigDtoSchema } },
+      description: 'Module configuration',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthorized',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+    422: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Validation error',
+    },
+  },
+});
+
+const updateOfficeModuleConfigRoute = createRoute({
+  method: 'put',
+  path: '/api/v1/tenants/{tenantId}/offices/{officeId}/modules/{moduleKey}/config',
+  tags: ['Office Config'],
+  summary: 'Replace module configuration for an office',
+  request: {
+    params: OfficeModuleParamsSchema,
+    body: {
+      required: true,
+      content: { 'application/json': { schema: UpdateOfficeModuleConfigRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: OfficeModuleConfigDtoSchema } },
+      description: 'Updated module configuration',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthorized',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+    409: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Version conflict',
+    },
+    422: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Validation error',
+    },
+  },
+});
+
+const getEffectiveOfficeLabelsRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/tenants/{tenantId}/offices/{officeId}/labels',
+  tags: ['Office Config'],
+  summary: 'Read effective module labels (office -> tenant -> default) for an office member',
+  request: { params: OfficeParamsSchema },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: EffectiveOfficeLabelsDtoSchema } },
+      description: 'Effective module labels for the office',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthorized',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+  },
+});
+
 export interface OfficeConfigRouterDeps {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
   readonly getOfficeConfigSettings: GetOfficeConfigSettingsUseCase;
   readonly updateOfficeConfigSettings: UpdateOfficeConfigSettingsUseCase;
+  readonly getOfficeModuleConfig: GetOfficeModuleConfigUseCase;
+  readonly updateOfficeModuleConfig: UpdateOfficeModuleConfigUseCase;
+  readonly getEffectiveOfficeLabels: GetEffectiveOfficeLabelsUseCase;
 }
 
 export function createOfficeConfigRouter(
@@ -89,7 +184,10 @@ export function createOfficeConfigRouter(
     defaultHook: openApiDefaultHook,
   });
 
-  router.use('/api/v1/tenants/:tenantId/offices/:officeId/config/settings', async (c, next) => {
+  const guardOfficeSettings = async (
+    c: Parameters<Parameters<typeof router.use>[1]>[0],
+    next: Parameters<Parameters<typeof router.use>[1]>[1],
+  ) => {
     const parsed = OfficeParamsSchema.safeParse(c.req.param());
     if (!parsed.success) return next();
     return createAuthorizeActorMiddleware(
@@ -102,6 +200,19 @@ export function createOfficeConfigRouter(
           officeId: asOfficeId(parsed.data.officeId),
         }) as const,
       PERMISSIONS.OFFICE_SETTINGS_UPDATE,
+    )(c, next);
+  };
+
+  router.use('/api/v1/tenants/:tenantId/offices/:officeId/config/settings', guardOfficeSettings);
+  router.use(
+    '/api/v1/tenants/:tenantId/offices/:officeId/modules/:moduleKey/config',
+    guardOfficeSettings,
+  );
+  router.use('/api/v1/tenants/:tenantId/offices/:officeId/labels', async (c, next) => {
+    const parsed = OfficeParamsSchema.safeParse(c.req.param());
+    if (!parsed.success) return next();
+    return createRequireActorForTenantMiddleware(deps.actorSessionResolver, () =>
+      asTenantId(parsed.data.tenantId),
     )(c, next);
   });
 
@@ -117,6 +228,40 @@ export function createOfficeConfigRouter(
       await deps.updateOfficeConfigSettings.execute({
         decision,
         officeAdminRoleManagement: body.officeAdminRoleManagement,
+      }),
+      200,
+    );
+  });
+
+  router.openapi(getOfficeModuleConfigRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeConfigDecision;
+    const { moduleKey } = c.req.valid('param');
+    return c.json(await deps.getOfficeModuleConfig.execute({ decision, moduleKey }), 200);
+  });
+
+  router.openapi(updateOfficeModuleConfigRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeConfigDecision;
+    const { moduleKey } = c.req.valid('param');
+    const body = c.req.valid('json');
+    return c.json(
+      await deps.updateOfficeModuleConfig.execute({
+        decision,
+        moduleKey,
+        expectedVersion: body.expectedVersion,
+        config: body.config,
+      }),
+      200,
+    );
+  });
+
+  router.openapi(getEffectiveOfficeLabelsRoute, async (c) => {
+    const actor = c.get('actor');
+    const { tenantId, officeId } = c.req.valid('param');
+    return c.json(
+      await deps.getEffectiveOfficeLabels.execute({
+        actor,
+        tenantId: asTenantId(tenantId),
+        officeId: asOfficeId(officeId),
       }),
       200,
     );

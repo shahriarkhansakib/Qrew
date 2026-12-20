@@ -385,6 +385,7 @@ describe('Storefront API', () => {
       const placed = StorefrontCheckoutDtoSchema.parse(await res.json());
       expect(placed).toEqual({
         orderNumber: 1001,
+        orderDisplayNumber: '#1001',
         status: 'pending',
         totalMinor: 50_000,
         currency: 'BDT',

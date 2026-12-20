@@ -10,3 +10,4 @@
 | [0006](0006-platform-admin-principal-separation.md) | Strict `admin` vs. `user` Principal Separation & Dedicated `/admin` Panel | accepted | 2026-11-20 |
 | [0007](0007-tenant-scoped-member-identities-and-subplatform.md) | Universal Account Hub, Tenant Sub-Platforms (`/t/[slug]`), and Tenant-Scoped Member Identities | accepted | 2026-11-30 |
 | [0008](0008-module-entitlements.md) | Atomic Module Entitlements with Tenant and Office Grants | proposed | 2026-12-18 |
+| [0009](0009-module-configuration.md) | Per-Module Office Configuration and Two-Level Labels | accepted | 2026-12-20 |

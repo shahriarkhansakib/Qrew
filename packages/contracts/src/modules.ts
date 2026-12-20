@@ -29,6 +29,11 @@ export const RESERVED_OFFICE_MODULE_KEYS = [
   'finances',
   'invoices',
   'expenses',
+  'wallets',
+  'delivery',
+  'returns',
+  'promotions',
+  'quotations',
 ] as const;
 
 export const ALL_OFFICE_MODULE_KEYS = [
@@ -77,6 +82,11 @@ export const RESERVED_OFFICE_MODULE_DEPENDENCIES: Readonly<
   finances: [],
   invoices: ['orders', 'customers'],
   expenses: ['finances'],
+  wallets: [],
+  delivery: ['orders'],
+  returns: ['orders'],
+  promotions: ['orders'],
+  quotations: ['customers'],
 };
 
 /** Combined dependency map across active and reserved modules. */

@@ -13,6 +13,7 @@ export const DEFAULT_CURRENCY = 'BDT';
 export interface OrderRecord extends OfficeRef {
   readonly id: string;
   readonly number: number;
+  readonly displayNumber: string | null;
   readonly customerId: string;
   readonly customerName: string;
   readonly customerPhone: string | null;

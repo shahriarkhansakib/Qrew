@@ -98,6 +98,7 @@ export type {
 export { createAnalyticsRouter } from './http/analytics-routes.js';
 export { createCustomerRouter } from './http/customer-routes.js';
 export { createOrderRouter } from './http/order-routes.js';
+export { createPlatformFieldRouter } from './http/platform-field-routes.js';
 export { createProductImageRouter } from './http/product-image-routes.js';
 export { createProductRouter } from './http/product-routes.js';
 export { createRequireModule } from './http/require-module-middleware.js';

@@ -1,14 +1,17 @@
 import { createHash } from 'node:crypto';
 import {
   type CreateOrderRequest,
+  formatModuleNumber,
   MAX_STOCK,
   type OrderDetailDto,
   type OrderDto,
+  parseModuleConfig,
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError } from '../../../shared/errors.js';
 import { generateId } from '../../../shared/id.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import type { OfficeModuleConfigReaderPort } from '../../tenancy/index.js';
 import type { OfficeRef, OfficeSettingsRepositoryPort } from '../domain/commerce.js';
 import { type CustomerRepositoryPort, customerNotFound } from '../domain/customers.js';
 import {
@@ -35,6 +38,7 @@ export interface OrderUseCaseDeps {
   readonly customers: CustomerRepositoryPort;
   readonly stock: StockService;
   readonly officeSettings: OfficeSettingsRepositoryPort;
+  readonly moduleConfig: OfficeModuleConfigReaderPort;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
 }
@@ -72,6 +76,7 @@ export interface PreparedOrder {
 export function toOrderDto(order: OrderRecord): OrderDto {
   return {
     ...order,
+    displayNumber: order.displayNumber ?? `#${order.number}`,
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),
     cancelledAt: order.cancelledAt?.toISOString() ?? null,
@@ -176,11 +181,15 @@ function replayed(earlier: StoredResponse, requestHash: string): OrderDetailDto 
       'This Idempotency-Key was already used for a different request',
     );
   }
-  // A response stored before orders had a source was a staff order.
-  const stored = earlier.responseBody as Omit<OrderDetailDto, 'source' | 'storefrontChannelId'> &
-    Partial<Pick<OrderDetailDto, 'source' | 'storefrontChannelId'>>;
+  // A response stored before orders had a source or displayNumber was a staff order.
+  const stored = earlier.responseBody as Omit<
+    OrderDetailDto,
+    'source' | 'storefrontChannelId' | 'displayNumber'
+  > &
+    Partial<Pick<OrderDetailDto, 'source' | 'storefrontChannelId' | 'displayNumber'>>;
   return {
     ...stored,
+    displayNumber: stored.displayNumber ?? `#${stored.number}`,
     source: stored.source ?? 'admin',
     storefrontChannelId: stored.storefrontChannelId ?? null,
   };
@@ -280,12 +289,17 @@ export class CreateOrderUseCase {
       unitPriceMinor: variant.priceMinor,
       lineTotalMinor: variant.priceMinor * quantity,
     }));
-    const { discountMinor, deliveryFeeMinor, shippingAddress, note } = request;
+    const { discountMinor, shippingAddress, note } = request;
+    const configEntry = await this.deps.moduleConfig.findModuleConfig(decision.scope, 'orders', tx);
+    const ordersConfig = parseModuleConfig('orders', configEntry?.config ?? {});
+    const deliveryFeeMinor = request.deliveryFeeMinor ?? ordersConfig.defaultDeliveryFeeMinor ?? 0;
     const totals = orderTotals(
       items.map((item) => item.lineTotalMinor),
       discountMinor,
       deliveryFeeMinor,
     );
+    const number = await orders.takeOrderNumber(decision.scope, tx);
+    const displayNumber = formatModuleNumber(number, ordersConfig.numbering);
 
     const created = await orders.insertOrder(
       {
@@ -293,7 +307,8 @@ export class CreateOrderUseCase {
         id: generateId(),
         tenantId,
         officeId,
-        number: await orders.takeOrderNumber(decision.scope, tx),
+        number,
+        displayNumber,
         customerId: customer.id,
         customerName: recipientName ?? customer.name,
         customerPhone: customer.phone,
