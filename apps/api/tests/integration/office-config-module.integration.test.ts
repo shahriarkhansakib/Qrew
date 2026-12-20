@@ -1,11 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { AccessSnapshotDtoSchema, ApiErrorSchema } from '@qrew/contracts';
+import {
+  AccessSnapshotDtoSchema,
+  ApiErrorSchema,
+  OfficeConfigSettingsDtoSchema,
+  OfficeModulesDtoSchema,
+} from '@qrew/contracts';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
+import { auditLogs } from '../../src/modules/authz/infrastructure/schema.js';
 import {
   officeModuleGrants,
   officeModules,
@@ -403,16 +409,18 @@ describe('office_config module (#90)', () => {
       const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
       const { tenant, office, ownerCookie } = await seedShop('nogrant');
 
-      // Nothing granted -> all Office Config endpoints return 403 MODULE_DISABLED
-      await expectError(
-        await request(
-          ownerCookie,
-          'GET',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
-        ),
-        403,
-        'MODULE_DISABLED',
-      );
+      // Nothing granted -> Office Config write/config endpoints return 403 MODULE_DISABLED,
+      // while GET /roles stays open for Office Admin assignment and GET /field-definitions
+      // falls back to entity read keys for owner/admin/manager (#92).
+      expect(
+        (
+          await request(
+            ownerCookie,
+            'GET',
+            `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
+          )
+        ).status,
+      ).toBe(200);
       await expectError(
         await request(
           ownerCookie,
@@ -423,15 +431,15 @@ describe('office_config module (#90)', () => {
         403,
         'MODULE_DISABLED',
       );
-      await expectError(
-        await request(
-          ownerCookie,
-          'GET',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/field-definitions`,
-        ),
-        403,
-        'MODULE_DISABLED',
-      );
+      expect(
+        (
+          await request(
+            ownerCookie,
+            'GET',
+            `/api/v1/tenants/${tenant.id}/offices/${office.id}/field-definitions`,
+          )
+        ).status,
+      ).toBe(200);
       await expectError(
         await request(
           ownerCookie,
@@ -461,18 +469,19 @@ describe('office_config module (#90)', () => {
         'MODULE_DISABLED',
       );
 
-      // Snapshot omits Office Config permissions
+      // Snapshot omits Office Config permissions (except office.role.read which is ungated)
       const snapshotRes = await request(ownerCookie, 'GET', '/api/v1/me/access');
       expect(snapshotRes.status).toBe(200);
       const snapshot = AccessSnapshotDtoSchema.parse(await snapshotRes.json());
       const officeGrant = snapshot.grants.find(
         (g) => g.scope.type === 'office' && g.scope.officeId === office.id,
       );
-      expect(officeGrant?.permissions).not.toContain('office.role.read');
+      expect(officeGrant?.permissions).toContain('office.role.read');
+      expect(officeGrant?.permissions).not.toContain('office.role.create');
       expect(officeGrant?.permissions).not.toContain('office.custom_field.read');
       expect(officeGrant?.permissions).not.toContain('office.module.enable');
 
-      // Granted at office level, but explicitly disabled -> still 403 MODULE_DISABLED
+      // Granted at office level, but explicitly disabled -> role writes still 403 MODULE_DISABLED
       expect(
         (
           await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
@@ -495,8 +504,9 @@ describe('office_config module (#90)', () => {
       await expectError(
         await request(
           ownerCookie,
-          'GET',
+          'POST',
           `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
+          { key: 'r1', name: 'R1', permissions: [] },
         ),
         403,
         'MODULE_DISABLED',
@@ -590,6 +600,440 @@ describe('office_config module (#90)', () => {
         403,
         'FORBIDDEN',
       );
+    });
+  });
+
+  describe('officeAdminRoleManagement & field-read fallback (#92)', () => {
+    async function seedOfficeMemberWithRole(input: {
+      tenantId: string;
+      officeId: string;
+      email: string;
+      officeRoleId: string;
+      emptyTenantRoleId: string;
+    }) {
+      const user = await signInUser(input.email, input.email);
+      const membership = await harness.container.tenancyRepo.insertMembership({
+        tenantId: asTenantId(input.tenantId),
+        userId: asUserId(user.userId),
+        email: input.email,
+        name: input.email,
+        roleId: input.emptyTenantRoleId,
+      });
+      await harness.container.tenancyRepo.insertOfficeAssignment({
+        tenantId: asTenantId(input.tenantId),
+        officeId: asOfficeId(input.officeId),
+        membershipId: membership.id,
+        roleId: input.officeRoleId,
+      });
+      return user;
+    }
+
+    describe('happy paths', () => {
+      it('allows field-definitions read fallback without office_config and GET /roles without office_config', async () => {
+        const { roles, tenant, office, ownerCookie } = await seedShop('fallback');
+
+        const emptyTenantRole = await harness.container.authzRepo.insertCustomRole({
+          tenantId: asTenantId(tenant.id),
+          officeId: null,
+          scopeType: 'tenant',
+          key: 'empty-tenant',
+          name: 'Empty Tenant',
+          permissions: [],
+        });
+        const manager = await seedOfficeMemberWithRole({
+          tenantId: tenant.id,
+          officeId: office.id,
+          email: 'manager@fallback.test',
+          officeRoleId: roles.office_manager,
+          emptyTenantRoleId: emptyTenantRole.id,
+        });
+
+        const ownerFieldsRes = await request(
+          ownerCookie,
+          'GET',
+          `/api/v1/tenants/${tenant.id}/offices/${office.id}/field-definitions`,
+        );
+        expect(ownerFieldsRes.status).toBe(200);
+
+        const managerFieldsRes = await request(
+          manager.cookie,
+          'GET',
+          `/api/v1/tenants/${tenant.id}/offices/${office.id}/field-definitions?entity=product`,
+        );
+        expect(managerFieldsRes.status).toBe(200);
+
+        const managerRolesRes = await request(
+          manager.cookie,
+          'GET',
+          `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
+        );
+        expect(managerRolesRes.status).toBe(200);
+      });
+
+      it('manages officeAdminRoleManagement via Office Config settings with audit logs and exposes it on GET /modules', async () => {
+        const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
+        const { roles, tenant, office, ownerCookie } = await seedShop('cfg-switch');
+
+        await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
+          granted: ['office_config', 'roles'],
+        });
+        await request(
+          admin.cookie,
+          'PUT',
+          `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
+          { granted: ['office_config', 'roles'] },
+        );
+
+        const initialCfgRes = await request(
+          ownerCookie,
+          'GET',
+          `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
+        );
+        expect(initialCfgRes.status).toBe(200);
+        expect(OfficeConfigSettingsDtoSchema.parse(await initialCfgRes.json())).toEqual({
+          officeAdminRoleManagement: false,
+        });
+
+        const initialModulesRes = await request(
+          ownerCookie,
+          'GET',
+          `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules`,
+        );
+        expect(initialModulesRes.status).toBe(200);
+        expect(
+          OfficeModulesDtoSchema.parse(await initialModulesRes.json()).officeAdminRoleManagement,
+        ).toBe(false);
+
+        const emptyTenantRole = await harness.container.authzRepo.insertCustomRole({
+          tenantId: asTenantId(tenant.id),
+          officeId: null,
+          scopeType: 'tenant',
+          key: 'empty-tenant',
+          name: 'Empty Tenant',
+          permissions: [],
+        });
+        const roleWriterOnly = await harness.container.authzRepo.insertCustomRole({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(office.id),
+          scopeType: 'office',
+          key: 'role-writer-only',
+          name: 'Role Writer Only',
+          permissions: ['office.role.read', 'office.role.create', 'office.role.update'],
+        });
+        const settingsAndRoleWriter = await harness.container.authzRepo.insertCustomRole({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(office.id),
+          scopeType: 'office',
+          key: 'settings-role-writer',
+          name: 'Settings Role Writer',
+          permissions: [
+            'office.settings.update',
+            'office.role.read',
+            'office.role.create',
+            'office.role.update',
+          ],
+        });
+
+        const officeAdminUser = await seedOfficeMemberWithRole({
+          tenantId: tenant.id,
+          officeId: office.id,
+          email: 'office-admin@cfg-switch.test',
+          officeRoleId: roleWriterOnly.id,
+          emptyTenantRoleId: emptyTenantRole.id,
+        });
+        const configAdminUser = await seedOfficeMemberWithRole({
+          tenantId: tenant.id,
+          officeId: office.id,
+          email: 'config-admin@cfg-switch.test',
+          officeRoleId: settingsAndRoleWriter.id,
+          emptyTenantRoleId: emptyTenantRole.id,
+        });
+        // Unused system role ref silenced by checking manager role read works
+        expect(roles.office_manager).toBeTruthy();
+
+        // Flag off: configAdminUser (has office.settings.update) succeeds
+        const configCreateRes = await request(
+          configAdminUser.cookie,
+          'POST',
+          `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
+          { key: 'created-by-config', name: 'Created By Config', permissions: [] },
+        );
+        expect(configCreateRes.status).toBe(201);
+
+        // Turn flag on via Office Config settings endpoint
+        const patchRes = await request(
+          ownerCookie,
+          'PATCH',
+          `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
+          { officeAdminRoleManagement: true },
+        );
+        expect(patchRes.status).toBe(200);
+        expect(OfficeConfigSettingsDtoSchema.parse(await patchRes.json())).toEqual({
+          officeAdminRoleManagement: true,
+        });
+
+        const updatedModulesRes = await request(
+          ownerCookie,
+          'GET',
+          `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules`,
+        );
+        expect(
+          OfficeModulesDtoSchema.parse(await updatedModulesRes.json()).officeAdminRoleManagement,
+        ).toBe(true);
+
+        const logs = await harness.container.db
+          .select({ action: auditLogs.action, metadata: auditLogs.metadata })
+          .from(auditLogs)
+          .where(eq(auditLogs.tenantId, tenant.id));
+        expect(logs).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              action: 'office.config.role_management.updated',
+              metadata: expect.objectContaining({ officeAdminRoleManagement: true }),
+            }),
+          ]),
+        );
+
+        // Flag on: officeAdminUser (no office.settings.update) now succeeds
+        const officeAdminCreateRes = await request(
+          officeAdminUser.cookie,
+          'POST',
+          `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
+          { key: 'created-by-office-admin', name: 'Created By Office Admin', permissions: [] },
+        );
+        expect(officeAdminCreateRes.status).toBe(201);
+      });
+    });
+
+    describe('edge cases', () => {
+      it('keeps access snapshot in sync with officeAdminRoleManagement and leaves tenant-scope role CRUD unaffected', async () => {
+        const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
+        const { tenant, office, ownerCookie } = await seedShop('edge-sync');
+
+        await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
+          granted: ['office_config', 'roles'],
+        });
+        await request(
+          admin.cookie,
+          'PUT',
+          `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
+          { granted: ['office_config', 'roles'] },
+        );
+
+        const emptyTenantRole = await harness.container.authzRepo.insertCustomRole({
+          tenantId: asTenantId(tenant.id),
+          officeId: null,
+          scopeType: 'tenant',
+          key: 'empty-tenant',
+          name: 'Empty Tenant',
+          permissions: [],
+        });
+        const roleWriterOnly = await harness.container.authzRepo.insertCustomRole({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(office.id),
+          scopeType: 'office',
+          key: 'role-writer-only',
+          name: 'Role Writer Only',
+          permissions: ['office.role.read', 'office.role.create'],
+        });
+        const writerUser = await seedOfficeMemberWithRole({
+          tenantId: tenant.id,
+          officeId: office.id,
+          email: 'writer@edge-sync.test',
+          officeRoleId: roleWriterOnly.id,
+          emptyTenantRoleId: emptyTenantRole.id,
+        });
+
+        // Flag off -> snapshot omits office.role.create
+        const snapOff = AccessSnapshotDtoSchema.parse(
+          await (await request(writerUser.cookie, 'GET', '/api/v1/me/access')).json(),
+        );
+        const officeGrantOff = snapOff.grants.find(
+          (g) => g.scope.type === 'office' && g.scope.officeId === office.id,
+        );
+        expect(officeGrantOff?.permissions).toContain('office.role.read');
+        expect(officeGrantOff?.permissions).not.toContain('office.role.create');
+
+        // Flag on -> snapshot includes office.role.create
+        await request(
+          ownerCookie,
+          'PATCH',
+          `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
+          { officeAdminRoleManagement: true },
+        );
+        const snapOn = AccessSnapshotDtoSchema.parse(
+          await (await request(writerUser.cookie, 'GET', '/api/v1/me/access')).json(),
+        );
+        const officeGrantOn = snapOn.grants.find(
+          (g) => g.scope.type === 'office' && g.scope.officeId === office.id,
+        );
+        expect(officeGrantOn?.permissions).toContain('office.role.create');
+
+        // Tenant-scope role CRUD works even when flag is false
+        await request(
+          ownerCookie,
+          'PATCH',
+          `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
+          { officeAdminRoleManagement: false },
+        );
+        const tenantRoleRes = await request(
+          ownerCookie,
+          'POST',
+          `/api/v1/tenants/${tenant.id}/roles`,
+          {
+            key: 'tenant-auditor',
+            name: 'Tenant Auditor',
+            scopeType: 'tenant',
+            permissions: ['tenant.read'],
+          },
+        );
+        expect(tenantRoleRes.status).toBe(201);
+      });
+    });
+
+    describe('error cases', () => {
+      it('refuses field-definitions with no read keys (403 FORBIDDEN), role writes without office.settings.update when flag is off (403 ROLE_MANAGEMENT_DISABLED), and unauthorized/cross-tenant config settings access', async () => {
+        const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
+        const { tenant, office, ownerCookie } = await seedShop('err-92');
+        const otherShop = await seedShop('other-92');
+
+        const emptyTenantRole = await harness.container.authzRepo.insertCustomRole({
+          tenantId: asTenantId(tenant.id),
+          officeId: null,
+          scopeType: 'tenant',
+          key: 'empty-tenant',
+          name: 'Empty Tenant',
+          permissions: [],
+        });
+        const noReadRole = await harness.container.authzRepo.insertCustomRole({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(office.id),
+          scopeType: 'office',
+          key: 'no-read',
+          name: 'No Read',
+          permissions: ['office.profile.read'],
+        });
+        const roleWriterOnly = await harness.container.authzRepo.insertCustomRole({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(office.id),
+          scopeType: 'office',
+          key: 'role-writer-only',
+          name: 'Role Writer Only',
+          permissions: ['office.role.read', 'office.role.create'],
+        });
+
+        const noReadUser = await seedOfficeMemberWithRole({
+          tenantId: tenant.id,
+          officeId: office.id,
+          email: 'noread@err-92.test',
+          officeRoleId: noReadRole.id,
+          emptyTenantRoleId: emptyTenantRole.id,
+        });
+        const roleWriterUser = await seedOfficeMemberWithRole({
+          tenantId: tenant.id,
+          officeId: office.id,
+          email: 'writer@err-92.test',
+          officeRoleId: roleWriterOnly.id,
+          emptyTenantRoleId: emptyTenantRole.id,
+        });
+
+        // No read keys -> 403 FORBIDDEN on field-definitions
+        await expectError(
+          await request(
+            noReadUser.cookie,
+            'GET',
+            `/api/v1/tenants/${tenant.id}/offices/${office.id}/field-definitions`,
+          ),
+          403,
+          'FORBIDDEN',
+        );
+
+        // Config settings without office_config -> 403 MODULE_DISABLED
+        await expectError(
+          await request(
+            ownerCookie,
+            'GET',
+            `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
+          ),
+          403,
+          'MODULE_DISABLED',
+        );
+        await expectError(
+          await request(
+            ownerCookie,
+            'PATCH',
+            `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
+            { officeAdminRoleManagement: true },
+          ),
+          403,
+          'MODULE_DISABLED',
+        );
+
+        // Grant office_config + roles (flag remains false)
+        await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
+          granted: ['office_config', 'roles'],
+        });
+        await request(
+          admin.cookie,
+          'PUT',
+          `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
+          { granted: ['office_config', 'roles'] },
+        );
+
+        // Role write without office.settings.update when flag is off -> 403 ROLE_MANAGEMENT_DISABLED
+        await expectError(
+          await request(
+            roleWriterUser.cookie,
+            'POST',
+            `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
+            { key: 'blocked-role', name: 'Blocked Role', permissions: [] },
+          ),
+          403,
+          'ROLE_MANAGEMENT_DISABLED',
+        );
+
+        // Config settings without office.settings.update -> 403 FORBIDDEN
+        await expectError(
+          await request(
+            roleWriterUser.cookie,
+            'GET',
+            `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
+          ),
+          403,
+          'FORBIDDEN',
+        );
+        await expectError(
+          await request(
+            roleWriterUser.cookie,
+            'PATCH',
+            `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
+            { officeAdminRoleManagement: true },
+          ),
+          403,
+          'FORBIDDEN',
+        );
+
+        // Cross-tenant access to config settings -> 403 FORBIDDEN
+        await expectError(
+          await request(
+            otherShop.ownerCookie,
+            'GET',
+            `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
+          ),
+          403,
+          'FORBIDDEN',
+        );
+        await expectError(
+          await request(
+            otherShop.ownerCookie,
+            'PATCH',
+            `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
+            { officeAdminRoleManagement: true },
+          ),
+          403,
+          'FORBIDDEN',
+        );
+      });
     });
   });
 });

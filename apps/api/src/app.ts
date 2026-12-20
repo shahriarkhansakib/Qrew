@@ -31,7 +31,11 @@ import {
   STOREFRONT_PATH,
 } from './modules/commerce/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
-import { createPlatformModuleRouter, createTenancyRouter } from './modules/tenancy/index.js';
+import {
+  createOfficeConfigRouter,
+  createPlatformModuleRouter,
+  createTenancyRouter,
+} from './modules/tenancy/index.js';
 import { AppError, BadRequestError, PayloadTooLargeError } from './shared/errors.js';
 import { openApiDefaultHook } from './shared/openapi.js';
 import { rejectNulCharacters } from './shared/reject-nul-characters.js';
@@ -524,6 +528,15 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       updateTenantModules: container.updatePlatformTenantModules,
       getOfficeModules: container.getPlatformOfficeModules,
       updateOfficeModules: container.updatePlatformOfficeModules,
+    }),
+  );
+  app.route(
+    '/',
+    createOfficeConfigRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      getOfficeConfigSettings: container.getOfficeConfigSettings,
+      updateOfficeConfigSettings: container.updateOfficeConfigSettings,
     }),
   );
 

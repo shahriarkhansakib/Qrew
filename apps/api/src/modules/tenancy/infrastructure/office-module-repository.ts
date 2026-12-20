@@ -402,4 +402,46 @@ export class DrizzleOfficeModuleRepository
       moduleKey: row.moduleKey as OfficeModuleKey,
     }));
   }
+
+  async findOfficeAdminRoleManagement(
+    office: OfficeModuleRef,
+    tx?: TransactionContext,
+  ): Promise<boolean | null> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select({ officeAdminRoleManagement: offices.officeAdminRoleManagement })
+      .from(offices)
+      .where(and(eq(offices.tenantId, office.tenantId), eq(offices.id, office.officeId)))
+      .limit(1);
+    return row ? row.officeAdminRoleManagement : null;
+  }
+
+  async isOfficeAdminRoleManagementEnabled(
+    office: OfficeModuleRef,
+    tx?: TransactionContext,
+  ): Promise<boolean> {
+    return (await this.findOfficeAdminRoleManagement(office, tx)) ?? false;
+  }
+
+  async listOfficeAdminRoleManagementByTenant(
+    tenantId: TenantId,
+  ): Promise<ReadonlyMap<OfficeId, boolean>> {
+    const rows = await this.db
+      .select({ id: offices.id, officeAdminRoleManagement: offices.officeAdminRoleManagement })
+      .from(offices)
+      .where(eq(offices.tenantId, tenantId));
+    return new Map(rows.map((row) => [asOfficeId(row.id), row.officeAdminRoleManagement]));
+  }
+
+  async updateOfficeAdminRoleManagement(
+    office: OfficeModuleRef,
+    enabled: boolean,
+    tx?: TransactionContext,
+  ): Promise<boolean> {
+    const updated = await resolveDbExecutor(this.db, tx)
+      .update(offices)
+      .set({ officeAdminRoleManagement: enabled, updatedAt: new Date() })
+      .where(and(eq(offices.tenantId, office.tenantId), eq(offices.id, office.officeId)))
+      .returning({ id: offices.id });
+    return updated.length > 0;
+  }
 }

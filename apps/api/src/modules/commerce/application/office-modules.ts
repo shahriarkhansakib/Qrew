@@ -47,6 +47,7 @@ export interface OfficeModuleState {
 
 export interface OfficeModulesView {
   readonly allowModuleToggle: boolean;
+  readonly officeAdminRoleManagement: boolean;
   readonly modules: readonly OfficeModuleState[];
 }
 
@@ -56,13 +57,15 @@ export class ListOfficeModulesUseCase {
   /** Every active module key with its grant and enabled state for the guarded office. */
   async execute(input: { readonly decision: OfficeDecision }): Promise<OfficeModulesView> {
     const scope = input.decision.scope;
-    const [allowModuleToggle, config, enabledRecords] = await Promise.all([
-      this.modules.isTenantModuleToggleAllowed(scope.tenantId),
-      this.modules.findOfficeModuleConfig(scope),
-      this.modules.listModules(scope),
-    ]);
+    const [allowModuleToggle, officeAdminRoleManagement, config, enabledRecords] =
+      await Promise.all([
+        this.modules.isTenantModuleToggleAllowed(scope.tenantId),
+        this.modules.findOfficeAdminRoleManagement(scope),
+        this.modules.findOfficeModuleConfig(scope),
+        this.modules.listModules(scope),
+      ]);
     // The route guard already resolved the office; a missing one must not read as "nothing granted".
-    if (!config) {
+    if (!config || officeAdminRoleManagement === null) {
       throw new NotFoundError('OFFICE_NOT_FOUND', 'Office not found');
     }
     const granted = new Set(config.granted);
@@ -70,6 +73,7 @@ export class ListOfficeModulesUseCase {
 
     return {
       allowModuleToggle,
+      officeAdminRoleManagement,
       modules: ACTIVE_OFFICE_MODULE_KEYS.map((moduleKey) => {
         const record = enabledByKey.get(moduleKey);
         return {

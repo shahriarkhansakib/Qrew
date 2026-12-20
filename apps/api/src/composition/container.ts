@@ -127,6 +127,7 @@ import {
   DeleteMemberPermanentlyUseCase,
   DetachMemberCustomRoleUseCase,
   DetachOfficeMemberCustomRoleUseCase,
+  GetOfficeConfigSettingsUseCase,
   GetOfficeDetailUseCase,
   GetPlatformOfficeModulesUseCase,
   GetPlatformTenantModulesUseCase,
@@ -149,6 +150,7 @@ import {
   UpdateMemberRoleUseCase,
   UpdateMemberStatusUseCase,
   UpdateOfficeAssignmentUseCase,
+  UpdateOfficeConfigSettingsUseCase,
   UpdateOfficeUseCase,
   UpdatePlatformOfficeModulesUseCase,
   UpdatePlatformTenantModulesUseCase,
@@ -250,6 +252,8 @@ export interface AppContainer {
   readonly updatePlatformTenantModules: UpdatePlatformTenantModulesUseCase;
   readonly getPlatformOfficeModules: GetPlatformOfficeModulesUseCase;
   readonly updatePlatformOfficeModules: UpdatePlatformOfficeModulesUseCase;
+  readonly getOfficeConfigSettings: GetOfficeConfigSettingsUseCase;
+  readonly updateOfficeConfigSettings: UpdateOfficeConfigSettingsUseCase;
   readonly getCommerceAnalytics: GetCommerceAnalyticsUseCase;
   readonly getOfficeSummary: GetOfficeSummaryUseCase;
   readonly listOfficeModules: ListOfficeModulesUseCase;
@@ -413,6 +417,12 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   );
   const getPlatformOfficeModules = new GetPlatformOfficeModulesUseCase(officeModuleRepo);
   const updatePlatformOfficeModules = new UpdatePlatformOfficeModulesUseCase(
+    officeModuleRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const getOfficeConfigSettings = new GetOfficeConfigSettingsUseCase(officeModuleRepo);
+  const updateOfficeConfigSettings = new UpdateOfficeConfigSettingsUseCase(
     officeModuleRepo,
     unitOfWork,
     auditLog,
@@ -843,6 +853,8 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     updatePlatformTenantModules,
     getPlatformOfficeModules,
     updatePlatformOfficeModules,
+    getOfficeConfigSettings,
+    updateOfficeConfigSettings,
     getCommerceAnalytics,
     getOfficeSummary,
     listOfficeModules,

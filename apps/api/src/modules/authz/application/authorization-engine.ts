@@ -9,6 +9,7 @@ import {
   type AuthzRepositoryPort,
   OFFICE_CONFIG_GATED_PERMISSIONS,
   OFFICE_CONFIG_MODULE_KEY,
+  OFFICE_ROLE_WRITE_PERMISSIONS,
   type OfficeId,
   type OfficeModuleLookupPort,
   PERMISSIONS,
@@ -68,6 +69,27 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
       throw new ForbiddenError(
         'MODULE_DISABLED',
         'The office_config module is not enabled for this office',
+      );
+    }
+  }
+
+  private async assertOfficeRoleWriteAllowed(
+    scope: { readonly tenantId: TenantId; readonly officeId: OfficeId },
+    roleIds: readonly string[],
+    permission: Permission,
+  ): Promise<void> {
+    if (!this.officeModuleLookup || !OFFICE_ROLE_WRITE_PERMISSIONS.has(permission)) {
+      return;
+    }
+    const settingsRole = await this.findGrantingRole(roleIds, PERMISSIONS.OFFICE_SETTINGS_UPDATE);
+    if (settingsRole) {
+      return;
+    }
+    const allowed = await this.officeModuleLookup.isOfficeAdminRoleManagementEnabled(scope);
+    if (!allowed) {
+      throw new ForbiddenError(
+        'ROLE_MANAGEMENT_DISABLED',
+        'Office Admin role management is disabled for this office',
       );
     }
   }
@@ -256,17 +278,16 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
         throw new ForbiddenError('FORBIDDEN', 'You do not have access to this office');
       }
 
-      const matchedOfficeRole = await this.findGrantingRole(
-        [
-          officeAccess.tenantRoleId,
-          ...(officeAccess.tenantAdditionalRoleIds ?? []),
-          ...(officeAccess.officeRoleId ? [officeAccess.officeRoleId] : []),
-          ...(officeAccess.officeAdditionalRoleIds ?? []),
-        ],
-        permission,
-      );
+      const officeRoleIds = [
+        officeAccess.tenantRoleId,
+        ...(officeAccess.tenantAdditionalRoleIds ?? []),
+        ...(officeAccess.officeRoleId ? [officeAccess.officeRoleId] : []),
+        ...(officeAccess.officeAdditionalRoleIds ?? []),
+      ];
+      const matchedOfficeRole = await this.findGrantingRole(officeRoleIds, permission);
       if (matchedOfficeRole) {
         await this.assertOfficeModuleEnabled(scope, permission);
+        await this.assertOfficeRoleWriteAllowed(scope, officeRoleIds, permission);
         return {
           actorKind: 'tenant_member',
           actorUserId: null as AuthorizationDecision<TScope>['actorUserId'],
@@ -365,17 +386,16 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
       throw new ForbiddenError('FORBIDDEN', 'You do not have access to this office');
     }
 
-    const matchedOfficeRole = await this.findGrantingRole(
-      [
-        officeAccess.tenantRoleId,
-        ...(officeAccess.tenantAdditionalRoleIds ?? []),
-        ...(officeAccess.officeRoleId ? [officeAccess.officeRoleId] : []),
-        ...(officeAccess.officeAdditionalRoleIds ?? []),
-      ],
-      permission,
-    );
+    const officeRoleIds = [
+      officeAccess.tenantRoleId,
+      ...(officeAccess.tenantAdditionalRoleIds ?? []),
+      ...(officeAccess.officeRoleId ? [officeAccess.officeRoleId] : []),
+      ...(officeAccess.officeAdditionalRoleIds ?? []),
+    ];
+    const matchedOfficeRole = await this.findGrantingRole(officeRoleIds, permission);
     if (matchedOfficeRole) {
       await this.assertOfficeModuleEnabled(scope, permission);
+      await this.assertOfficeRoleWriteAllowed(scope, officeRoleIds, permission);
       return {
         actorKind: 'universal_user',
         actorUserId: identity.userId as AuthorizationDecision<TScope>['actorUserId'],

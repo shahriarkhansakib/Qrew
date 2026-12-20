@@ -28,7 +28,12 @@ const ROLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   reader: ['office.commerce.product.read'],
   editor: ['office.commerce.product.read', 'office.commerce.product.update'],
   members: ['tenant.member.read', 'office.profile.read'],
-  configAdmin: ['office.profile.read', 'office.role.read', 'office.custom_field.read'],
+  configAdmin: [
+    'office.profile.read',
+    'office.role.read',
+    'office.role.create',
+    'office.custom_field.read',
+  ],
 };
 
 function makeIdentity(overrides: Partial<AuthenticatedIdentity> = {}): AuthenticatedIdentity {
@@ -52,6 +57,7 @@ interface FakeWorld {
   readonly platformAssignment?: PlatformAssignmentRecord | null;
   readonly requirePlatformMfa?: boolean;
   readonly modules?: Partial<Record<OfficeId, readonly string[]>>;
+  readonly officeAdminRoleManagement?: Partial<Record<OfficeId, boolean>>;
 }
 
 function createUseCase(world: FakeWorld) {
@@ -122,6 +128,17 @@ function createUseCase(world: FakeWorld) {
       },
       async isModuleEnabled(office, moduleKey) {
         return (world.modules?.[office.officeId] ?? []).includes(moduleKey);
+      },
+      async isOfficeAdminRoleManagementEnabled(office) {
+        return world.officeAdminRoleManagement?.[office.officeId] ?? false;
+      },
+      async listOfficeAdminRoleManagementByTenant(tenantId) {
+        return new Map(
+          (world.offices?.[tenantId] ?? []).map((id) => [
+            id,
+            world.officeAdminRoleManagement?.[id] ?? false,
+          ]),
+        );
       },
     },
   );
@@ -377,6 +394,10 @@ describe('GetAccessSnapshotUseCase', () => {
           [OFFICE_A1]: ['office_config'],
           [OFFICE_A2]: ['products'],
         },
+        officeAdminRoleManagement: {
+          [OFFICE_A1]: true,
+          [OFFICE_A2]: false,
+        },
       });
 
       const snapshot = await useCase.forUniversalUser(makeIdentity());
@@ -390,9 +411,41 @@ describe('GetAccessSnapshotUseCase', () => {
       expect(a1?.permissions).toEqual([
         'office.custom_field.read',
         'office.profile.read',
+        'office.role.create',
         'office.role.read',
       ]);
-      expect(a2?.permissions).toEqual(['office.profile.read']);
+      expect(a2?.permissions).toEqual(['office.profile.read', 'office.role.read']);
+    });
+
+    it('omits office role write permissions when officeAdminRoleManagement is false and office.settings.update is absent', async () => {
+      const { useCase } = createUseCase({
+        memberships: { [TENANT_A]: { membershipId: 'membership-1', roleId: 'configAdmin' } },
+        offices: { [TENANT_A]: [OFFICE_A1] },
+        officeAccess: {
+          [OFFICE_A1]: {
+            membershipId: 'membership-1',
+            tenantRoleId: 'configAdmin',
+            officeRoleId: null,
+          },
+        },
+        modules: {
+          [OFFICE_A1]: ['office_config'],
+        },
+        officeAdminRoleManagement: {
+          [OFFICE_A1]: false,
+        },
+      });
+
+      const snapshot = await useCase.forUniversalUser(makeIdentity());
+      const a1 = snapshot.grants.find(
+        (g) => g.scope.type === 'office' && g.scope.officeId === OFFICE_A1,
+      );
+
+      expect(a1?.permissions).toEqual([
+        'office.custom_field.read',
+        'office.profile.read',
+        'office.role.read',
+      ]);
     });
   });
 });

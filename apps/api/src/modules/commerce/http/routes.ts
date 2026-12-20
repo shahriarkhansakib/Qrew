@@ -282,6 +282,7 @@ export function createCommerceRouter(deps: {
     return c.json(
       {
         allowModuleToggle: view.allowModuleToggle,
+        officeAdminRoleManagement: view.officeAdminRoleManagement,
         modules: view.modules.map((state) => ({
           ...state,
           enabledAt: state.enabledAt?.toISOString() ?? null,

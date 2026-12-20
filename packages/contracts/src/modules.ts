@@ -139,3 +139,15 @@ export const UpdatePlatformOfficeModulesRequestSchema = z.strictObject({
 export type UpdatePlatformOfficeModulesRequest = z.infer<
   typeof UpdatePlatformOfficeModulesRequestSchema
 >;
+
+export const OfficeConfigSettingsDtoSchema = z.object({
+  officeAdminRoleManagement: z.boolean(),
+});
+export type OfficeConfigSettingsDto = z.infer<typeof OfficeConfigSettingsDtoSchema>;
+
+export const UpdateOfficeConfigSettingsRequestSchema = z.strictObject({
+  officeAdminRoleManagement: z.boolean(),
+});
+export type UpdateOfficeConfigSettingsRequest = z.infer<
+  typeof UpdateOfficeConfigSettingsRequestSchema
+>;

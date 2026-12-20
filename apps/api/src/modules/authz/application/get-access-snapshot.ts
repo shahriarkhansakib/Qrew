@@ -10,8 +10,10 @@ import {
   type AuthzRepositoryPort,
   OFFICE_CONFIG_GATED_PERMISSIONS,
   OFFICE_CONFIG_MODULE_KEY,
+  OFFICE_ROLE_WRITE_PERMISSIONS,
   type OfficeId,
   type OfficeModuleLookupPort,
+  PERMISSIONS,
   type Permission,
   PLATFORM_ROLE_PERMISSIONS,
   type TenantId,
@@ -144,9 +146,10 @@ export class GetAccessSnapshotUseCase {
       return [];
     }
 
-    const [offices, enabledByOffice] = await Promise.all([
+    const [offices, enabledByOffice, roleManagementByOffice] = await Promise.all([
       this.lookup.listOfficesByTenant(tenantId),
       this.officeModules.listEnabledModulesByTenant(tenantId),
+      this.officeModules.listOfficeAdminRoleManagementByTenant(tenantId),
     ]);
     const officeGrants = await Promise.all(
       offices.map(async ({ id: officeId }) => {
@@ -156,6 +159,7 @@ export class GetAccessSnapshotUseCase {
         }
         const enabledModules = enabledByOffice.get(officeId) ?? [];
         const hasOfficeConfig = enabledModules.includes(OFFICE_CONFIG_MODULE_KEY);
+        const hasOfficeAdminRoleManagement = roleManagementByOffice.get(officeId) ?? false;
         return this.toGrant(
           { type: 'office', tenantId, officeId },
           [
@@ -165,6 +169,7 @@ export class GetAccessSnapshotUseCase {
             ...(access.officeAdditionalRoleIds ?? []),
           ],
           hasOfficeConfig,
+          hasOfficeAdminRoleManagement,
         );
       }),
     );
@@ -180,20 +185,29 @@ export class GetAccessSnapshotUseCase {
     scope: AccessSnapshotScope,
     roleIds: readonly string[],
     hasOfficeConfig = true,
+    hasOfficeAdminRoleManagement = true,
   ): Promise<AccessSnapshotGrant | null> {
     const roles = await this.authzRepo.findRolesWithPermissionsByIds(roleIds);
-    const permissions = [
-      ...new Set(
-        [...roles.values()]
-          .flatMap((role) => role.permissions)
-          .filter(
-            (permission) =>
-              scope.type !== 'office' ||
-              hasOfficeConfig ||
-              !OFFICE_CONFIG_GATED_PERMISSIONS.has(permission as Permission),
-          ),
-      ),
-    ].sort();
+    const rawPermissions = new Set([...roles.values()].flatMap((role) => role.permissions));
+    const hasOfficeSettingsUpdate = rawPermissions.has(PERMISSIONS.OFFICE_SETTINGS_UPDATE);
+    const permissions = [...rawPermissions]
+      .filter((permission) => {
+        if (scope.type !== 'office') {
+          return true;
+        }
+        if (!hasOfficeConfig && OFFICE_CONFIG_GATED_PERMISSIONS.has(permission as Permission)) {
+          return false;
+        }
+        if (
+          !hasOfficeAdminRoleManagement &&
+          !hasOfficeSettingsUpdate &&
+          OFFICE_ROLE_WRITE_PERMISSIONS.has(permission as Permission)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort();
     return permissions.length > 0 ? { scope, permissions } : null;
   }
 

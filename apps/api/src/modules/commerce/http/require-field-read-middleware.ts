@@ -48,7 +48,12 @@ export function createAuthorizeFieldRead(
       try {
         return await authorizationEngine.authorize({ actor, scope, permission });
       } catch (error) {
-        if (!(error instanceof ForbiddenError) || error.code !== 'FORBIDDEN') throw error;
+        if (
+          !(error instanceof ForbiddenError) ||
+          (error.code !== 'FORBIDDEN' && error.code !== 'MODULE_DISABLED')
+        ) {
+          throw error;
+        }
         refusal ??= error;
         return null;
       }
