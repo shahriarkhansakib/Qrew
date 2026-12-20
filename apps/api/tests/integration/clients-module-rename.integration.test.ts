@@ -79,7 +79,7 @@ describe('customers module renamed to clients, crm dropped (#95)', () => {
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
-    for (const moduleKey of ['products', 'office_config', 'roles'] as const) {
+    for (const moduleKey of ['products', 'clients', 'office_config', 'roles'] as const) {
       await harness.container.officeModuleRepo.enableModule({
         tenantId: asTenantId(tenant.id),
         officeId: asOfficeId(office.id),
