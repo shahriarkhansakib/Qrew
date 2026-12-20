@@ -1,0 +1,1 @@
+ALTER TABLE "tenant_labels" ADD COLUMN "terms" jsonb DEFAULT '{}'::jsonb NOT NULL;

@@ -5,6 +5,10 @@ import {
   MODULE_LABEL_DEFAULTS,
   parseModuleConfig,
   resolveEffectiveOfficeLabels,
+  resolveStructureTerms,
+  resolveTenantLabels,
+  STRUCTURE_TERM_DEFAULTS,
+  TenantTermsSchema,
 } from '@qrew/contracts';
 import { describe, expect, it } from 'vitest';
 
@@ -50,12 +54,8 @@ describe('module config schemas, numbering, and labels', () => {
       expect(formatModuleNumber(1001, { prefix: 'ORD_' })).toBe('ORD_1001');
     });
 
-    it('resolves effective labels with office -> tenant -> default precedence', () => {
+    it('resolves effective office labels from office labels over defaults, with no tenant layer', () => {
       const resolved = resolveEffectiveOfficeLabels({
-        tenantLabels: {
-          orders: { nav: 'Tenant Orders', singular: 'Tenant Order' },
-          clients: { nav: 'Clients', singular: 'Client', plural: 'Clients' },
-        },
         officeLabelsByModule: {
           orders: { nav: 'Office Sales' },
         },
@@ -63,7 +63,7 @@ describe('module config schemas, numbering, and labels', () => {
 
       expect(resolved.orders).toEqual({
         nav: 'Office Sales',
-        singular: 'Tenant Order',
+        singular: 'Order',
         plural: 'Orders',
         'status.pending': 'Pending',
         'status.confirmed': 'Confirmed',
@@ -71,11 +71,42 @@ describe('module config schemas, numbering, and labels', () => {
         'status.delivered': 'Delivered',
         'status.cancelled': 'Cancelled',
       });
-      expect(resolved.clients).toEqual({
-        nav: 'Clients',
-        singular: 'Client',
-        plural: 'Clients',
+      expect(resolved.clients).toEqual(MODULE_LABEL_DEFAULTS.clients);
+    });
+
+    it('resolves tenant interface labels from tenant labels over defaults', () => {
+      const resolved = resolveTenantLabels({
+        tenantLabels: { clients: { nav: 'Customers' } },
       });
+      expect(resolved.clients).toEqual({ ...MODULE_LABEL_DEFAULTS.clients, nav: 'Customers' });
+      expect(resolved.orders).toEqual(MODULE_LABEL_DEFAULTS.orders);
+    });
+
+    it('resolves structure words with defaults for anything not overridden', () => {
+      expect(resolveStructureTerms(undefined)).toEqual(STRUCTURE_TERM_DEFAULTS);
+      expect(resolveStructureTerms({ office: { singular: 'Branch', plural: 'Branches' } })).toEqual(
+        {
+          tenant: { singular: 'Tenant', plural: 'Tenants' },
+          office: { singular: 'Branch', plural: 'Branches' },
+          member: { singular: 'Member', plural: 'Members' },
+        },
+      );
+    });
+
+    it('validates structure word limits and keys', () => {
+      expect(
+        TenantTermsSchema.safeParse({ member: { singular: 'Agent', plural: 'Agents' } }).success,
+      ).toBe(true);
+      expect(
+        TenantTermsSchema.safeParse({ office: { singular: '', plural: 'Branches' } }).success,
+      ).toBe(false);
+      expect(
+        TenantTermsSchema.safeParse({ office: { singular: 'x'.repeat(81), plural: 'Y' } }).success,
+      ).toBe(false);
+      expect(TenantTermsSchema.safeParse({ office: { singular: 'Branch' } }).success).toBe(false);
+      expect(TenantTermsSchema.safeParse({ staff: { singular: 'A', plural: 'B' } }).success).toBe(
+        false,
+      );
     });
   });
 

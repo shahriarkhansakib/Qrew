@@ -5,6 +5,7 @@ import {
   OfficeConfigSettingsDtoSchema,
   OfficeModuleConfigDtoSchema,
   OfficeModuleKeySchema,
+  TenantInterfaceLabelsDtoSchema,
   UpdateOfficeConfigSettingsRequestSchema,
   UpdateOfficeModuleConfigRequestSchema,
   UuidV7Schema,
@@ -24,6 +25,7 @@ import {
 import type {
   GetEffectiveOfficeLabelsUseCase,
   GetOfficeModuleConfigUseCase,
+  GetTenantInterfaceLabelsUseCase,
   UpdateOfficeModuleConfigUseCase,
 } from '../application/module-config.js';
 import type {
@@ -39,6 +41,27 @@ const OfficeParamsSchema = z.object({
 
 const OfficeModuleParamsSchema = OfficeParamsSchema.extend({
   moduleKey: OfficeModuleKeySchema,
+});
+
+const TenantParamsSchema = z.object({ tenantId: UuidV7Schema });
+
+const getTenantInterfaceLabelsRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/tenants/{tenantId}/labels',
+  tags: ['Office Config'],
+  summary: 'Read the tenant interface labels and structure words for a tenant member',
+  request: { params: TenantParamsSchema },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: TenantInterfaceLabelsDtoSchema } },
+      description: 'Tenant module labels over defaults and effective structure words',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthorized',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+  },
 });
 
 const getOfficeConfigSettingsRoute = createRoute({
@@ -152,7 +175,7 @@ const getEffectiveOfficeLabelsRoute = createRoute({
   method: 'get',
   path: '/api/v1/tenants/{tenantId}/offices/{officeId}/labels',
   tags: ['Office Config'],
-  summary: 'Read effective module labels (office -> tenant -> default) for an office member',
+  summary: 'Read effective module labels (office own labels over defaults) and structure words',
   request: { params: OfficeParamsSchema },
   responses: {
     200: {
@@ -176,6 +199,7 @@ export interface OfficeConfigRouterDeps {
   readonly getOfficeModuleConfig: GetOfficeModuleConfigUseCase;
   readonly updateOfficeModuleConfig: UpdateOfficeModuleConfigUseCase;
   readonly getEffectiveOfficeLabels: GetEffectiveOfficeLabelsUseCase;
+  readonly getTenantInterfaceLabels: GetTenantInterfaceLabelsUseCase;
 }
 
 export function createOfficeConfigRouter(
@@ -211,6 +235,14 @@ export function createOfficeConfigRouter(
   );
   router.use('/api/v1/tenants/:tenantId/offices/:officeId/labels', async (c, next) => {
     const parsed = OfficeParamsSchema.safeParse(c.req.param());
+    if (!parsed.success) return next();
+    return createRequireActorForTenantMiddleware(deps.actorSessionResolver, () =>
+      asTenantId(parsed.data.tenantId),
+    )(c, next);
+  });
+
+  router.use('/api/v1/tenants/:tenantId/labels', async (c, next) => {
+    const parsed = TenantParamsSchema.safeParse(c.req.param());
     if (!parsed.success) return next();
     return createRequireActorForTenantMiddleware(deps.actorSessionResolver, () =>
       asTenantId(parsed.data.tenantId),
@@ -264,6 +296,15 @@ export function createOfficeConfigRouter(
         tenantId: asTenantId(tenantId),
         officeId: asOfficeId(officeId),
       }),
+      200,
+    );
+  });
+
+  router.openapi(getTenantInterfaceLabelsRoute, async (c) => {
+    const actor = c.get('actor');
+    const { tenantId } = c.req.valid('param');
+    return c.json(
+      await deps.getTenantInterfaceLabels.execute({ actor, tenantId: asTenantId(tenantId) }),
       200,
     );
   });

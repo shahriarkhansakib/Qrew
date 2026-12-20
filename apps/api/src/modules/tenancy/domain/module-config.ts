@@ -16,6 +16,7 @@ export interface OfficeModuleConfigEntry {
 export interface TenantLabelsRecord {
   readonly tenantId: TenantId;
   readonly labels: Record<string, Record<string, string>>;
+  readonly terms: Record<string, { singular: string; plural: string }>;
   readonly version: number;
   readonly updatedAt: Date;
   readonly updatedBy: string | null;
@@ -50,6 +51,8 @@ export interface ModuleConfigRepositoryPort extends OfficeModuleConfigReaderPort
       readonly tenantId: TenantId;
       readonly expectedVersion: number;
       readonly labels: Record<string, Record<string, string>>;
+      /** Replaces the stored structure words; `undefined` keeps them. */
+      readonly terms?: Record<string, { singular: string; plural: string }>;
       readonly updatedBy: string | null;
     },
     tx: TransactionContext,

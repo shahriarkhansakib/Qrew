@@ -4,8 +4,12 @@ import {
   type OfficeModuleKey,
   parseModuleConfig,
   resolveEffectiveOfficeLabels,
+  resolveStructureTerms,
+  resolveTenantLabels,
+  type TenantInterfaceLabelsDto,
   type TenantLabelsDto,
   type TenantLabelsMap,
+  type TenantTerms,
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ForbiddenError, NotFoundError } from '../../../shared/errors.js';
@@ -65,6 +69,7 @@ function toTenantLabelsDto(tenantId: TenantId, record: TenantLabelsRecord | null
     return {
       tenantId,
       labels: {},
+      terms: {},
       version: 0,
       updatedAt: null,
       updatedBy: null,
@@ -73,6 +78,7 @@ function toTenantLabelsDto(tenantId: TenantId, record: TenantLabelsRecord | null
   return {
     tenantId: record.tenantId,
     labels: record.labels as TenantLabelsMap,
+    terms: record.terms as TenantTerms,
     version: record.version,
     updatedAt: record.updatedAt.toISOString(),
     updatedBy: record.updatedBy,
@@ -287,8 +293,9 @@ export class UpdateTenantLabelsUseCase {
     readonly tenantId: TenantId;
     readonly expectedVersion: number;
     readonly labels: TenantLabelsMap;
+    readonly terms?: TenantTerms;
   }): Promise<TenantLabelsDto> {
-    const { decision, tenantId, expectedVersion, labels } = input;
+    const { decision, tenantId, expectedVersion, labels, terms } = input;
     return this.unitOfWork.execute(async (tx) => {
       if (!(await this.modules.lockTenant(tenantId, tx))) {
         throw new NotFoundError('TENANT_NOT_FOUND', 'Tenant was not found');
@@ -312,6 +319,7 @@ export class UpdateTenantLabelsUseCase {
           tenantId,
           expectedVersion,
           labels: cleanLabels,
+          ...(terms !== undefined ? { terms: cleanTerms(terms) } : {}),
           updatedBy: decision.actorUserId,
         },
         tx,
@@ -372,10 +380,8 @@ export class GetEffectiveOfficeLabelsUseCase {
     return {
       tenantId: input.tenantId,
       officeId: input.officeId,
-      labels: resolveEffectiveOfficeLabels({
-        tenantLabels: tenantRecord?.labels ?? {},
-        officeLabelsByModule,
-      }),
+      labels: resolveEffectiveOfficeLabels({ officeLabelsByModule }),
+      terms: resolveStructureTerms(tenantRecord?.terms as TenantTerms | undefined),
     };
   }
 
@@ -411,6 +417,70 @@ export class GetEffectiveOfficeLabelsUseCase {
 
     if (!access) {
       throw new ForbiddenError('FORBIDDEN', 'You do not have access to this office');
+    }
+  }
+}
+
+function cleanTerms(terms: TenantTerms): Record<string, { singular: string; plural: string }> {
+  const clean: Record<string, { singular: string; plural: string }> = {};
+  for (const [key, term] of Object.entries(terms)) {
+    if (term) clean[key] = { singular: term.singular, plural: term.plural };
+  }
+  return clean;
+}
+
+/** Tenant interface labels and structure words: readable by any active member of the tenant. */
+export class GetTenantInterfaceLabelsUseCase {
+  constructor(
+    private readonly configs: ModuleConfigRepositoryPort,
+    private readonly authorizationEngine: Pick<AuthorizationEnginePort, 'assertCustomerPrincipal'>,
+    private readonly membershipLookup: Pick<
+      TenantScopeMembershipLookupPort,
+      'findActiveTenantMembership' | 'findActiveTenantMembershipById'
+    >,
+  ) {}
+
+  async execute(input: {
+    readonly actor: ActorPrincipal;
+    readonly tenantId: TenantId;
+  }): Promise<TenantInterfaceLabelsDto> {
+    await this.requireActiveTenantAccess(input.actor, input.tenantId);
+    const record = await this.configs.findTenantLabels(input.tenantId);
+    return {
+      tenantId: input.tenantId,
+      labels: resolveTenantLabels({ tenantLabels: record?.labels ?? {} }),
+      terms: resolveStructureTerms(record?.terms as TenantTerms | undefined),
+    };
+  }
+
+  private async requireActiveTenantAccess(
+    actor: ActorPrincipal,
+    tenantId: TenantId,
+  ): Promise<void> {
+    let membership = null;
+    if (actor.kind === 'tenant_member') {
+      if (actor.member.tenantId !== tenantId) {
+        throw new ForbiddenError('FORBIDDEN', 'You do not have active access to this tenant');
+      }
+      membership = await this.membershipLookup.findActiveTenantMembershipById(
+        actor.member.membershipId,
+        tenantId,
+      );
+    } else {
+      if (!actor.identity.emailVerified) {
+        throw new ForbiddenError(
+          'EMAIL_NOT_VERIFIED',
+          'Verified email address is required for protected operations',
+        );
+      }
+      await this.authorizationEngine.assertCustomerPrincipal(actor.identity);
+      membership = await this.membershipLookup.findActiveTenantMembership(
+        actor.identity.userId,
+        tenantId,
+      );
+    }
+    if (!membership) {
+      throw new ForbiddenError('FORBIDDEN', 'You do not have access to this tenant');
     }
   }
 }

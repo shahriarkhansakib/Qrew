@@ -190,7 +190,7 @@ const updatePlatformTenantLabelsRoute = createRoute({
   method: 'put',
   path: '/api/v1/platform/tenants/{tenantId}/labels',
   tags: ['Platform Admin'],
-  summary: 'Replace tenant-level module label overrides',
+  summary: 'Replace tenant-level module label overrides and structure words',
   request: {
     params: TenantParamsSchema,
     body: {
@@ -349,6 +349,7 @@ export function createPlatformModuleRouter(deps: PlatformModuleRouterDeps) {
       tenantId: asTenantId(tenantId),
       expectedVersion: body.expectedVersion,
       labels: body.labels,
+      terms: body.terms,
     });
     return c.json(result, 200);
   });

@@ -134,6 +134,7 @@ import {
   GetPlatformOfficeModuleConfigUseCase,
   GetPlatformOfficeModulesUseCase,
   GetPlatformTenantModulesUseCase,
+  GetTenantInterfaceLabelsUseCase,
   GetTenantLabelsUseCase,
   GetTenantPortalSummaryUseCase,
   GetTenantSummaryUseCase,
@@ -270,6 +271,7 @@ export interface AppContainer {
   readonly getTenantLabels: GetTenantLabelsUseCase;
   readonly updateTenantLabels: UpdateTenantLabelsUseCase;
   readonly getEffectiveOfficeLabels: GetEffectiveOfficeLabelsUseCase;
+  readonly getTenantInterfaceLabels: GetTenantInterfaceLabelsUseCase;
   readonly getCommerceAnalytics: GetCommerceAnalyticsUseCase;
   readonly getOfficeSummary: GetOfficeSummaryUseCase;
   readonly listOfficeModules: ListOfficeModulesUseCase;
@@ -472,6 +474,11 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     auditLog,
   );
   const getEffectiveOfficeLabels = new GetEffectiveOfficeLabelsUseCase(
+    moduleConfigRepo,
+    authorizationEngine,
+    tenancyRepo,
+  );
+  const getTenantInterfaceLabels = new GetTenantInterfaceLabelsUseCase(
     moduleConfigRepo,
     authorizationEngine,
     tenancyRepo,
@@ -920,6 +927,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     getTenantLabels,
     updateTenantLabels,
     getEffectiveOfficeLabels,
+    getTenantInterfaceLabels,
     getCommerceAnalytics,
     getOfficeSummary,
     listOfficeModules,
