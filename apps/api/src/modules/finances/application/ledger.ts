@@ -277,17 +277,17 @@ export class AdjustLedgerUseCase {
     const { decision, clientId, adjustment } = input;
     const { scope } = decision;
     const { deps } = this;
-    const todayDate = today(deps);
-    if (adjustment.occurredOn && adjustment.occurredOn > todayDate) {
-      throw new ValidationError('Request validation failed', [
-        {
-          field: 'occurredOn',
-          message: 'The date cannot be in the future',
-          code: 'too_big',
-        },
-      ]);
-    }
     return deps.unitOfWork.execute(async (tx) => {
+      const todayDate = today(deps);
+      if (adjustment.occurredOn && adjustment.occurredOn > todayDate) {
+        throw new ValidationError('Request validation failed', [
+          {
+            field: 'occurredOn',
+            message: 'The date cannot be in the future',
+            code: 'too_big',
+          },
+        ]);
+      }
       if (!(await deps.clients.lockClient(scope, clientId, tx))) {
         throw clientNotFound();
       }

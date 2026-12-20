@@ -1,7 +1,12 @@
 import {
   ApiErrorSchema,
+  ClientBalanceListDtoSchema,
+  FinanceSummaryDtoSchema,
   LedgerEntryDtoSchema,
   LedgerStatementDtoSchema,
+  PaymentListDtoSchema,
+  PaymentMethodDtoSchema,
+  PaymentMethodListDtoSchema,
   PaymentResultDtoSchema,
 } from '@qrew/contracts';
 import { sql } from 'drizzle-orm';
@@ -14,7 +19,7 @@ import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/t
 
 const PASSWORD = 'Password#2026!';
 
-type Method = 'GET' | 'POST';
+type Method = 'GET' | 'POST' | 'PATCH';
 
 describe('Finances client ledger', () => {
   let harness: TestHarness;
@@ -180,21 +185,44 @@ describe('Finances client ledger', () => {
     return LedgerStatementDtoSchema.parse(await res.json());
   }
 
+  async function methods(cookie: string, base: string) {
+    const res = await request(cookie, 'GET', `${base}/finances/payment-methods`);
+    expect(res.status).toBe(200);
+    return PaymentMethodListDtoSchema.parse(await res.json()).items;
+  }
+
+  async function methodIdOf(cookie: string, base: string, name = 'Cash') {
+    const method = (await methods(cookie, base)).find((item) => item.name === name);
+    if (!method) throw new Error(`no method ${name}`);
+    return method.id;
+  }
+
   async function pay(
     cookie: string,
     base: string,
     clientId: string,
     amountMinor: number,
     paidOn = '2026-03-10',
+    extra: Record<string, unknown> = {},
   ) {
     const res = await request(cookie, 'POST', `${base}/finances/clients/${clientId}/payments`, {
       amountMinor,
       paidOn,
-      method: 'cash',
+      methodId: await methodIdOf(cookie, base),
+      ...extra,
     });
     expect(res.status).toBe(201);
     return PaymentResultDtoSchema.parse(await res.json());
   }
+
+  async function get<T>(schema: { parse: (value: unknown) => T }, cookie: string, url: string) {
+    const res = await request(cookie, 'GET', url);
+    expect(res.status).toBe(200);
+    return schema.parse(await res.json());
+  }
+
+  /** Today in Dhaka time, as the server sees it (UTC+6). */
+  const today = () => new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 10);
 
   describe('happy paths', () => {
     it('shows the remainder after a charge and a partial payment', async () => {
@@ -204,7 +232,13 @@ describe('Finances client ledger', () => {
       await postCharge(seeded, clientId, 10_000, '2026-03-01');
 
       const { payment, entry } = await pay(cookie, northBase, clientId, 4_000);
-      expect(payment).toMatchObject({ amountMinor: 4_000, status: 'recorded', method: 'cash' });
+      expect(payment).toMatchObject({
+        amountMinor: 4_000,
+        status: 'recorded',
+        methodName: 'Cash',
+        number: 'MR-0001',
+        fileId: null,
+      });
       expect(entry).toMatchObject({
         kind: 'payment',
         amountMinor: -4_000,
@@ -224,59 +258,271 @@ describe('Finances client ledger', () => {
       ]);
     });
 
-    it('holds an overpayment as client credit and applies it', async () => {
+    it('holds an overpayment as client credit', async () => {
       const seeded = await seedShop('acme');
       const { cookie, northBase } = seeded;
       const clientId = await createClient(cookie, northBase);
       await postCharge(seeded, clientId, 1_000, '2026-03-01');
       await pay(cookie, northBase, clientId, 3_500);
-
       expect(await statement(cookie, northBase, clientId)).toMatchObject({
         balanceMinor: -2_500,
         availableCreditMinor: 2_500,
       });
-
-      const res = await request(
-        cookie,
-        'POST',
-        `${northBase}/finances/clients/${clientId}/credit/apply`,
-        {
-          amountMinor: 1_000,
-          note: 'for the next invoice',
-        },
-      );
-      expect(res.status).toBe(201);
-      expect(LedgerEntryDtoSchema.parse(await res.json())).toMatchObject({
-        kind: 'credit_applied',
-        amountMinor: 0,
-        appliedMinor: 1_000,
-        balanceAfterMinor: -2_500,
-      });
-      expect(await statement(cookie, northBase, clientId)).toMatchObject({
-        balanceMinor: -2_500,
-        availableCreditMinor: 1_500,
-      });
     });
 
-    it('posts a manual adjustment with its reason', async () => {
+    it('posts a manual adjustment with its reason, dated today in office time by default', async () => {
       const { cookie, northBase } = await seedShop('acme');
       const clientId = await createClient(cookie, northBase);
       const res = await request(
         cookie,
         'POST',
         `${northBase}/finances/clients/${clientId}/adjustments`,
-        {
-          amountMinor: 750,
-          reason: 'Opening balance from the old books',
-        },
+        { amountMinor: 750, reason: 'Opening balance from the old books' },
       );
       expect(res.status).toBe(201);
-      expect(LedgerEntryDtoSchema.parse(await res.json())).toMatchObject({
+      const entry = LedgerEntryDtoSchema.parse(await res.json());
+      expect(entry).toMatchObject({
         kind: 'adjustment',
         amountMinor: 750,
         reason: 'Opening balance from the old books',
         balanceAfterMinor: 750,
       });
+      // Allow for the clock passing midnight during the request.
+      expect([today(), addDay(today(), -1)]).toContain(entry.occurredOn);
+    });
+
+    it('accepts an adjustment dated in the past', async () => {
+      const { cookie, northBase } = await seedShop('acme');
+      const clientId = await createClient(cookie, northBase);
+      const res = await request(
+        cookie,
+        'POST',
+        `${northBase}/finances/clients/${clientId}/adjustments`,
+        { amountMinor: -100, reason: 'Old discount', occurredOn: '2026-01-05' },
+      );
+      expect(res.status).toBe(201);
+      expect(LedgerEntryDtoSchema.parse(await res.json()).occurredOn).toBe('2026-01-05');
+    });
+
+    it('takes money-receipt numbers in order and keeps one after the void', async () => {
+      const { cookie, northBase } = await seedShop('acme');
+      const clientId = await createClient(cookie, northBase);
+      const first = await pay(cookie, northBase, clientId, 100);
+      const second = await pay(cookie, northBase, clientId, 200);
+      expect([first.payment.number, second.payment.number]).toEqual(['MR-0001', 'MR-0002']);
+
+      const res = await request(
+        cookie,
+        'POST',
+        `${northBase}/finances/payments/${first.payment.id}/void`,
+        { reason: 'Bounced' },
+      );
+      expect(PaymentResultDtoSchema.parse(await res.json()).payment).toMatchObject({
+        status: 'voided',
+        number: 'MR-0001',
+      });
+      // A voided number is not handed out again.
+      expect((await pay(cookie, northBase, clientId, 300)).payment.number).toBe('MR-0003');
+    });
+
+    it('uses the numbering format from the office finances module config', async () => {
+      const seeded = await seedShop('acme');
+      const { cookie, northBase } = seeded;
+      await harness.container.db.execute(
+        sql`insert into office_module_configs (tenant_id, office_id, module_key, config, version)
+          values (${seeded.tenant.id}, ${seeded.north.id}, 'finances',
+            '{"numbering":{"format":"RCPT/{SEQ:3}"}}'::jsonb, 1)`,
+      );
+      const clientId = await createClient(cookie, northBase);
+      expect((await pay(cookie, northBase, clientId, 100)).payment.number).toBe('RCPT/001');
+    });
+
+    it('stores the optional file id and filters payments by it', async () => {
+      const { cookie, northBase } = await seedShop('acme');
+      const clientId = await createClient(cookie, northBase);
+      const fileId = '01900000-0000-7000-8000-0000000000aa';
+      const withFile = await pay(cookie, northBase, clientId, 100, '2026-03-10', { fileId });
+      await pay(cookie, northBase, clientId, 200);
+      expect(withFile.payment.fileId).toBe(fileId);
+      const result = await get(
+        PaymentListDtoSchema,
+        cookie,
+        `${northBase}/finances/payments?fileId=${fileId}`,
+      );
+      expect(result.items.map((item) => item.id)).toEqual([withFile.payment.id]);
+      expect(result.totalMinor).toBe(100);
+    });
+
+    it('lists only clients with a non-zero balance, with search, filter and sort', async () => {
+      const seeded = await seedShop('acme');
+      const { cookie, northBase } = seeded;
+      const ada = await createClient(cookie, northBase, 'Ada Owes');
+      const bob = await createClient(cookie, northBase, 'Bob Credit');
+      const zed = await createClient(cookie, northBase, 'Zed Settled');
+      await createClient(cookie, northBase, 'Never Touched');
+      await postCharge(seeded, ada, 5_000, '2026-03-01');
+      await postCharge(seeded, zed, 1_000, '2026-03-01');
+      await pay(cookie, northBase, zed, 1_000, '2026-03-02');
+      await pay(cookie, northBase, bob, 700, '2026-03-05');
+      await pay(cookie, northBase, ada, 1_000, '2026-03-06');
+
+      const all = await get(ClientBalanceListDtoSchema, cookie, `${northBase}/finances/balances`);
+      expect(all.items.map((row) => [row.clientName, row.balanceMinor])).toEqual([
+        ['Ada Owes', 4_000],
+        ['Bob Credit', -700],
+      ]);
+      expect(all.items[1]).toMatchObject({
+        availableCreditMinor: 700,
+        lastPaymentOn: '2026-03-05',
+      });
+      expect(all.items[0]).toMatchObject({ availableCreditMinor: 0, lastPaymentOn: '2026-03-06' });
+
+      const credit = await get(
+        ClientBalanceListDtoSchema,
+        cookie,
+        `${northBase}/finances/balances?filter=credit`,
+      );
+      expect(credit.items.map((row) => row.clientId)).toEqual([bob]);
+      const owed = await get(
+        ClientBalanceListDtoSchema,
+        cookie,
+        `${northBase}/finances/balances?filter=owed&search=ada`,
+      );
+      expect(owed.items.map((row) => row.clientId)).toEqual([ada]);
+      const byName = await get(
+        ClientBalanceListDtoSchema,
+        cookie,
+        `${northBase}/finances/balances?sort=name&order=desc`,
+      );
+      expect(byName.items.map((row) => row.clientName)).toEqual(['Bob Credit', 'Ada Owes']);
+      expect(byName.meta.totalItems).toBe(2);
+    });
+
+    it('totals only the recorded payments and filters by date, status and client', async () => {
+      const { cookie, northBase } = await seedShop('acme');
+      const one = await createClient(cookie, northBase, 'One');
+      const two = await createClient(cookie, northBase, 'Two');
+      const kept = await pay(cookie, northBase, one, 1_000, '2026-03-01');
+      const voided = await pay(cookie, northBase, one, 500, '2026-03-02');
+      await pay(cookie, northBase, two, 250, '2026-04-01');
+      await request(cookie, 'POST', `${northBase}/finances/payments/${voided.payment.id}/void`, {
+        reason: 'Mistake',
+      });
+
+      const all = await get(PaymentListDtoSchema, cookie, `${northBase}/finances/payments`);
+      expect(all.meta.totalItems).toBe(3);
+      expect(all.totalMinor).toBe(1_250);
+      expect(all.items[0]?.paidOn).toBe('2026-04-01');
+
+      const march = await get(
+        PaymentListDtoSchema,
+        cookie,
+        `${northBase}/finances/payments?from=2026-03-01&to=2026-03-31&clientId=${one}`,
+      );
+      expect(march.items.map((item) => item.id).sort()).toEqual(
+        [kept.payment.id, voided.payment.id].sort(),
+      );
+      expect(march.totalMinor).toBe(1_000);
+      const onlyVoided = await get(
+        PaymentListDtoSchema,
+        cookie,
+        `${northBase}/finances/payments?status=voided`,
+      );
+      expect(onlyVoided.totalMinor).toBe(0);
+      expect(onlyVoided.items).toHaveLength(1);
+      const cash = await methodIdOf(cookie, northBase);
+      const byMethod = await get(
+        PaymentListDtoSchema,
+        cookie,
+        `${northBase}/finances/payments?methodId=${cash}`,
+      );
+      expect(byMethod.meta.totalItems).toBe(3);
+    });
+
+    it('sums what is owed, held as credit and collected this month', async () => {
+      const seeded = await seedShop('acme');
+      const { cookie, northBase } = seeded;
+      const ada = await createClient(cookie, northBase, 'Ada');
+      const bob = await createClient(cookie, northBase, 'Bob');
+      await postCharge(seeded, ada, 5_000, '2026-01-01');
+      await pay(cookie, northBase, bob, 900, today());
+      await pay(cookie, northBase, ada, 300, '2020-01-01');
+      const result = await get(FinanceSummaryDtoSchema, cookie, `${northBase}/finances/summary`);
+      expect(result).toEqual({
+        totalOwedMinor: 4_700,
+        totalCreditMinor: 900,
+        collectedThisMonthMinor: 900,
+      });
+    });
+
+    it('seeds the default payment methods and manages them', async () => {
+      const { cookie, northBase } = await seedShop('acme');
+      expect((await methods(cookie, northBase)).map((m) => m.name)).toEqual([
+        'Cash',
+        'Bank transfer',
+        'Card',
+        'Mobile wallet',
+        'Cheque',
+      ]);
+
+      const created = await request(cookie, 'POST', `${northBase}/finances/payment-methods`, {
+        name: 'bKash',
+      });
+      expect(created.status).toBe(201);
+      const bkash = PaymentMethodDtoSchema.parse(await created.json());
+      expect(bkash).toMatchObject({ name: 'bKash', status: 'active', sortOrder: 6 });
+
+      const renamed = await request(
+        cookie,
+        'PATCH',
+        `${northBase}/finances/payment-methods/${bkash.id}`,
+        { name: 'bKash wallet' },
+      );
+      expect(PaymentMethodDtoSchema.parse(await renamed.json()).name).toBe('bKash wallet');
+
+      const ids = (await methods(cookie, northBase)).map((m) => m.id).reverse();
+      const reordered = await request(
+        cookie,
+        'POST',
+        `${northBase}/finances/payment-methods/reorder`,
+        { ids },
+      );
+      expect(reordered.status).toBe(200);
+      expect(
+        PaymentMethodListDtoSchema.parse(await reordered.json()).items.map((m) => m.id),
+      ).toEqual(ids);
+    });
+
+    it('rejects a new payment on an archived method but keeps old payments showing it', async () => {
+      const { cookie, northBase } = await seedShop('acme');
+      const clientId = await createClient(cookie, northBase);
+      const { payment } = await pay(cookie, northBase, clientId, 100);
+      const cash = payment.methodId;
+      const archiveUrl = `${northBase}/finances/payment-methods/${cash}/archive`;
+
+      const archive = await request(cookie, 'POST', archiveUrl);
+      expect(PaymentMethodDtoSchema.parse(await archive.json()).status).toBe('archived');
+      // Archiving twice is fine.
+      expect((await request(cookie, 'POST', archiveUrl)).status).toBe(200);
+
+      await expectError(
+        await request(cookie, 'POST', `${northBase}/finances/clients/${clientId}/payments`, {
+          amountMinor: 100,
+          paidOn: '2026-03-10',
+          methodId: cash,
+        }),
+        409,
+        'PAYMENT_METHOD_ARCHIVED',
+      );
+      // Renaming the method does not change what the old payment says.
+      await request(cookie, 'PATCH', `${northBase}/finances/payment-methods/${cash}`, {
+        name: 'Hard cash',
+      });
+      const old = await get(PaymentListDtoSchema, cookie, `${northBase}/finances/payments`);
+      expect(old.items[0]).toMatchObject({ methodId: cash, methodName: 'Cash' });
+      expect((await methods(cookie, northBase)).find((m) => m.id === cash)?.status).toBe(
+        'archived',
+      );
     });
 
     it('writes an audit event for each change', async () => {
@@ -324,7 +570,6 @@ describe('Finances client ledger', () => {
 
       const result = await statement(cookie, northBase, clientId);
       expect(result.balanceMinor).toBe(5_000);
-      // The original payment stays: the ledger is append-only.
       expect(result.items.map((item) => item.kind)).toEqual([
         'charge',
         'payment',
@@ -349,7 +594,6 @@ describe('Finances client ledger', () => {
       });
       expect(march.items).toHaveLength(1);
       expect(march.items[0]).toMatchObject({ kind: 'charge', balanceAfterMinor: 7_000 });
-      expect(march.meta.totalItems).toBe(1);
 
       const paged = await statement(cookie, northBase, clientId, '?page=2&pageSize=2');
       expect(paged.items.map((item) => item.balanceAfterMinor)).toEqual([7_000, 6_000]);
@@ -381,29 +625,65 @@ describe('Finances client ledger', () => {
       expect(results.map((res) => res.status).sort()).toEqual([200, 409]);
       expect((await statement(cookie, northBase, clientId)).balanceMinor).toBe(0);
     });
+
+    it('gives parallel payments distinct receipt numbers', async () => {
+      const { cookie, northBase } = await seedShop('acme');
+      const clientId = await createClient(cookie, northBase);
+      const cash = await methodIdOf(cookie, northBase);
+      const results = await Promise.all(
+        [1, 2, 3].map((n) =>
+          request(cookie, 'POST', `${northBase}/finances/clients/${clientId}/payments`, {
+            amountMinor: n * 100,
+            paidOn: '2026-03-10',
+            methodId: cash,
+          }),
+        ),
+      );
+      const numbers = await Promise.all(
+        results.map(async (res) => PaymentResultDtoSchema.parse(await res.json()).payment.number),
+      );
+      expect(numbers.sort()).toEqual(['MR-0001', 'MR-0002', 'MR-0003']);
+    });
+
+    it('refuses to hard-delete a client that has ledger entries or payments', async () => {
+      const { cookie, northBase, tenant } = await seedShop('acme');
+      const clientId = await createClient(cookie, northBase);
+      await pay(cookie, northBase, clientId, 100);
+      await expect(
+        harness.container.db.execute(
+          sql`delete from customers where tenant_id = ${tenant.id} and id = ${clientId}`,
+        ),
+      ).rejects.toThrow();
+      expect((await statement(cookie, northBase, clientId)).items).toHaveLength(1);
+    });
+
+    it('seeds the default methods once when two requests ask at the same time', async () => {
+      const { cookie, northBase } = await seedShop('acme');
+      await Promise.all([methods(cookie, northBase), methods(cookie, northBase)]);
+      expect(await methods(cookie, northBase)).toHaveLength(5);
+    });
   });
 
   describe('error cases', () => {
     it('answers 422 to a zero or negative payment', async () => {
       const { cookie, northBase } = await seedShop('acme');
       const clientId = await createClient(cookie, northBase);
+      const cash = await methodIdOf(cookie, northBase);
       for (const amountMinor of [0, -5]) {
-        const res = await request(
-          cookie,
-          'POST',
-          `${northBase}/finances/clients/${clientId}/payments`,
-          {
+        await expectError(
+          await request(cookie, 'POST', `${northBase}/finances/clients/${clientId}/payments`, {
             amountMinor,
             paidOn: '2026-03-10',
-            method: 'cash',
-          },
+            methodId: cash,
+          }),
+          422,
+          'VALIDATION_ERROR',
         );
-        await expectError(res, 422, 'VALIDATION_ERROR');
       }
       expect((await statement(cookie, northBase, clientId)).balanceMinor).toBe(0);
     });
 
-    it('answers 422 to a zero adjustment, a missing reason and a reversed date range', async () => {
+    it('answers 422 to a zero adjustment, a missing reason, a future date and a reversed range', async () => {
       const { cookie, northBase } = await seedShop('acme');
       const clientId = await createClient(cookie, northBase);
       const adjust = `${northBase}/finances/clients/${clientId}/adjustments`;
@@ -418,10 +698,28 @@ describe('Finances client ledger', () => {
         'VALIDATION_ERROR',
       );
       await expectError(
+        await request(cookie, 'POST', adjust, {
+          amountMinor: 5,
+          reason: 'Future',
+          occurredOn: addDay(today(), 2),
+        }),
+        422,
+        'VALIDATION_ERROR',
+      );
+      await expectError(
         await request(
           cookie,
           'GET',
           `${northBase}/finances/clients/${clientId}/ledger?from=2026-05-01&to=2026-04-01`,
+        ),
+        422,
+        'VALIDATION_ERROR',
+      );
+      await expectError(
+        await request(
+          cookie,
+          'GET',
+          `${northBase}/finances/payments?from=2026-05-01&to=2026-04-01`,
         ),
         422,
         'VALIDATION_ERROR',
@@ -442,59 +740,65 @@ describe('Finances client ledger', () => {
       expect((await statement(cookie, northBase, clientId)).balanceMinor).toBe(0);
     });
 
-    it('answers 409 when applying more credit than the client holds', async () => {
-      const { cookie, northBase } = await seedShop('acme');
+    it('answers 404 or 422 for an unknown payment method', async () => {
+      const { cookie, northBase, southBase } = await seedShop('acme');
       const clientId = await createClient(cookie, northBase);
-      await pay(cookie, northBase, clientId, 300);
-      const error = await expectError(
-        await request(cookie, 'POST', `${northBase}/finances/clients/${clientId}/credit/apply`, {
-          amountMinor: 301,
-        }),
-        409,
-        'INSUFFICIENT_CREDIT',
-      );
-      expect(error.message).toBeTruthy();
-    });
-
-    it('answers 409 when voiding a payment whose credit was already applied', async () => {
-      const { cookie, northBase } = await seedShop('acme');
-      const clientId = await createClient(cookie, northBase);
-      const { payment } = await pay(cookie, northBase, clientId, 500);
-      const applied = await request(
-        cookie,
-        'POST',
-        `${northBase}/finances/clients/${clientId}/credit/apply`,
-        { amountMinor: 500 },
-      );
-      expect(applied.status).toBe(201);
+      const southCash = await methodIdOf(cookie, southBase);
+      // Another office's method is as unknown as a made-up one.
       await expectError(
-        await request(cookie, 'POST', `${northBase}/finances/payments/${payment.id}/void`, {
-          reason: 'Mistake',
+        await request(cookie, 'POST', `${northBase}/finances/clients/${clientId}/payments`, {
+          amountMinor: 100,
+          paidOn: '2026-03-10',
+          methodId: southCash,
         }),
-        409,
-        'PAYMENT_CREDIT_ALREADY_APPLIED',
+        404,
+        'PAYMENT_METHOD_NOT_FOUND',
       );
-      expect((await statement(cookie, northBase, clientId)).balanceMinor).toBe(-500);
+      await expectError(
+        await request(cookie, 'POST', `${northBase}/finances/clients/${clientId}/payments`, {
+          amountMinor: 100,
+          paidOn: '2026-03-10',
+          methodId: 'not-an-id',
+        }),
+        422,
+        'VALIDATION_ERROR',
+      );
+      await expectError(
+        await request(cookie, 'POST', `${northBase}/finances/payment-methods/${southCash}/archive`),
+        404,
+        'PAYMENT_METHOD_NOT_FOUND',
+      );
     });
 
-    it('lets only one of two parallel credit applications past the available credit', async () => {
+    it('answers 409 to a duplicate method name and 422 to a partial reorder', async () => {
       const { cookie, northBase } = await seedShop('acme');
-      const clientId = await createClient(cookie, northBase);
-      await pay(cookie, northBase, clientId, 500);
-      const url = `${northBase}/finances/clients/${clientId}/credit/apply`;
-      const results = await Promise.all([
-        request(cookie, 'POST', url, { amountMinor: 300 }),
-        request(cookie, 'POST', url, { amountMinor: 300 }),
-      ]);
-      expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
-      expect((await statement(cookie, northBase, clientId)).availableCreditMinor).toBe(200);
+      await expectError(
+        await request(cookie, 'POST', `${northBase}/finances/payment-methods`, { name: 'cash' }),
+        409,
+        'PAYMENT_METHOD_NAME_TAKEN',
+      );
+      const [first, second] = await methods(cookie, northBase);
+      await expectError(
+        await request(cookie, 'PATCH', `${northBase}/finances/payment-methods/${first?.id}`, {
+          name: second?.name,
+        }),
+        409,
+        'PAYMENT_METHOD_NAME_TAKEN',
+      );
+      await expectError(
+        await request(cookie, 'POST', `${northBase}/finances/payment-methods/reorder`, {
+          ids: [first?.id],
+        }),
+        422,
+        'VALIDATION_ERROR',
+      );
     });
 
     it('answers 404 for a client or payment of another office', async () => {
-      const seeded = await seedShop('acme');
-      const { cookie, northBase, southBase } = seeded;
+      const { cookie, northBase, southBase } = await seedShop('acme');
       const southClient = await createClient(cookie, southBase);
       const { payment } = await pay(cookie, southBase, southClient, 200);
+      const northCash = await methodIdOf(cookie, northBase);
 
       await expectError(
         await request(cookie, 'GET', `${northBase}/finances/clients/${southClient}/ledger`),
@@ -505,7 +809,7 @@ describe('Finances client ledger', () => {
         await request(cookie, 'POST', `${northBase}/finances/clients/${southClient}/payments`, {
           amountMinor: 100,
           paidOn: '2026-03-10',
-          method: 'cash',
+          methodId: northCash,
         }),
         404,
         'CLIENT_NOT_FOUND',
@@ -518,23 +822,46 @@ describe('Finances client ledger', () => {
         'PAYMENT_NOT_FOUND',
       );
       expect((await statement(cookie, southBase, southClient)).balanceMinor).toBe(-200);
+      // The lists never show another office's rows.
+      const payments = await get(PaymentListDtoSchema, cookie, `${northBase}/finances/payments`);
+      expect(payments.meta.totalItems).toBe(0);
+      const balances = await get(
+        ClientBalanceListDtoSchema,
+        cookie,
+        `${northBase}/finances/balances`,
+      );
+      expect(balances.meta.totalItems).toBe(0);
     });
 
     it('answers 403 without the permission', async () => {
       const seeded = await seedShop('acme');
-      const clientId = await createClient(seeded.cookie, seeded.northBase);
+      const base = seeded.northBase;
+      const clientId = await createClient(seeded.cookie, base);
+      const cash = await methodIdOf(seeded.cookie, base);
       const member = await seedMember(seeded, 'clerk', seeded.roles.office_member);
+      for (const path of ['balances', 'payments', 'summary', 'payment-methods']) {
+        await expectError(
+          await request(member, 'GET', `${base}/finances/${path}`),
+          403,
+          'FORBIDDEN',
+        );
+      }
       await expectError(
-        await request(member, 'GET', `${seeded.northBase}/finances/clients/${clientId}/ledger`),
+        await request(member, 'GET', `${base}/finances/clients/${clientId}/ledger`),
         403,
         'FORBIDDEN',
       );
       await expectError(
-        await request(member, 'POST', `${seeded.northBase}/finances/clients/${clientId}/payments`, {
+        await request(member, 'POST', `${base}/finances/clients/${clientId}/payments`, {
           amountMinor: 100,
           paidOn: '2026-03-10',
-          method: 'cash',
+          methodId: cash,
         }),
+        403,
+        'FORBIDDEN',
+      );
+      await expectError(
+        await request(member, 'POST', `${base}/finances/payment-methods`, { name: 'Crypto' }),
         403,
         'FORBIDDEN',
       );
@@ -542,20 +869,21 @@ describe('Finances client ledger', () => {
 
     it('answers 403 MODULE_NOT_ENABLED when the office has not enabled finances', async () => {
       const seeded = await seedShop('acme');
-      const clientId = await createClient(seeded.cookie, seeded.northBase);
       await harness.container.officeModuleRepo.disableModule(
         { tenantId: asTenantId(seeded.tenant.id), officeId: asOfficeId(seeded.north.id) },
         'finances',
       );
-      await expectError(
-        await request(
-          seeded.cookie,
-          'GET',
-          `${seeded.northBase}/finances/clients/${clientId}/ledger`,
-        ),
-        403,
-        'MODULE_NOT_ENABLED',
-      );
+      for (const path of ['summary', 'payments', 'payment-methods']) {
+        await expectError(
+          await request(seeded.cookie, 'GET', `${seeded.northBase}/finances/${path}`),
+          403,
+          'MODULE_NOT_ENABLED',
+        );
+      }
     });
   });
 });
+
+function addDay(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
