@@ -86,4 +86,7 @@ CREATE UNIQUE INDEX "file_stages_active_key_uq" ON "file_stages" USING btree ("o
 CREATE INDEX "file_stages_office_position_idx" ON "file_stages" USING btree ("tenant_id","office_id","position","id");--> statement-breakpoint
 CREATE INDEX "ops_files_office_lifecycle_idx" ON "ops_files" USING btree ("tenant_id","office_id","lifecycle","archived_at","id");--> statement-breakpoint
 CREATE INDEX "ops_files_office_stage_idx" ON "ops_files" USING btree ("tenant_id","office_id","stage_id");--> statement-breakpoint
-CREATE INDEX "ops_files_office_client_idx" ON "ops_files" USING btree ("tenant_id","office_id","client_id");
+CREATE INDEX "ops_files_office_client_idx" ON "ops_files" USING btree ("tenant_id","office_id","client_id");--> statement-breakpoint
+ALTER TABLE "payments" ADD CONSTRAINT "payments_file_fk" FOREIGN KEY ("tenant_id","office_id","file_id") REFERENCES "public"."ops_files"("tenant_id","office_id","id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "expenses" ADD CONSTRAINT "expenses_file_fk" FOREIGN KEY ("tenant_id","office_id","file_id") REFERENCES "public"."ops_files"("tenant_id","office_id","id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "requisitions" ADD CONSTRAINT "requisitions_file_fk" FOREIGN KEY ("tenant_id","office_id","file_id") REFERENCES "public"."ops_files"("tenant_id","office_id","id") ON DELETE restrict ON UPDATE no action;

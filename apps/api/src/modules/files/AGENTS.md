@@ -4,7 +4,7 @@ Operational files/jobs (`ops_files` module) with office-configured stages, allow
 
 ## What
 
-- [domain/files.ts](domain/files.ts): pure domain records, `FilesRepositoryPort`, and validation helpers (`isFieldValueFilled`, `findMissingRequiredFields`, `assertRequiredFieldsFilled`, `assertFileOpen`, `assertTransitionAllowed`, `assertFileArchivable`).
+- [domain/files.ts](domain/files.ts): pure domain records, `FilesRepositoryPort`, `FileLookupPort`, `assertFileLinkValid` (cross-module file + client-match check), and validation helpers (`isFieldValueFilled`, `findMissingRequiredFields`, `assertRequiredFieldsFilled`, `assertFileOpen`, `assertTransitionAllowed`, `assertFileArchivable`).
 - [infrastructure/schema.ts](infrastructure/schema.ts): `file_stages`, `file_stage_transitions`, `file_stage_required_fields`, `ops_files`, and `file_stage_history` tables with composite `(tenant_id, office_id)` foreign keys.
 - [infrastructure/files-repository.ts](infrastructure/files-repository.ts): `DrizzleFilesRepository` scoping every query and mutation to `(tenantId, officeId)`.
 - [application/stages.ts](application/stages.ts): workflow configuration use cases (`GetFileWorkflowUseCase`, `CreateFileStageUseCase`, `UpdateFileStageUseCase`, `ReorderFileStagesUseCase`, `RetireFileStageUseCase`, `ReplaceFileStageTransitionsUseCase`, `SetStageRequiredFieldsUseCase`).

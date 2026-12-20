@@ -47,7 +47,7 @@ Modules are atomic—one key per feature and one key per office admin-panel page
 | `roles`, `custom_fields`, `theme`, `invoice_templates`, `dashboard_config` | `office_config` |
 | `analytics` *(reserved)* | `orders`, `inventory` |
 | `reviews` *(reserved)* | `products` |
-| `finances` *(reserved)* | — |
+| `finances` | `clients` |
 | `invoices` *(reserved)* | `orders`, `clients` |
 | `expenses` *(reserved)* | `finances` |
 

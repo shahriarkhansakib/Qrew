@@ -101,7 +101,7 @@ describe('Commerce analytics endpoint', () => {
       true,
     );
     for (const office of [north, south]) {
-      for (const moduleKey of ['products', 'office_config'] as const) {
+      for (const moduleKey of ['products', 'clients', 'office_config'] as const) {
         await harness.container.officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),
           officeId: asOfficeId(office.id),

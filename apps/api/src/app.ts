@@ -32,12 +32,14 @@ import {
   STOREFRONT_PATH,
 } from './modules/commerce/index.js';
 import { createFilesRouter } from './modules/files/index.js';
+import { createFinancesRouter } from './modules/finances/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import {
   createOfficeConfigRouter,
   createPlatformModuleRouter,
   createTenancyRouter,
 } from './modules/tenancy/index.js';
+import { createExpenseRouter, createWalletRouter } from './modules/wallets/index.js';
 import { AppError, BadRequestError, PayloadTooLargeError } from './shared/errors.js';
 import { openApiDefaultHook } from './shared/openapi.js';
 import { rejectNulCharacters } from './shared/reject-nul-characters.js';
@@ -502,6 +504,26 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
   );
   app.route(
     '/',
+    createFinancesRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      getClientLedger: container.getClientLedger,
+      recordPayment: container.recordPayment,
+      voidPayment: container.voidPayment,
+      adjustLedger: container.adjustLedger,
+      listBalances: container.listBalances,
+      listPayments: container.listPayments,
+      getFinanceSummary: container.getFinanceSummary,
+      listPaymentMethods: container.listPaymentMethods,
+      createPaymentMethod: container.createPaymentMethod,
+      renamePaymentMethod: container.renamePaymentMethod,
+      archivePaymentMethod: container.archivePaymentMethod,
+      reorderPaymentMethods: container.reorderPaymentMethods,
+    }),
+  );
+  app.route(
+    '/',
     createStockRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
@@ -512,6 +534,13 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       listLowStock: container.listLowStock,
     }),
   );
+  const walletGuardDeps = {
+    actorSessionResolver: container.actorSessionResolver,
+    authorizationEngine: container.authorizationEngine,
+    officeModuleRepo: container.officeModuleRepo,
+  };
+  app.route('/', createWalletRouter({ ...walletGuardDeps, ...container.wallets }));
+  app.route('/', createExpenseRouter({ ...walletGuardDeps, ...container.expenses }));
   app.route(
     '/',
     createAnalyticsRouter({

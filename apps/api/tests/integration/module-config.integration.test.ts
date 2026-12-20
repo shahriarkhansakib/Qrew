@@ -867,14 +867,7 @@ describe('per-module office configuration (#94)', () => {
       ).toBe(404);
 
       // Reserved keys and dropped `requisitions` rejected (422) on module grants and config routes
-      for (const key of [
-        'wallets',
-        'delivery',
-        'returns',
-        'promotions',
-        'quotations',
-        'requisitions',
-      ]) {
+      for (const key of ['delivery', 'returns', 'promotions', 'quotations', 'requisitions']) {
         const grantRes = await req(
           'PUT',
           `/api/v1/platform/tenants/${tenant.id}/modules`,

@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { ConflictError, ValidationError } from '../../../shared/errors.js';
+import {
+  type AppError,
+  ConflictError,
+  type NotFoundError,
+  ValidationError,
+} from '../../../shared/errors.js';
 import {
   assertFileArchivable,
+  assertFileLinkValid,
   assertFileOpen,
   assertRequiredFieldsFilled,
   assertTransitionAllowed,
+  type FileLookupPort,
+  type FileRecord,
   findMissingRequiredFields,
   isFieldValueFilled,
 } from './files.js';
@@ -127,6 +135,92 @@ describe('Files domain rules', () => {
       expect(() =>
         assertFileArchivable({ lifecycle: 'completed', archivedAt: new Date() }),
       ).toThrowError(ConflictError);
+    });
+  });
+});
+
+function fakeFile(clientId: string | null): FileRecord {
+  const now = new Date();
+  return {
+    id: 'file-1',
+    tenantId: 't-1',
+    officeId: 'o-1',
+    number: 1,
+    displayNumber: 'FILE-0001',
+    title: 'Test File',
+    clientId,
+    clientName: clientId ? 'Client' : null,
+    stageId: 'stage-1',
+    stageName: 'Intake',
+    lifecycle: 'open',
+    fields: {},
+    createdBy: null,
+    completedAt: null,
+    cancelledAt: null,
+    archivedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+describe('assertFileLinkValid', () => {
+  const office = { tenantId: 't-1', officeId: 'o-1' };
+
+  describe('happy paths', () => {
+    it('returns the file when it exists in the office and matches expectedClientId', async () => {
+      const lookup: FileLookupPort = { findFile: async () => fakeFile('client-1') };
+      const file = await assertFileLinkValid(lookup, office, {
+        fileId: 'file-1',
+        expectedClientId: 'client-1',
+      });
+      expect(file.id).toBe('file-1');
+    });
+  });
+
+  describe('edge cases', () => {
+    it('allows any office file when expectedClientId is omitted or null', async () => {
+      const lookup: FileLookupPort = { findFile: async () => fakeFile('client-1') };
+      const file = await assertFileLinkValid(lookup, office, {
+        fileId: 'file-1',
+        expectedClientId: null,
+      });
+      expect(file.clientId).toBe('client-1');
+    });
+  });
+
+  describe('error cases', () => {
+    it('throws 404 FILE_NOT_FOUND when file is missing or in another office', async () => {
+      const lookup: FileLookupPort = { findFile: async () => null };
+      await expect(
+        assertFileLinkValid(lookup, office, { fileId: 'missing' }),
+      ).rejects.toMatchObject({
+        statusCode: 404,
+        code: 'FILE_NOT_FOUND',
+      } satisfies Partial<NotFoundError>);
+    });
+
+    it('throws 422 FILE_CLIENT_MISMATCH when expectedClientId differs or file has no client', async () => {
+      const otherClient: FileLookupPort = { findFile: async () => fakeFile('client-2') };
+      await expect(
+        assertFileLinkValid(otherClient, office, {
+          fileId: 'file-1',
+          expectedClientId: 'client-1',
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 422,
+        code: 'FILE_CLIENT_MISMATCH',
+      } satisfies Partial<AppError>);
+
+      const noClient: FileLookupPort = { findFile: async () => fakeFile(null) };
+      await expect(
+        assertFileLinkValid(noClient, office, {
+          fileId: 'file-1',
+          expectedClientId: 'client-1',
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 422,
+        code: 'FILE_CLIENT_MISMATCH',
+      } satisfies Partial<AppError>);
     });
   });
 });

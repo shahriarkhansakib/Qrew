@@ -22,6 +22,8 @@ import {
   AuthorizationEngine,
   type AuthorizationEnginePort,
   type AuthzRepositoryPort,
+  asOfficeId,
+  asTenantId,
   CreateCustomRoleUseCase,
   DeleteCustomRoleUseCase,
   GetAccessSnapshotUseCase,
@@ -116,6 +118,24 @@ import {
   UpdateFileStageUseCase,
   UpdateFileUseCase,
 } from '../modules/files/index.js';
+import {
+  AdjustLedgerUseCase,
+  ArchivePaymentMethodUseCase,
+  type ClientDirectoryPort,
+  CreatePaymentMethodUseCase,
+  DrizzleLedgerRepository,
+  DrizzlePaymentMethodRepository,
+  GetClientLedgerUseCase,
+  GetFinanceSummaryUseCase,
+  LedgerService,
+  ListBalancesUseCase,
+  ListPaymentMethodsUseCase,
+  ListPaymentsUseCase,
+  RecordPaymentUseCase,
+  RenamePaymentMethodUseCase,
+  ReorderPaymentMethodsUseCase,
+  VoidPaymentUseCase,
+} from '../modules/finances/index.js';
 import { DrizzleNumberingCounterRepository, NumberingService } from '../modules/numbering/index.js';
 import {
   BootstrapSuperAdminUseCase,
@@ -187,6 +207,30 @@ import { CompositeActorSessionResolver } from '../modules/tenancy/infrastructure
 import { DrizzleModuleConfigRepository } from '../modules/tenancy/infrastructure/module-config-repository.js';
 import { DrizzleOfficeModuleRepository } from '../modules/tenancy/infrastructure/office-module-repository.js';
 import { DrizzleTenancyRepository } from '../modules/tenancy/infrastructure/tenancy-repository.js';
+import {
+  AdjustWalletUseCase,
+  ApproveRequisitionUseCase,
+  ArchiveExpenseCategoryUseCase,
+  CreateExpenseCategoryUseCase,
+  CreateExpenseUseCase,
+  CreateRequisitionUseCase,
+  CreateWalletUseCase,
+  DisburseRequisitionUseCase,
+  GetExpenseTotalsUseCase,
+  GetWalletStatementUseCase,
+  GetWalletUseCase,
+  ListExpenseCategoriesUseCase,
+  ListExpensesUseCase,
+  ListRequisitionsUseCase,
+  ListWalletsUseCase,
+  RejectRequisitionUseCase,
+  SettleWalletUseCase,
+  UpdateExpenseCategoryUseCase,
+  VoidExpenseUseCase,
+  WalletLedger,
+} from '../modules/wallets/index.js';
+import { DrizzleExpenseRepository } from '../modules/wallets/infrastructure/expense-repository.js';
+import { DrizzleWalletRepository } from '../modules/wallets/infrastructure/wallet-repository.js';
 import { createEmailPort, type EmailOutboundPort } from '../shared/email-port.js';
 import type { AppEnv } from '../shared/env.js';
 import { createNoopErrorTracker, type ErrorTracker } from '../shared/error-tracker.js';
@@ -315,6 +359,19 @@ export interface AppContainer {
   readonly createOrder: CreateOrderUseCase;
   readonly updateOrderStatus: UpdateOrderStatusUseCase;
   readonly cancelOrder: CancelOrderUseCase;
+  readonly ledgerService: LedgerService;
+  readonly getClientLedger: GetClientLedgerUseCase;
+  readonly recordPayment: RecordPaymentUseCase;
+  readonly voidPayment: VoidPaymentUseCase;
+  readonly adjustLedger: AdjustLedgerUseCase;
+  readonly listBalances: ListBalancesUseCase;
+  readonly listPayments: ListPaymentsUseCase;
+  readonly getFinanceSummary: GetFinanceSummaryUseCase;
+  readonly listPaymentMethods: ListPaymentMethodsUseCase;
+  readonly createPaymentMethod: CreatePaymentMethodUseCase;
+  readonly renamePaymentMethod: RenamePaymentMethodUseCase;
+  readonly archivePaymentMethod: ArchivePaymentMethodUseCase;
+  readonly reorderPaymentMethods: ReorderPaymentMethodsUseCase;
   readonly adjustStock: AdjustStockUseCase;
   readonly receiveStock: ReceiveStockUseCase;
   readonly listStockMovements: ListStockMovementsUseCase;
@@ -343,6 +400,29 @@ export interface AppContainer {
   readonly cancelFile: CancelFileUseCase;
   readonly archiveFile: ArchiveFileUseCase;
   readonly listFileHistory: ListFileHistoryUseCase;
+  readonly wallets: {
+    readonly createWallet: CreateWalletUseCase;
+    readonly listWallets: ListWalletsUseCase;
+    readonly getWallet: GetWalletUseCase;
+    readonly getWalletStatement: GetWalletStatementUseCase;
+    readonly settleWallet: SettleWalletUseCase;
+    readonly adjustWallet: AdjustWalletUseCase;
+    readonly createRequisition: CreateRequisitionUseCase;
+    readonly listRequisitions: ListRequisitionsUseCase;
+    readonly approveRequisition: ApproveRequisitionUseCase;
+    readonly rejectRequisition: RejectRequisitionUseCase;
+    readonly disburseRequisition: DisburseRequisitionUseCase;
+  };
+  readonly expenses: {
+    readonly createCategory: CreateExpenseCategoryUseCase;
+    readonly listCategories: ListExpenseCategoriesUseCase;
+    readonly updateCategory: UpdateExpenseCategoryUseCase;
+    readonly archiveCategory: ArchiveExpenseCategoryUseCase;
+    readonly createExpense: CreateExpenseUseCase;
+    readonly listExpenses: ListExpensesUseCase;
+    readonly voidExpense: VoidExpenseUseCase;
+    readonly getExpenseTotals: GetExpenseTotalsUseCase;
+  };
   readonly addVariant: AddVariantUseCase;
   readonly updateVariant: UpdateVariantUseCase;
   readonly archiveVariant: ArchiveVariantUseCase;
@@ -595,8 +675,84 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const deleteProductImage = new DeleteProductImageUseCase(imageDeps);
 
   const numberingService = new NumberingService(new DrizzleNumberingCounterRepository(db));
+  const filesRepo = new DrizzleFilesRepository(db);
+  const walletRepo = new DrizzleWalletRepository(db);
+  const expenseRepo = new DrizzleExpenseRepository(db);
+  const walletLedger = new WalletLedger(walletRepo);
+  const walletDeps = {
+    wallets: walletRepo,
+    ledger: walletLedger,
+    files: filesRepo,
+    unitOfWork,
+    auditLog,
+    moduleConfig: moduleConfigRepo,
+    numbering: numberingService,
+  };
+  const expenseDeps = { ...walletDeps, expenses: expenseRepo };
+  const walletUseCases = {
+    createWallet: new CreateWalletUseCase(walletDeps),
+    listWallets: new ListWalletsUseCase(walletDeps),
+    getWallet: new GetWalletUseCase(walletDeps),
+    getWalletStatement: new GetWalletStatementUseCase(walletDeps),
+    settleWallet: new SettleWalletUseCase(walletDeps),
+    adjustWallet: new AdjustWalletUseCase(walletDeps),
+    createRequisition: new CreateRequisitionUseCase(walletDeps),
+    listRequisitions: new ListRequisitionsUseCase(walletDeps),
+    approveRequisition: new ApproveRequisitionUseCase(walletDeps),
+    rejectRequisition: new RejectRequisitionUseCase(walletDeps),
+    disburseRequisition: new DisburseRequisitionUseCase(walletDeps),
+  };
+  const expenseUseCases = {
+    createCategory: new CreateExpenseCategoryUseCase(expenseDeps),
+    listCategories: new ListExpenseCategoriesUseCase(expenseDeps),
+    updateCategory: new UpdateExpenseCategoryUseCase(expenseDeps),
+    archiveCategory: new ArchiveExpenseCategoryUseCase(expenseDeps),
+    createExpense: new CreateExpenseUseCase(expenseDeps),
+    listExpenses: new ListExpensesUseCase(expenseDeps),
+    voidExpense: new VoidExpenseUseCase(expenseDeps),
+    getExpenseTotals: new GetExpenseTotalsUseCase(expenseDeps),
+  };
   const orderRepo = new DrizzleOrderRepository(db);
   const customerRepo = new DrizzleCustomerRepository(db);
+  const clientDirectory: ClientDirectoryPort = {
+    lockClient: async (office, clientId, tx) =>
+      customerRepo.findCustomer(
+        { tenantId: asTenantId(office.tenantId), officeId: asOfficeId(office.officeId) },
+        clientId,
+        tx,
+      ),
+    clientExists: async (office, clientId) =>
+      (await customerRepo.findCustomer(
+        { tenantId: asTenantId(office.tenantId), officeId: asOfficeId(office.officeId) },
+        clientId,
+      )) !== null,
+  };
+  const ledgerRepo = new DrizzleLedgerRepository(db);
+  const paymentMethodRepo = new DrizzlePaymentMethodRepository(db);
+  const ledgerDeps = {
+    ledger: ledgerRepo,
+    ledgerService: new LedgerService(ledgerRepo),
+    clients: clientDirectory,
+    methods: paymentMethodRepo,
+    files: filesRepo,
+    unitOfWork,
+    auditLog,
+    moduleConfig: moduleConfigRepo,
+    numbering: numberingService,
+  };
+  const getClientLedger = new GetClientLedgerUseCase(ledgerDeps);
+  const recordPayment = new RecordPaymentUseCase(ledgerDeps);
+  const voidPayment = new VoidPaymentUseCase(ledgerDeps);
+  const listBalances = new ListBalancesUseCase(ledgerDeps);
+  const listPayments = new ListPaymentsUseCase(ledgerDeps);
+  const getFinanceSummary = new GetFinanceSummaryUseCase(ledgerDeps);
+  const methodDeps = { methods: paymentMethodRepo, unitOfWork, auditLog };
+  const listPaymentMethods = new ListPaymentMethodsUseCase(methodDeps);
+  const createPaymentMethod = new CreatePaymentMethodUseCase(methodDeps);
+  const renamePaymentMethod = new RenamePaymentMethodUseCase(methodDeps);
+  const archivePaymentMethod = new ArchivePaymentMethodUseCase(methodDeps);
+  const reorderPaymentMethods = new ReorderPaymentMethodsUseCase(methodDeps);
+  const adjustLedger = new AdjustLedgerUseCase(ledgerDeps);
   const orderDeps = {
     orders: orderRepo,
     customers: customerRepo,
@@ -629,7 +785,6 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const updateCustomer = new UpdateCustomerUseCase(customerDeps);
   const archiveCustomer = new ArchiveCustomerUseCase(customerDeps);
 
-  const filesRepo = new DrizzleFilesRepository(db);
   const fileStageDeps = {
     files: filesRepo,
     fieldDefinitions: fieldDefinitionRepo,
@@ -1024,6 +1179,19 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     createOrder,
     updateOrderStatus,
     cancelOrder,
+    ledgerService: ledgerDeps.ledgerService,
+    getClientLedger,
+    recordPayment,
+    voidPayment,
+    adjustLedger,
+    listBalances,
+    listPayments,
+    getFinanceSummary,
+    listPaymentMethods,
+    createPaymentMethod,
+    renamePaymentMethod,
+    archivePaymentMethod,
+    reorderPaymentMethods,
     adjustStock,
     receiveStock,
     listStockMovements,
@@ -1061,6 +1229,8 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     getStorefrontProduct,
     storefrontCheckout,
     manageStorefrontChannels,
+    wallets: walletUseCases,
+    expenses: expenseUseCases,
     close: async () => {
       try {
         await errorTracker.close();

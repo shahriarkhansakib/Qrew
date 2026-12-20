@@ -1,5 +1,5 @@
 import type { FileLifecycle, FileLifecycleFilter } from '@qrew/contracts';
-import { ConflictError, ValidationError } from '../../../shared/errors.js';
+import { AppError, ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 
 export interface FilesOfficeRef {
@@ -218,6 +218,45 @@ export interface FilesRepositoryPort {
     office: FilesOfficeRef,
     fileId: string,
   ): Promise<readonly FileStageHistoryRecord[]>;
+}
+
+export type FileLookupPort = Pick<FilesRepositoryPort, 'findFile'>;
+
+/**
+ * Verifies that `fileId` belongs to `office` (404 `FILE_NOT_FOUND` otherwise) and,
+ * when `expectedClientId` is given, that the file is linked to that exact client
+ * (422 `FILE_CLIENT_MISMATCH` otherwise, including when the file has no client).
+ */
+export async function assertFileLinkValid(
+  files: FileLookupPort,
+  office: FilesOfficeRef,
+  input: { readonly fileId: string; readonly expectedClientId?: string | null },
+  tx?: TransactionContext,
+): Promise<FileRecord> {
+  const file = await files.findFile(office, input.fileId, tx);
+  if (!file) {
+    throw new NotFoundError('FILE_NOT_FOUND', 'File was not found in this office');
+  }
+  if (
+    input.expectedClientId !== undefined &&
+    input.expectedClientId !== null &&
+    file.clientId !== input.expectedClientId
+  ) {
+    throw new AppError({
+      code: 'FILE_CLIENT_MISMATCH',
+      message: 'The linked file does not belong to this client',
+      statusCode: 422,
+      details: [
+        {
+          field: 'fileId',
+          message: 'The linked file does not belong to this client',
+          code: 'FILE_CLIENT_MISMATCH',
+        },
+      ],
+      exposeMessage: true,
+    });
+  }
+  return file;
 }
 
 /** False for missing, null, blank string, or empty array. `false` and `0` count as filled. */

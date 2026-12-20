@@ -22,9 +22,11 @@ export {
 } from './application/stages.js';
 export {
   assertFileArchivable,
+  assertFileLinkValid,
   assertFileOpen,
   assertRequiredFieldsFilled,
   assertTransitionAllowed,
+  type FileLookupPort,
   type FileRecord,
   type FileStageHistoryRecord,
   type FileStageRecord,

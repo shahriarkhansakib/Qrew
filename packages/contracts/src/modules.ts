@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { UuidV7Schema } from './common.js';
 
-/** Active atomic office module keys (8 feature modules + 8 admin-panel/config modules). */
+/** Active atomic office module keys (feature modules + admin-panel/config modules). */
 export const ACTIVE_OFFICE_MODULE_KEYS = [
   'clients',
+  'finances',
   'orders',
   'inventory',
   'products',
@@ -19,16 +20,15 @@ export const ACTIVE_OFFICE_MODULE_KEYS = [
   'theme',
   'invoice_templates',
   'dashboard_config',
+  'wallets',
+  'expenses',
 ] as const;
 
 /** Reserved module keys that cannot be granted yet. */
 export const RESERVED_OFFICE_MODULE_KEYS = [
   'analytics',
   'reviews',
-  'finances',
   'invoices',
-  'expenses',
-  'wallets',
   'delivery',
   'returns',
   'promotions',
@@ -56,6 +56,7 @@ export const OFFICE_MODULE_DEPENDENCIES: Readonly<
   products: [],
   inventory: ['products'],
   clients: [],
+  finances: ['clients'],
   orders: ['products', 'inventory', 'clients'],
   channels: ['products', 'orders'],
   suppliers: ['products'],
@@ -69,6 +70,8 @@ export const OFFICE_MODULE_DEPENDENCIES: Readonly<
   theme: ['office_config'],
   invoice_templates: ['office_config'],
   dashboard_config: ['office_config'],
+  wallets: [],
+  expenses: ['wallets'],
 };
 
 /** Required dependencies for reserved office modules (ADR-0008). */
@@ -77,10 +80,7 @@ export const RESERVED_OFFICE_MODULE_DEPENDENCIES: Readonly<
 > = {
   analytics: ['orders', 'inventory'],
   reviews: ['products'],
-  finances: [],
   invoices: ['orders', 'clients'],
-  expenses: ['finances'],
-  wallets: [],
   delivery: ['orders'],
   returns: ['orders'],
   promotions: ['orders'],

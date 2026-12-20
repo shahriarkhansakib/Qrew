@@ -45,6 +45,11 @@ export const MODULE_LABEL_DEFAULTS = {
     singular: 'Client',
     plural: 'Clients',
   },
+  finances: {
+    nav: 'Finances',
+    singular: 'Ledger',
+    plural: 'Ledgers',
+  },
   suppliers: {
     nav: 'Suppliers',
     singular: 'Supplier',
@@ -73,6 +78,8 @@ export const MODULE_LABEL_DEFAULTS = {
   theme: { nav: 'Theme' },
   invoice_templates: { nav: 'Invoice Templates' },
   dashboard_config: { nav: 'Dashboard' },
+  wallets: { nav: 'Wallets', singular: 'Wallet', plural: 'Wallets' },
+  expenses: { nav: 'Expenses', singular: 'Expense', plural: 'Expenses' },
 } as const satisfies Record<OfficeModuleKey, Readonly<Record<string, string>>>;
 
 function buildLabelsSchema<TKeys extends readonly string[]>(keys: TKeys) {
@@ -97,6 +104,9 @@ const InventoryLabelsSchema = buildLabelsSchema(
 const ClientsLabelsSchema = buildLabelsSchema(
   Object.keys(MODULE_LABEL_DEFAULTS.clients) as Array<keyof typeof MODULE_LABEL_DEFAULTS.clients>,
 );
+const FinancesLabelsSchema = buildLabelsSchema(
+  Object.keys(MODULE_LABEL_DEFAULTS.finances) as Array<keyof typeof MODULE_LABEL_DEFAULTS.finances>,
+);
 const SuppliersLabelsSchema = buildLabelsSchema(
   Object.keys(MODULE_LABEL_DEFAULTS.suppliers) as Array<
     keyof typeof MODULE_LABEL_DEFAULTS.suppliers
@@ -115,6 +125,12 @@ const WorkspaceTasksLabelsSchema = buildLabelsSchema(
     keyof typeof MODULE_LABEL_DEFAULTS.workspace_tasks
   >,
 );
+const WalletsLabelsSchema = buildLabelsSchema(
+  Object.keys(MODULE_LABEL_DEFAULTS.wallets) as Array<keyof typeof MODULE_LABEL_DEFAULTS.wallets>,
+);
+const ExpensesLabelsSchema = buildLabelsSchema(
+  Object.keys(MODULE_LABEL_DEFAULTS.expenses) as Array<keyof typeof MODULE_LABEL_DEFAULTS.expenses>,
+);
 const NavOnlyLabelsSchema = buildLabelsSchema(['nav'] as const);
 
 export const MODULE_LABELS_SCHEMAS = {
@@ -122,6 +138,7 @@ export const MODULE_LABELS_SCHEMAS = {
   products: ProductsLabelsSchema,
   inventory: InventoryLabelsSchema,
   clients: ClientsLabelsSchema,
+  finances: FinancesLabelsSchema,
   suppliers: SuppliersLabelsSchema,
   channels: ChannelsLabelsSchema,
   ops_files: OpsFilesLabelsSchema,
@@ -134,6 +151,8 @@ export const MODULE_LABELS_SCHEMAS = {
   theme: NavOnlyLabelsSchema,
   invoice_templates: NavOnlyLabelsSchema,
   dashboard_config: NavOnlyLabelsSchema,
+  wallets: WalletsLabelsSchema,
+  expenses: ExpensesLabelsSchema,
 } as const satisfies Record<OfficeModuleKey, z.ZodType>;
 
 /**
@@ -199,6 +218,11 @@ export const ProductsModuleConfigSchema = z.strictObject({
 export const ClientsModuleConfigSchema = z.strictObject({
   labels: ClientsLabelsSchema.optional(),
 });
+export const FinancesModuleConfigSchema = z.strictObject({
+  labels: FinancesLabelsSchema.optional(),
+  /** Money-receipt numbers (scope `payments`); the default format is `MR-{SEQ:4}`. */
+  numbering: ModuleNumberingConfigSchema.optional(),
+});
 export const SuppliersModuleConfigSchema = z.strictObject({
   labels: SuppliersLabelsSchema.optional(),
 });
@@ -213,6 +237,16 @@ export type OpsFilesModuleConfig = z.infer<typeof OpsFilesModuleConfigSchema>;
 export const WorkspaceTasksModuleConfigSchema = z.strictObject({
   labels: WorkspaceTasksLabelsSchema.optional(),
 });
+/** `numbering` formats requisition numbers (default `REQ-{SEQ:4}`). */
+export const WalletsModuleConfigSchema = z.strictObject({
+  labels: WalletsLabelsSchema.optional(),
+  numbering: ModuleNumberingConfigSchema.optional(),
+});
+/** `numbering` formats expense numbers (default `EXP-{SEQ:4}`). */
+export const ExpensesModuleConfigSchema = z.strictObject({
+  labels: ExpensesLabelsSchema.optional(),
+  numbering: ModuleNumberingConfigSchema.optional(),
+});
 export const NavOnlyModuleConfigSchema = z.strictObject({
   labels: NavOnlyLabelsSchema.optional(),
 });
@@ -223,6 +257,7 @@ export const MODULE_CONFIG_SCHEMAS: Readonly<Record<OfficeModuleKey, z.ZodType>>
   inventory: InventoryModuleConfigSchema,
   products: ProductsModuleConfigSchema,
   clients: ClientsModuleConfigSchema,
+  finances: FinancesModuleConfigSchema,
   suppliers: SuppliersModuleConfigSchema,
   channels: ChannelsModuleConfigSchema,
   ops_files: OpsFilesModuleConfigSchema,
@@ -235,6 +270,8 @@ export const MODULE_CONFIG_SCHEMAS: Readonly<Record<OfficeModuleKey, z.ZodType>>
   theme: NavOnlyModuleConfigSchema,
   invoice_templates: NavOnlyModuleConfigSchema,
   dashboard_config: NavOnlyModuleConfigSchema,
+  wallets: WalletsModuleConfigSchema,
+  expenses: ExpensesModuleConfigSchema,
 };
 
 export function parseModuleConfig(moduleKey: 'orders', raw: unknown): OrdersModuleConfig;
@@ -256,6 +293,7 @@ export const TenantLabelsMapSchema = z.strictObject({
   products: ProductsLabelsSchema.optional(),
   inventory: InventoryLabelsSchema.optional(),
   clients: ClientsLabelsSchema.optional(),
+  finances: FinancesLabelsSchema.optional(),
   suppliers: SuppliersLabelsSchema.optional(),
   channels: ChannelsLabelsSchema.optional(),
   ops_files: OpsFilesLabelsSchema.optional(),
@@ -268,6 +306,8 @@ export const TenantLabelsMapSchema = z.strictObject({
   theme: NavOnlyLabelsSchema.optional(),
   invoice_templates: NavOnlyLabelsSchema.optional(),
   dashboard_config: NavOnlyLabelsSchema.optional(),
+  wallets: WalletsLabelsSchema.optional(),
+  expenses: ExpensesLabelsSchema.optional(),
 });
 export type TenantLabelsMap = z.infer<typeof TenantLabelsMapSchema>;
 

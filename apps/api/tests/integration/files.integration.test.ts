@@ -85,8 +85,8 @@ describe('Files module (ops_files)', () => {
     const enableOpsFiles = options.enableOpsFiles ?? true;
     for (const { id } of [north, south]) {
       const modulesToEnable = enableOpsFiles
-        ? (['ops_files', 'products', 'office_config'] as const)
-        : (['products', 'office_config'] as const);
+        ? (['ops_files', 'clients', 'products', 'office_config'] as const)
+        : (['clients', 'products', 'office_config'] as const);
       for (const moduleKey of modulesToEnable) {
         await officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),

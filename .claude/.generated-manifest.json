@@ -16,9 +16,11 @@
     "apps/api/src/modules/authz/CLAUDE.md",
     "apps/api/src/modules/commerce/CLAUDE.md",
     "apps/api/src/modules/files/CLAUDE.md",
+    "apps/api/src/modules/finances/CLAUDE.md",
     "apps/api/src/modules/numbering/CLAUDE.md",
     "apps/api/src/modules/platform-admin/CLAUDE.md",
     "apps/api/src/modules/tenancy/CLAUDE.md",
+    "apps/api/src/modules/wallets/CLAUDE.md",
     "apps/web/CLAUDE.md",
     "apps/web/src/theme/CLAUDE.md",
     "packages/formula/CLAUDE.md"
