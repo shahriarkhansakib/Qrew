@@ -65,9 +65,12 @@ export interface RequisitionDecisionRecord {
 
 export interface RequisitionRecord {
   readonly id: string;
+  readonly number: string;
   readonly walletId: string;
+  readonly fileId: string | null;
   readonly requestedBy: string | null;
-  readonly amountMinor: number;
+  readonly requestedAmountMinor: number;
+  readonly approvedAmountMinor: number | null;
   readonly purpose: string;
   readonly status: RequisitionStatus;
   readonly disbursedBy: string | null;
@@ -78,6 +81,7 @@ export interface RequisitionRecord {
 
 export interface RequisitionQuery extends PageQuery {
   readonly walletId?: string;
+  readonly fileId?: string;
   readonly status?: RequisitionStatus;
 }
 
@@ -89,7 +93,7 @@ export function requisitionStateConflict(
   action: 'approve' | 'reject' | 'disburse',
   status: RequisitionStatus,
 ): ConflictError {
-  const needs = action === 'disburse' ? 'approved' : 'pending';
+  const needs = { approve: 'pending', reject: 'pending or approved', disburse: 'approved' }[action];
   const done = { approve: 'approved', reject: 'rejected', disburse: 'disbursed' }[action];
   return new ConflictError(
     'REQUISITION_STATE_CONFLICT',
@@ -113,7 +117,11 @@ export interface WalletRepositoryPort {
   ): Promise<WalletRecord | null>;
   /** Without `tx` a plain read; with it, locks the row (every ledger write goes through here first). */
   findWallet(office: OfficeRef, id: string, tx?: TransactionContext): Promise<WalletRecord | null>;
-  findWalletByOwner(office: OfficeRef, membershipId: string): Promise<WalletRecord | null>;
+  findWalletByOwner(
+    office: OfficeRef,
+    membershipId: string,
+    tx?: TransactionContext,
+  ): Promise<WalletRecord | null>;
   listWallets(office: OfficeRef, query: PageQuery): Promise<Page<WalletWithBalance>>;
   getBalance(office: OfficeRef, walletId: string, tx?: TransactionContext): Promise<number>;
   insertTransaction(
@@ -131,9 +139,11 @@ export interface WalletRepositoryPort {
   insertRequisition(
     office: OfficeRef,
     requisition: {
+      readonly number: string;
       readonly walletId: string;
+      readonly fileId: string | null;
       readonly requestedBy: string | null;
-      readonly amountMinor: number;
+      readonly requestedAmountMinor: number;
       readonly purpose: string;
     },
     tx: TransactionContext,
@@ -153,6 +163,8 @@ export interface WalletRepositoryPort {
       readonly decision: 'approve' | 'reject';
       readonly decidedBy: string | null;
       readonly reason: string | null;
+      /** An approval may change the amount; null keeps the requested one. */
+      readonly approvedAmountMinor?: number | null;
     },
     status: 'approved' | 'rejected',
     tx: TransactionContext,

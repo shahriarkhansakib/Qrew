@@ -1,8 +1,9 @@
-import { and, asc, count, desc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gte, lte, sql } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type {
   CategoryTotal,
+  DateRange,
   ExpenseCategoryRecord,
   ExpenseQuery,
   ExpenseRecord,
@@ -32,12 +33,14 @@ function expenseScope(office: OfficeRef) {
 
 const expenseSelect = {
   id: expenses.id,
+  number: expenses.number,
   walletId: expenses.walletId,
   categoryId: expenses.categoryId,
   categoryToken: expenseCategories.token,
   categoryName: expenseCategories.name,
   amountMinor: expenses.amountMinor,
   description: expenses.description,
+  spentOn: expenses.spentOn,
   fileId: expenses.fileId,
   clientId: expenses.clientId,
   status: expenses.status,
@@ -122,6 +125,8 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
   async insertExpense(
     office: OfficeRef,
     expense: {
+      readonly number: string;
+      readonly spentOn: string;
       readonly walletId: string;
       readonly categoryId: string;
       readonly amountMinor: number;
@@ -176,7 +181,7 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
 
   async listExpenses(
     office: OfficeRef,
-    { page, pageSize, walletId, fileId, clientId, categoryId, status }: ExpenseQuery,
+    { page, pageSize, walletId, fileId, clientId, categoryId, status, from, to }: ExpenseQuery,
   ): Promise<Page<ExpenseRecord>> {
     const where = and(
       expenseScope(office),
@@ -185,6 +190,8 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
       clientId ? eq(expenses.clientId, clientId) : undefined,
       categoryId ? eq(expenses.categoryId, categoryId) : undefined,
       status ? eq(expenses.status, status) : undefined,
+      from ? gte(expenses.spentOn, from) : undefined,
+      to ? lte(expenses.spentOn, to) : undefined,
     );
     const [items, [total]] = await Promise.all([
       this.db
@@ -203,6 +210,7 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
   async totalsByCategoryForFile(
     office: OfficeRef,
     fileId: string,
+    range: DateRange = {},
   ): Promise<readonly CategoryTotal[]> {
     const rows = await this.db
       .select({
@@ -214,7 +222,13 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
       .from(expenses)
       .innerJoin(expenseCategories, eq(expenseCategories.id, expenses.categoryId))
       .where(
-        and(expenseScope(office), eq(expenses.fileId, fileId), eq(expenses.status, 'recorded')),
+        and(
+          expenseScope(office),
+          eq(expenses.fileId, fileId),
+          eq(expenses.status, 'recorded'),
+          range.from ? gte(expenses.spentOn, range.from) : undefined,
+          range.to ? lte(expenses.spentOn, range.to) : undefined,
+        ),
       )
       .groupBy(expenseCategories.id, expenseCategories.token, expenseCategories.name)
       .orderBy(asc(expenseCategories.token));

@@ -221,11 +221,15 @@ export const OpsFilesModuleConfigSchema = z.strictObject({
 export const WorkspaceTasksModuleConfigSchema = z.strictObject({
   labels: WorkspaceTasksLabelsSchema.optional(),
 });
+/** `numbering` formats requisition numbers (default `REQ-{SEQ:4}`). */
 export const WalletsModuleConfigSchema = z.strictObject({
   labels: WalletsLabelsSchema.optional(),
+  numbering: ModuleNumberingConfigSchema.optional(),
 });
+/** `numbering` formats expense numbers (default `EXP-{SEQ:4}`). */
 export const ExpensesModuleConfigSchema = z.strictObject({
   labels: ExpensesLabelsSchema.optional(),
+  numbering: ModuleNumberingConfigSchema.optional(),
 });
 export const NavOnlyModuleConfigSchema = z.strictObject({
   labels: NavOnlyLabelsSchema.optional(),

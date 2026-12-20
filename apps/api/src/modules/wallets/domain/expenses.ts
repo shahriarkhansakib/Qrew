@@ -12,12 +12,14 @@ export interface ExpenseCategoryRecord {
 
 export interface ExpenseRecord {
   readonly id: string;
+  readonly number: string;
   readonly walletId: string;
   readonly categoryId: string;
   readonly categoryToken: string;
   readonly categoryName: string;
   readonly amountMinor: number;
   readonly description: string;
+  readonly spentOn: string;
   readonly fileId: string | null;
   readonly clientId: string | null;
   readonly status: 'recorded' | 'voided';
@@ -33,6 +35,14 @@ export interface ExpenseQuery extends PageQuery {
   readonly clientId?: string;
   readonly categoryId?: string;
   readonly status?: 'recorded' | 'voided';
+  /** Inclusive, on `spentOn` (`YYYY-MM-DD`). */
+  readonly from?: string;
+  readonly to?: string;
+}
+
+export interface DateRange {
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
 }
 
 export interface CategoryTotal {
@@ -51,7 +61,11 @@ export const categoryTokenTaken = () =>
 /** What the invoice engine reads: `EXP_<TOKEN>` resolves to the matching `totalMinor`. */
 export interface ExpenseTotalsPort {
   /** Totals of non-voided expenses per category for one file, categories with no expense omitted. */
-  totalsByCategoryForFile(office: OfficeRef, fileId: string): Promise<readonly CategoryTotal[]>;
+  totalsByCategoryForFile(
+    office: OfficeRef,
+    fileId: string,
+    range?: DateRange,
+  ): Promise<readonly CategoryTotal[]>;
 }
 
 export interface ExpenseRepositoryPort extends ExpenseTotalsPort {
@@ -82,6 +96,8 @@ export interface ExpenseRepositoryPort extends ExpenseTotalsPort {
   insertExpense(
     office: OfficeRef,
     expense: {
+      readonly number: string;
+      readonly spentOn: string;
       readonly walletId: string;
       readonly categoryId: string;
       readonly amountMinor: number;

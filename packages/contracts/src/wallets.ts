@@ -13,6 +13,17 @@ const SignedMoneySchema = z
   .refine((amount) => amount !== 0, 'Amount cannot be 0');
 const TextSchema = z.string().trim().min(1).max(500);
 const IsoTimestampSchema = z.string();
+/** A calendar date, `YYYY-MM-DD`. */
+export const CalendarDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD')
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+  }, 'Not a calendar date');
+const dateRangeOk = (range: { from?: string | undefined; to?: string | undefined }) =>
+  !range.from || !range.to || range.from <= range.to;
+const DATE_RANGE_MESSAGE = '`from` must not be after `to`';
 
 // ---------- wallets ----------
 
@@ -91,20 +102,28 @@ export const RequisitionStatusSchema = z.enum(['pending', 'approved', 'rejected'
 export type RequisitionStatus = z.infer<typeof RequisitionStatusSchema>;
 
 export const CreateRequisitionRequestSchema = z.strictObject({
-  walletId: UuidV7Schema,
+  /** Defaults to your own wallet, opened on first use. */
+  walletId: UuidV7Schema.optional(),
   amountMinor: PositiveMoneySchema,
   purpose: TextSchema,
+  /** The file this money is for. Its client comes from the file. */
+  fileId: UuidV7Schema.optional(),
 });
 export type CreateRequisitionRequest = z.infer<typeof CreateRequisitionRequestSchema>;
 
 export const RejectRequisitionRequestSchema = z.strictObject({ reason: TextSchema });
 export type RejectRequisitionRequest = z.infer<typeof RejectRequisitionRequestSchema>;
 
-export const ApproveRequisitionRequestSchema = z.strictObject({ note: TextSchema.optional() });
+export const ApproveRequisitionRequestSchema = z.strictObject({
+  /** Approve a different amount than requested; disbursing pays this amount. */
+  approvedAmountMinor: PositiveMoneySchema.optional(),
+  note: TextSchema.optional(),
+});
 export type ApproveRequisitionRequest = z.infer<typeof ApproveRequisitionRequestSchema>;
 
 export const ListRequisitionsQuerySchema = PaginationQuerySchema.extend({
   walletId: UuidV7Schema.optional(),
+  fileId: UuidV7Schema.optional(),
   status: RequisitionStatusSchema.optional(),
 });
 export type ListRequisitionsQuery = z.infer<typeof ListRequisitionsQuerySchema>;
@@ -120,9 +139,14 @@ export type RequisitionDecisionDto = z.infer<typeof RequisitionDecisionDtoSchema
 
 export const RequisitionDtoSchema = z.object({
   id: UuidV7Schema,
+  /** Human-readable, from the numbering service. */
+  number: z.string(),
   walletId: UuidV7Schema,
+  fileId: UuidV7Schema.nullable(),
   requestedBy: UuidV7Schema.nullable(),
-  amountMinor: z.number().int(),
+  requestedAmountMinor: z.number().int(),
+  /** Null until approved; disbursing pays this, or the requested amount when null. */
+  approvedAmountMinor: z.number().int().nullable(),
   purpose: z.string(),
   status: RequisitionStatusSchema,
   decisions: z.array(RequisitionDecisionDtoSchema),
@@ -173,13 +197,16 @@ export type ExpenseCategoryListDto = z.infer<typeof ExpenseCategoryListDtoSchema
 // ---------- expenses ----------
 
 export const CreateExpenseRequestSchema = z.strictObject({
-  walletId: UuidV7Schema,
+  /** Defaults to your own wallet, opened on first use. */
+  walletId: UuidV7Schema.optional(),
   categoryId: UuidV7Schema,
   amountMinor: PositiveMoneySchema,
   description: TextSchema,
   /** The file this cost belongs to. Files have no table yet, so the id is stored as given. */
   fileId: UuidV7Schema.optional(),
   clientId: UuidV7Schema.optional(),
+  /** When the money was spent; today (office time) when omitted, never in the future. */
+  spentOn: CalendarDateSchema.optional(),
 });
 export type CreateExpenseRequest = z.infer<typeof CreateExpenseRequestSchema>;
 
@@ -192,17 +219,23 @@ export const ListExpensesQuerySchema = PaginationQuerySchema.extend({
   clientId: UuidV7Schema.optional(),
   categoryId: UuidV7Schema.optional(),
   status: z.enum(['recorded', 'voided']).optional(),
-});
+  /** Inclusive range on `spentOn`. */
+  from: CalendarDateSchema.optional(),
+  to: CalendarDateSchema.optional(),
+}).refine(dateRangeOk, DATE_RANGE_MESSAGE);
 export type ListExpensesQuery = z.infer<typeof ListExpensesQuerySchema>;
 
 export const ExpenseDtoSchema = z.object({
   id: UuidV7Schema,
+  /** Human-readable, from the numbering service. */
+  number: z.string(),
   walletId: UuidV7Schema,
   categoryId: UuidV7Schema,
   categoryToken: z.string(),
   categoryName: z.string(),
   amountMinor: z.number().int(),
   description: z.string(),
+  spentOn: CalendarDateSchema,
   fileId: UuidV7Schema.nullable(),
   clientId: UuidV7Schema.nullable(),
   status: z.enum(['recorded', 'voided']),
@@ -216,12 +249,21 @@ export type ExpenseDto = z.infer<typeof ExpenseDtoSchema>;
 export const ExpenseListDtoSchema = createPaginatedResponseSchema(ExpenseDtoSchema);
 export type ExpenseListDto = z.infer<typeof ExpenseListDtoSchema>;
 
-export const ExpenseTotalsQuerySchema = z.object({ fileId: UuidV7Schema });
+export const ExpenseTotalsQuerySchema = z
+  .object({
+    fileId: UuidV7Schema,
+    /** Inclusive range on `spentOn`. */
+    from: CalendarDateSchema.optional(),
+    to: CalendarDateSchema.optional(),
+  })
+  .refine(dateRangeOk, DATE_RANGE_MESSAGE);
 export type ExpenseTotalsQuery = z.infer<typeof ExpenseTotalsQuerySchema>;
 
 /** Totals of non-voided expenses per category for one file: what `EXP_<TOKEN>` resolves to. */
 export const ExpenseTotalsDtoSchema = z.object({
   fileId: UuidV7Schema,
+  from: CalendarDateSchema.nullable(),
+  to: CalendarDateSchema.nullable(),
   categories: z.array(
     z.object({
       categoryId: UuidV7Schema,

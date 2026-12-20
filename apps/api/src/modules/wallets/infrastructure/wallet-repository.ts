@@ -69,11 +69,16 @@ export class DrizzleWalletRepository implements WalletRepositoryPort {
     return row ?? null;
   }
 
-  async findWalletByOwner(office: OfficeRef, membershipId: string): Promise<WalletRecord | null> {
-    const [row] = await this.db
+  async findWalletByOwner(
+    office: OfficeRef,
+    membershipId: string,
+    tx?: TransactionContext,
+  ): Promise<WalletRecord | null> {
+    const query = resolveDbExecutor(this.db, tx)
       .select(walletColumns)
       .from(wallets)
       .where(and(walletScope(office), eq(wallets.ownerMembershipId, membershipId)));
+    const [row] = tx ? await query.for('update') : await query;
     return row ?? null;
   }
 
@@ -154,9 +159,11 @@ export class DrizzleWalletRepository implements WalletRepositoryPort {
   async insertRequisition(
     office: OfficeRef,
     requisition: {
+      readonly number: string;
       readonly walletId: string;
+      readonly fileId: string | null;
       readonly requestedBy: string | null;
-      readonly amountMinor: number;
+      readonly requestedAmountMinor: number;
       readonly purpose: string;
     },
     tx: TransactionContext,
@@ -191,11 +198,12 @@ export class DrizzleWalletRepository implements WalletRepositoryPort {
 
   async listRequisitions(
     office: OfficeRef,
-    { page, pageSize, walletId, status }: RequisitionQuery,
+    { page, pageSize, walletId, fileId, status }: RequisitionQuery,
   ): Promise<Page<RequisitionRecord>> {
     const where = and(
       requisitionScope(office),
       walletId ? eq(requisitions.walletId, walletId) : undefined,
+      fileId ? eq(requisitions.fileId, fileId) : undefined,
       status ? eq(requisitions.status, status) : undefined,
     );
     const [rows, [total]] = await Promise.all([
@@ -223,20 +231,26 @@ export class DrizzleWalletRepository implements WalletRepositoryPort {
       readonly decision: 'approve' | 'reject';
       readonly decidedBy: string | null;
       readonly reason: string | null;
+      readonly approvedAmountMinor?: number | null;
     },
     status: 'approved' | 'rejected',
     tx: TransactionContext,
   ): Promise<void> {
     const executor = resolveDbExecutor(this.db, tx);
+    const { approvedAmountMinor, ...decisionRow } = decision;
     await executor.insert(requisitionDecisions).values({
-      ...decision,
+      ...decisionRow,
       requisitionId,
       tenantId: office.tenantId,
       officeId: office.officeId,
     });
     await executor
       .update(requisitions)
-      .set({ status })
+      .set(
+        approvedAmountMinor === undefined || approvedAmountMinor === null
+          ? { status }
+          : { status, approvedAmountMinor },
+      )
       .where(and(requisitionScope(office), eq(requisitions.id, requisitionId)));
   }
 
@@ -286,9 +300,12 @@ function toRequisition(
 ): RequisitionRecord {
   return {
     id: row.id,
+    number: row.number,
     walletId: row.walletId,
+    fileId: row.fileId,
     requestedBy: row.requestedBy,
-    amountMinor: row.amountMinor,
+    requestedAmountMinor: row.requestedAmountMinor,
+    approvedAmountMinor: row.approvedAmountMinor,
     purpose: row.purpose,
     status: row.status,
     disbursedBy: row.disbursedBy,

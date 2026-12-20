@@ -5,7 +5,7 @@ import type {
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, ForbiddenError, ValidationError } from '../../../shared/errors.js';
-import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import {
   type PageQuery,
   settlementAmount,
@@ -13,9 +13,10 @@ import {
   walletNotFound,
 } from '../domain/wallets.js';
 import type { OfficeDecision } from './decision.js';
+import type { NumberDeps } from './numbers.js';
 import type { WalletLedger } from './wallet-ledger.js';
 
-export interface WalletUseCaseDeps {
+export interface WalletUseCaseDeps extends NumberDeps {
   readonly wallets: WalletRepositoryPort;
   readonly ledger: WalletLedger;
   readonly unitOfWork: UnitOfWorkPort;
@@ -185,19 +186,60 @@ export class AdjustWalletUseCase {
   }
 }
 
-/** The wallet must belong to the actor: requisitions and expenses are made on one's own wallet. */
-export async function requireOwnWallet(
-  wallets: WalletRepositoryPort,
+/**
+ * The actor's wallet for a requisition or expense. With `walletId` it must be their own
+ * (`403 NOT_WALLET_OWNER`); without, their wallet in this office is used and opened on
+ * first use. The unique index on `(office, owner)` makes two first requests safe: the
+ * loser of the insert reads the winner's row. Locks the wallet row.
+ */
+export async function ensureOwnWallet(
+  deps: Pick<WalletUseCaseDeps, 'wallets' | 'auditLog'>,
   decision: OfficeDecision,
-  walletId: string,
-  tx?: Parameters<WalletRepositoryPort['findWallet']>[2],
+  walletId: string | undefined,
+  tx: TransactionContext,
 ) {
-  const wallet = await wallets.findWallet(decision.scope, walletId, tx);
+  const owner = decision.actorMembershipId;
+  if (walletId) {
+    const wallet = await deps.wallets.findWallet(decision.scope, walletId, tx);
+    if (!wallet) {
+      throw walletNotFound();
+    }
+    if (wallet.ownerMembershipId !== owner) {
+      throw new ForbiddenError('NOT_WALLET_OWNER', 'You can only use your own wallet');
+    }
+    return wallet;
+  }
+  if (!owner) {
+    throw new ForbiddenError('NOT_WALLET_OWNER', 'Only an office member has a wallet');
+  }
+  const existing = await deps.wallets.findWalletByOwner(decision.scope, owner, tx);
+  if (existing) {
+    return existing;
+  }
+  const created = await deps.wallets.insertWallet(
+    decision.scope,
+    { ownerMembershipId: owner, name: 'Wallet' },
+    tx,
+  );
+  if (created) {
+    await deps.auditLog.record(
+      {
+        actorUserId: decision.actorUserId,
+        tenantId: decision.scope.tenantId,
+        officeId: decision.scope.officeId,
+        scopeType: 'office',
+        action: 'office.wallet.created',
+        targetType: 'wallet',
+        targetId: created.id,
+        metadata: { actorMembershipId: owner, ownerMembershipId: owner, firstUse: true },
+      },
+      tx,
+    );
+  }
+  // Lost the race: the other transaction's wallet exists once it commits, and this read waits for it.
+  const wallet = created ?? (await deps.wallets.findWalletByOwner(decision.scope, owner, tx));
   if (!wallet) {
     throw walletNotFound();
-  }
-  if (wallet.ownerMembershipId !== decision.actorMembershipId) {
-    throw new ForbiddenError('NOT_WALLET_OWNER', 'You can only use your own wallet');
   }
   return wallet;
 }

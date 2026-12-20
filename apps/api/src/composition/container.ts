@@ -591,10 +591,33 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const receiveStock = new ReceiveStockUseCase(stockDeps);
   const listStockMovements = new ListStockMovementsUseCase(stockDeps);
   const listLowStock = new ListLowStockUseCase(stockDeps);
+  const listProducts = new ListProductsUseCase(productDeps);
+  const getProduct = new GetProductUseCase(productDeps);
+  const createProduct = new CreateProductUseCase(productDeps);
+  const updateProduct = new UpdateProductUseCase(productDeps);
+  const archiveProduct = new ArchiveProductUseCase(productDeps);
+  const addVariant = new AddVariantUseCase(productDeps);
+  const updateVariant = new UpdateVariantUseCase(productDeps);
+  const archiveVariant = new ArchiveVariantUseCase(productDeps);
+  const imageDeps = { ...productDeps, logger };
+  const requestImageUpload = new RequestImageUploadUseCase(imageDeps);
+  const confirmProductImage = new ConfirmProductImageUseCase(imageDeps);
+  const reorderProductImages = new ReorderProductImagesUseCase(imageDeps);
+  const updateProductImage = new UpdateProductImageUseCase(imageDeps);
+  const deleteProductImage = new DeleteProductImageUseCase(imageDeps);
+
+  const numberingService = new NumberingService(new DrizzleNumberingCounterRepository(db));
   const walletRepo = new DrizzleWalletRepository(db);
   const expenseRepo = new DrizzleExpenseRepository(db);
   const walletLedger = new WalletLedger(walletRepo);
-  const walletDeps = { wallets: walletRepo, ledger: walletLedger, unitOfWork, auditLog };
+  const walletDeps = {
+    wallets: walletRepo,
+    ledger: walletLedger,
+    unitOfWork,
+    auditLog,
+    moduleConfig: moduleConfigRepo,
+    numbering: numberingService,
+  };
   const expenseDeps = { ...walletDeps, expenses: expenseRepo };
   const walletUseCases = {
     createWallet: new CreateWalletUseCase(walletDeps),
@@ -619,22 +642,6 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     voidExpense: new VoidExpenseUseCase(expenseDeps),
     getExpenseTotals: new GetExpenseTotalsUseCase(expenseDeps),
   };
-  const listProducts = new ListProductsUseCase(productDeps);
-  const getProduct = new GetProductUseCase(productDeps);
-  const createProduct = new CreateProductUseCase(productDeps);
-  const updateProduct = new UpdateProductUseCase(productDeps);
-  const archiveProduct = new ArchiveProductUseCase(productDeps);
-  const addVariant = new AddVariantUseCase(productDeps);
-  const updateVariant = new UpdateVariantUseCase(productDeps);
-  const archiveVariant = new ArchiveVariantUseCase(productDeps);
-  const imageDeps = { ...productDeps, logger };
-  const requestImageUpload = new RequestImageUploadUseCase(imageDeps);
-  const confirmProductImage = new ConfirmProductImageUseCase(imageDeps);
-  const reorderProductImages = new ReorderProductImagesUseCase(imageDeps);
-  const updateProductImage = new UpdateProductImageUseCase(imageDeps);
-  const deleteProductImage = new DeleteProductImageUseCase(imageDeps);
-
-  const numberingService = new NumberingService(new DrizzleNumberingCounterRepository(db));
   const orderRepo = new DrizzleOrderRepository(db);
   const customerRepo = new DrizzleCustomerRepository(db);
   const orderDeps = {

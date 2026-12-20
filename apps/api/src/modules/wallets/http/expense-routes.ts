@@ -97,7 +97,7 @@ const totalsRoute = createRoute({
   method: 'get',
   path: `${PREFIX}/expenses/totals`,
   tags: ['Expenses'],
-  summary: 'Expense totals per category for one file',
+  summary: 'Expense totals per category for one file, optionally within a date range',
   request: { params: OfficeParamsSchema, query: ExpenseTotalsQuerySchema },
   responses: { 200: json(ExpenseTotalsDtoSchema, 'Totals'), ...errors },
 });
@@ -199,8 +199,8 @@ export function createExpenseRouter(
 
   router.openapi(totalsRoute, async (c) => {
     const decision = c.get('authzDecision') as OfficeDecision;
-    const { fileId } = c.req.valid('query');
-    const totals = await deps.getExpenseTotals.execute({ decision, fileId });
+    const { fileId, from, to } = c.req.valid('query');
+    const totals = await deps.getExpenseTotals.execute({ decision, fileId, from, to });
     return c.json({ ...totals, categories: [...totals.categories] }, 200);
   });
 

@@ -136,7 +136,7 @@ const rejectRoute = createRoute({
   method: 'post',
   path: `${PREFIX}/requisitions/{requisitionId}/reject`,
   tags: ['Requisitions'],
-  summary: 'Reject a pending requisition',
+  summary: 'Reject a pending or approved requisition',
   request: { params: RequisitionParamsSchema, body: body(RejectRequisitionRequestSchema) },
   responses: { 200: json(RequisitionDtoSchema, 'Rejected'), ...errors },
 });
@@ -272,8 +272,13 @@ export function createWalletRouter(
   router.openapi(approveRoute, async (c) => {
     const decision = c.get('authzDecision') as OfficeDecision;
     const { requisitionId } = c.req.valid('param');
-    const { note } = c.req.valid('json');
-    const result = await deps.approveRequisition.execute({ decision, requisitionId, note });
+    const { note, approvedAmountMinor } = c.req.valid('json');
+    const result = await deps.approveRequisition.execute({
+      decision,
+      requisitionId,
+      note,
+      approvedAmountMinor,
+    });
     return c.json(toRequisitionDto(result), 200);
   });
 

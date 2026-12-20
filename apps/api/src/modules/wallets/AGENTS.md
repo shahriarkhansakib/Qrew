@@ -11,10 +11,10 @@ Staff wallets, requisitions, expense categories and expenses for the `wallets` a
 - [http/wallet-routes.ts](http/wallet-routes.ts) (module `wallets`), under `/api/v1/tenants/{tenantId}/offices/{officeId}`:
   - `POST /wallets` `{ ownerMembershipId, name? }` (`office.wallet.create`; the owner must be an active office member, one wallet per member: `409 WALLET_EXISTS`), `GET /wallets`, `GET /wallets/{walletId}`, `GET /wallets/{walletId}/statement` (`office.wallet.read`; the statement is newest first and carries the balance)
   - `POST /wallets/{walletId}/settlements` `{ kind: return | reimbursement, amountMinor, note? }` (`office.wallet.settle`), `POST /wallets/{walletId}/adjustments` `{ amountMinor (signed), reason }` (`office.wallet.adjust`; no reason: `422`)
-  - `POST /requisitions` `{ walletId, amountMinor, purpose }` (`office.requisition.create`), `GET /requisitions?walletId&status` (`office.requisition.read`), `POST /requisitions/{id}/approve` / `reject` / `disburse` (`office.requisition.approve` / `reject` / `disburse`)
+  - `POST /requisitions` `{ walletId?, amountMinor, purpose, fileId? }` (`office.requisition.create`; the DTO shows `number`, `requestedAmountMinor`, `approvedAmountMinor`), `GET /requisitions?walletId&fileId&status` (`office.requisition.read`), `POST /requisitions/{id}/approve` `{ approvedAmountMinor?, note? }` / `reject` `{ reason }` / `disburse` (`office.requisition.approve` / `reject` / `disburse`)
 - [http/expense-routes.ts](http/expense-routes.ts) (module `expenses`):
   - `POST /expense-categories`, `PATCH /expense-categories/{id}`, `POST /expense-categories/{id}/archive` (`office.expense_category.manage`), `GET /expense-categories` (`office.expense_category.read`)
-  - `POST /expenses` (`office.expense.create`), `GET /expenses?walletId&fileId&clientId&categoryId&status`, `GET /expenses/totals?fileId` (`office.expense.read`), `POST /expenses/{id}/void` `{ reason }` (`office.expense.void`)
+  - `POST /expenses` `{ walletId?, categoryId, amountMinor, description, fileId?, clientId?, spentOn? }` (`office.expense.create`), `GET /expenses?walletId&fileId&clientId&categoryId&status&from&to`, `GET /expenses/totals?fileId&from&to` (`office.expense.read`), `POST /expenses/{id}/void` `{ reason }` (`office.expense.void`)
 - [index.ts](index.ts) is the only import path for other modules.
 
 ## How
@@ -22,7 +22,7 @@ Staff wallets, requisitions, expense categories and expenses for the `wallets` a
 - **The balance is the ledger.** Nothing stores it: it is `sum(amount_minor)` of the wallet's `wallet_transactions`. `WalletLedger.post` first locks the wallet row (`FOR UPDATE`), reads the sum and appends the entry with its `balance_after_minor`, so parallel writes line up and the statement always adds up. Entries are signed (credit `+`, debit `-`) and never updated or deleted. Wallets may go negative.
 - **Entry kinds:** `disbursement` (+, once per requisition), `expense` (-), `expense_void` (+, at most once per expense, a unique index), `return` (-, staff hands cash back), `reimbursement` (+, the office pays staff), `adjustment` (either way, reason required).
 - **Requisitions:** `pending → approved | rejected → disbursed`. Approve, reject and disburse are separate permissions and each is audited. The decision is a `requisition_decisions` row with a `step` (always 1 today), so a configurable chain adds steps and thresholds without a schema change. A wrong state answers `409 REQUISITION_STATE_CONFLICT`.
-- **Own wallet only.** A requisition or expense is made on the actor's own wallet (`403 NOT_WALLET_OWNER`); an owner's or accountant's wallet pays for office costs.
+- **Own wallet only, opened on first use.** A requisition or expense is made on the actor's own wallet (`403 NOT_WALLET_OWNER` for another's); without `walletId` the wallet is created in the same transaction when the member has none (`ensureOwnWallet`; the `(office, owner)` unique index makes a race safe). `POST /wallets` stays for managers.
 - **Categories:** the token is upper case (`FUEL`, read as `EXP_FUEL`), unique per office (`409 CATEGORY_TOKEN_TAKEN`). Expenses point at the category id, so renaming a token keeps history. Categories are archived, never deleted; an archived one takes no new expenses (`409 CATEGORY_ARCHIVED`).
 - **Expense totals** (`ExpenseTotalsPort.totalsByCategoryForFile`) sum non-voided expenses per category for one file.
 - **Scope:** every repository method takes `{ tenantId, officeId }`; composite FKs tie each table to its office. Routes authorize at office scope, then check the module (`403 MODULE_NOT_ENABLED`).
@@ -34,5 +34,6 @@ Staff wallets, requisitions, expense categories and expenses for the `wallets` a
 ## Why
 
 - A ledger with a lock beats a stored balance: there is nothing to drift, and a void is a visible reversing entry.
-- `file_id` on expenses has no foreign key: the files table does not exist yet (`ops_files`). Add the FK when it does.
+- `file_id` on expenses and requisitions has no foreign key: the files table does not exist yet (`ops_files`, #112 adds the FKs). A requisition's client comes from its file. Receipts are out of scope.
+- Expenses point at their category and client with `ON DELETE RESTRICT`, so deleting either can never remove an expense and change a balance.
 - System roles hold none of the new permissions yet: grant them through custom roles until the owner decides which system roles get them.

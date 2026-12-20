@@ -1,5 +1,5 @@
 {
-  "id": "09d5bc9e-cd86-45fc-9b19-d1467fce4198",
+  "id": "946b3153-78ac-4700-aed9-8c4927eac30b",
   "prevId": "12af6494-259b-4a4e-adad-ebf6bec34b54",
   "version": "7",
   "dialect": "postgresql",
@@ -5426,6 +5426,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "number": {
+          "name": "number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "wallet_id": {
           "name": "wallet_id",
           "type": "uuid",
@@ -5447,6 +5453,12 @@
         "description": {
           "name": "description",
           "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "spent_on": {
+          "name": "spent_on",
+          "type": "date",
           "primaryKey": false,
           "notNull": true
         },
@@ -5543,6 +5555,33 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "spent_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "expenses_number_idx": {
+          "name": "expenses_number_idx",
+          "columns": [
+            {
+              "expression": "office_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -5625,7 +5664,7 @@
             "office_id",
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         },
         "expenses_client_fk": {
@@ -5642,7 +5681,7 @@
             "office_id",
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
@@ -5785,11 +5824,23 @@
           "primaryKey": false,
           "notNull": true
         },
+        "number": {
+          "name": "number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "wallet_id": {
           "name": "wallet_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "file_id": {
+          "name": "file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "requested_by": {
           "name": "requested_by",
@@ -5797,11 +5848,17 @@
           "primaryKey": false,
           "notNull": false
         },
-        "amount_minor": {
-          "name": "amount_minor",
+        "requested_amount_minor": {
+          "name": "requested_amount_minor",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "approved_amount_minor": {
+          "name": "approved_amount_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         },
         "purpose": {
           "name": "purpose",
@@ -5884,6 +5941,48 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "requisitions_file_idx": {
+          "name": "requisitions_file_idx",
+          "columns": [
+            {
+              "expression": "office_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "file_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "requisitions_number_idx": {
+          "name": "requisitions_number_idx",
+          "columns": [
+            {
+              "expression": "office_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -5921,7 +6020,11 @@
       "checkConstraints": {
         "requisitions_amount_check": {
           "name": "requisitions_amount_check",
-          "value": "\"requisitions\".\"amount_minor\" > 0"
+          "value": "\"requisitions\".\"requested_amount_minor\" > 0"
+        },
+        "requisitions_approved_amount_check": {
+          "name": "requisitions_approved_amount_check",
+          "value": "\"requisitions\".\"approved_amount_minor\" IS NULL OR \"requisitions\".\"approved_amount_minor\" > 0"
         }
       },
       "isRLSEnabled": false

@@ -6,7 +6,8 @@ import {
   requisitionStateConflict,
 } from '../domain/wallets.js';
 import type { OfficeDecision } from './decision.js';
-import { requireOwnWallet, type WalletUseCaseDeps } from './wallets.js';
+import { takeNumber } from './numbers.js';
+import { ensureOwnWallet, type WalletUseCaseDeps } from './wallets.js';
 
 /** Only the first step exists today; a chain adds steps, so every decision names its step. */
 const FIRST_STEP = 1;
@@ -40,13 +41,16 @@ export class CreateRequisitionUseCase {
   execute(input: { decision: OfficeDecision; request: CreateRequisitionRequest }) {
     const { decision, request } = input;
     return this.deps.unitOfWork.execute(async (tx) => {
-      await requireOwnWallet(this.deps.wallets, decision, request.walletId, tx);
+      const wallet = await ensureOwnWallet(this.deps, decision, request.walletId, tx);
+      const number = await takeNumber(this.deps, 'requisition', decision.scope, tx);
       const requisition = await this.deps.wallets.insertRequisition(
         decision.scope,
         {
-          walletId: request.walletId,
+          number,
+          walletId: wallet.id,
+          fileId: request.fileId ?? null,
           requestedBy: decision.actorMembershipId,
-          amountMinor: request.amountMinor,
+          requestedAmountMinor: request.amountMinor,
           purpose: request.purpose,
         },
         tx,
@@ -57,7 +61,9 @@ export class CreateRequisitionUseCase {
         'office.requisition.created',
         requisition.id,
         {
-          walletId: request.walletId,
+          number,
+          walletId: wallet.id,
+          fileId: request.fileId ?? null,
           amountMinor: request.amountMinor,
         },
         tx,
@@ -83,6 +89,7 @@ abstract class DecideRequisition {
     requisitionId: string,
     outcome: 'approve' | 'reject',
     reason: string | null,
+    approvedAmountMinor: number | null = null,
   ) {
     return this.deps.unitOfWork.execute(async (tx) => {
       const requisition = await this.deps.wallets.findRequisition(
@@ -93,13 +100,23 @@ abstract class DecideRequisition {
       if (!requisition) {
         throw requisitionNotFound();
       }
-      if (requisition.status !== 'pending') {
+      // Approving needs a pending requisition; rejecting also works until it is disbursed.
+      const decidable =
+        requisition.status === 'pending' ||
+        (outcome === 'reject' && requisition.status === 'approved');
+      if (!decidable) {
         throw requisitionStateConflict(outcome, requisition.status);
       }
       await this.deps.wallets.recordDecision(
         decision.scope,
         requisitionId,
-        { step: FIRST_STEP, decision: outcome, decidedBy: decision.actorMembershipId, reason },
+        {
+          step: requisition.decisions.length + FIRST_STEP,
+          decision: outcome,
+          decidedBy: decision.actorMembershipId,
+          reason,
+          approvedAmountMinor,
+        },
         outcome === 'approve' ? 'approved' : 'rejected',
         tx,
       );
@@ -110,7 +127,8 @@ abstract class DecideRequisition {
         requisitionId,
         {
           walletId: requisition.walletId,
-          amountMinor: requisition.amountMinor,
+          requestedAmountMinor: requisition.requestedAmountMinor,
+          approvedAmountMinor,
           reason,
         },
         tx,
@@ -125,8 +143,19 @@ abstract class DecideRequisition {
 }
 
 export class ApproveRequisitionUseCase extends DecideRequisition {
-  execute(input: { decision: OfficeDecision; requisitionId: string; note?: string }) {
-    return this.decide(input.decision, input.requisitionId, 'approve', input.note ?? null);
+  execute(input: {
+    decision: OfficeDecision;
+    requisitionId: string;
+    note?: string;
+    approvedAmountMinor?: number;
+  }) {
+    return this.decide(
+      input.decision,
+      input.requisitionId,
+      'approve',
+      input.note ?? null,
+      input.approvedAmountMinor ?? null,
+    );
   }
 }
 
@@ -153,10 +182,11 @@ export class DisburseRequisitionUseCase {
       if (requisition.status !== 'approved') {
         throw requisitionStateConflict('disburse', requisition.status);
       }
+      const payout = requisition.approvedAmountMinor ?? requisition.requestedAmountMinor;
       const entry = await this.deps.ledger.post(tx, decision.scope, {
         walletId: requisition.walletId,
         kind: 'disbursement',
-        amountMinor: requisition.amountMinor,
+        amountMinor: payout,
         requisitionId,
         performedBy: decision.actorMembershipId,
       });
@@ -173,7 +203,7 @@ export class DisburseRequisitionUseCase {
         requisitionId,
         {
           walletId: requisition.walletId,
-          amountMinor: requisition.amountMinor,
+          amountMinor: payout,
           transactionId: entry.id,
         },
         tx,

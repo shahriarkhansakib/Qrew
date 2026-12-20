@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -45,9 +46,15 @@ export const requisitions = pgTable(
     id: uuid('id').primaryKey().$defaultFn(generateId),
     tenantId: uuid('tenant_id').notNull(),
     officeId: uuid('office_id').notNull(),
+    /** From the numbering service (scope `requisitions`), such as `REQ-0001`. */
+    number: text('number').notNull(),
     walletId: uuid('wallet_id').notNull(),
+    /** The ops file this money is for. Files have no table yet, so there is no FK. */
+    fileId: uuid('file_id'),
     requestedBy: uuid('requested_by'),
-    amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
+    requestedAmountMinor: bigint('requested_amount_minor', { mode: 'number' }).notNull(),
+    /** Set on approval; disbursing pays this, or the requested amount while null. */
+    approvedAmountMinor: bigint('approved_amount_minor', { mode: 'number' }),
     purpose: text('purpose').notNull(),
     status: text('status', { enum: ['pending', 'approved', 'rejected', 'disbursed'] })
       .notNull()
@@ -65,7 +72,13 @@ export const requisitions = pgTable(
     unique('requisitions_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
     index('requisitions_office_status_idx').on(t.officeId, t.status, t.id),
     index('requisitions_wallet_idx').on(t.walletId, t.id),
-    check('requisitions_amount_check', sql`${t.amountMinor} > 0`),
+    index('requisitions_file_idx').on(t.officeId, t.fileId),
+    index('requisitions_number_idx').on(t.officeId, t.number),
+    check('requisitions_amount_check', sql`${t.requestedAmountMinor} > 0`),
+    check(
+      'requisitions_approved_amount_check',
+      sql`${t.approvedAmountMinor} IS NULL OR ${t.approvedAmountMinor} > 0`,
+    ),
   ],
 );
 
@@ -80,6 +93,7 @@ export const requisitionDecisions = pgTable(
     tenantId: uuid('tenant_id').notNull(),
     officeId: uuid('office_id').notNull(),
     requisitionId: uuid('requisition_id').notNull(),
+    /** The nth decision on this requisition (1 today; a chain gives each approver a step). */
     step: integer('step').notNull().default(1),
     decision: text('decision', { enum: ['approve', 'reject'] }).notNull(),
     decidedBy: uuid('decided_by'),
@@ -127,10 +141,14 @@ export const expenses = pgTable(
     id: uuid('id').primaryKey().$defaultFn(generateId),
     tenantId: uuid('tenant_id').notNull(),
     officeId: uuid('office_id').notNull(),
+    /** From the numbering service (scope `expenses`), such as `EXP-0001`. */
+    number: text('number').notNull(),
     walletId: uuid('wallet_id').notNull(),
     categoryId: uuid('category_id').notNull(),
     amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
     description: text('description').notNull(),
+    /** The day the money was spent (office time); never in the future. */
+    spentOn: date('spent_on', { mode: 'string' }).notNull(),
     /** The ops file this cost belongs to. Files have no table yet, so there is no FK. */
     fileId: uuid('file_id'),
     clientId: uuid('client_id'),
@@ -157,15 +175,16 @@ export const expenses = pgTable(
         expenseCategories.officeId,
         expenseCategories.id,
       ],
-    }).onDelete('cascade'),
+    }).onDelete('restrict'),
     foreignKey({
       name: 'expenses_client_fk',
       columns: [t.tenantId, t.officeId, t.clientId],
       foreignColumns: [customers.tenantId, customers.officeId, customers.id],
-    }).onDelete('cascade'),
+    }).onDelete('restrict'),
     unique('expenses_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
     index('expenses_wallet_idx').on(t.officeId, t.walletId, t.id),
-    index('expenses_file_idx').on(t.officeId, t.fileId),
+    index('expenses_file_idx').on(t.officeId, t.fileId, t.spentOn),
+    index('expenses_number_idx').on(t.officeId, t.number),
     index('expenses_client_idx').on(t.officeId, t.clientId),
     index('expenses_category_idx').on(t.officeId, t.categoryId),
     check('expenses_amount_check', sql`${t.amountMinor} > 0`),

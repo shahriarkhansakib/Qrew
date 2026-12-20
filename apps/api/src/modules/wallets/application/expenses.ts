@@ -5,6 +5,7 @@ import type {
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, ValidationError } from '../../../shared/errors.js';
+import { getTodayDateString } from '../../../shared/timezone.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import {
   categoryNotFound,
@@ -15,10 +16,11 @@ import {
 } from '../domain/expenses.js';
 import type { WalletRepositoryPort } from '../domain/wallets.js';
 import type { OfficeDecision } from './decision.js';
+import { type NumberDeps, takeNumber } from './numbers.js';
 import type { WalletLedger } from './wallet-ledger.js';
-import { requireOwnWallet } from './wallets.js';
+import { ensureOwnWallet } from './wallets.js';
 
-export interface ExpenseUseCaseDeps {
+export interface ExpenseUseCaseDeps extends NumberDeps {
   readonly expenses: ExpenseRepositoryPort;
   readonly wallets: WalletRepositoryPort;
   readonly ledger: WalletLedger;
@@ -170,7 +172,14 @@ export class CreateExpenseUseCase {
     const { decision, request } = input;
     const office = decision.scope;
     return this.deps.unitOfWork.execute(async (tx) => {
-      await requireOwnWallet(this.deps.wallets, decision, request.walletId, tx);
+      const today = getTodayDateString();
+      const spentOn = request.spentOn ?? today;
+      if (spentOn > today) {
+        throw new ValidationError('Request validation failed', [
+          { field: 'spentOn', message: 'The date cannot be in the future', code: 'date_in_future' },
+        ]);
+      }
+      const wallet = await ensureOwnWallet(this.deps, decision, request.walletId, tx);
       const category = await this.deps.expenses.findCategory(office, request.categoryId, tx);
       if (!category) {
         throw categoryNotFound();
@@ -183,10 +192,13 @@ export class CreateExpenseUseCase {
           { field: 'clientId', message: 'Client not found', code: 'client_not_found' },
         ]);
       }
+      const number = await takeNumber(this.deps, 'expense', office, tx);
       const expense = await this.deps.expenses.insertExpense(
         office,
         {
-          walletId: request.walletId,
+          number,
+          spentOn,
+          walletId: wallet.id,
           categoryId: request.categoryId,
           amountMinor: request.amountMinor,
           description: request.description,
@@ -197,7 +209,7 @@ export class CreateExpenseUseCase {
         tx,
       );
       const entry = await this.deps.ledger.post(tx, office, {
-        walletId: request.walletId,
+        walletId: wallet.id,
         kind: 'expense',
         amountMinor: -request.amountMinor,
         expenseId: expense.id,
@@ -285,11 +297,12 @@ export class VoidExpenseUseCase {
 export class GetExpenseTotalsUseCase {
   constructor(private readonly deps: ExpenseUseCaseDeps) {}
 
-  async execute(input: { decision: OfficeDecision; fileId: string }) {
+  async execute(input: { decision: OfficeDecision; fileId: string; from?: string; to?: string }) {
     const categories = await this.deps.expenses.totalsByCategoryForFile(
       input.decision.scope,
       input.fileId,
+      { from: input.from, to: input.to },
     );
-    return { fileId: input.fileId, categories };
+    return { fileId: input.fileId, from: input.from ?? null, to: input.to ?? null, categories };
   }
 }
