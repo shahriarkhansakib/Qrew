@@ -105,7 +105,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/modules`,
         {
-          granted: ['products', 'inventory', 'customers', 'office_config'],
+          granted: ['products', 'inventory', 'clients', 'office_config'],
           allowModuleToggle: true,
         },
       );
@@ -113,7 +113,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
       expect(PlatformTenantModulesDtoSchema.parse(await tenantRes.json())).toEqual({
         tenantId: tenant.id,
         allowModuleToggle: true,
-        granted: ['customers', 'inventory', 'office_config', 'products'],
+        granted: ['clients', 'inventory', 'office_config', 'products'],
       });
 
       const officeRes = await request(
@@ -128,7 +128,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
       expect(PlatformOfficeModulesDtoSchema.parse(await officeRes.json())).toEqual({
         tenantId: tenant.id,
         officeId: office.id,
-        tenantGranted: ['customers', 'inventory', 'office_config', 'products'],
+        tenantGranted: ['clients', 'inventory', 'office_config', 'products'],
         granted: ['inventory', 'office_config', 'products'],
         enabled: ['inventory', 'office_config', 'products'],
       });
@@ -140,7 +140,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
       );
       expect(getTenant.status).toBe(200);
       expect(PlatformTenantModulesDtoSchema.parse(await getTenant.json()).granted).toEqual([
-        'customers',
+        'clients',
         'inventory',
         'office_config',
         'products',
@@ -211,14 +211,14 @@ describe('Platform module grants & dependency checks (#82)', () => {
       const { tenant, office } = await seedShop('cascade');
 
       await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-        granted: ['products', 'inventory', 'customers'],
+        granted: ['products', 'inventory', 'clients'],
       });
       await request(
         admin.cookie,
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
         {
-          granted: ['products', 'inventory', 'customers'],
+          granted: ['products', 'inventory', 'clients'],
         },
       );
 
@@ -227,7 +227,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/modules`,
         {
-          granted: ['customers'],
+          granted: ['clients'],
         },
       );
       expect(revokeRes.status).toBe(200);
@@ -237,14 +237,14 @@ describe('Platform module grants & dependency checks (#82)', () => {
           .select({ moduleKey: officeModuleGrants.moduleKey })
           .from(officeModuleGrants)
           .where(eq(officeModuleGrants.officeId, office.id)),
-      ).toEqual([{ moduleKey: 'customers' }]);
+      ).toEqual([{ moduleKey: 'clients' }]);
 
       expect(
         await harness.container.db
           .select({ moduleKey: officeModules.moduleKey })
           .from(officeModules)
           .where(eq(officeModules.officeId, office.id)),
-      ).toEqual([{ moduleKey: 'customers' }]);
+      ).toEqual([{ moduleKey: 'clients' }]);
 
       const cascadeLogs = await harness.container.db
         .select({
@@ -316,7 +316,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
       expect(res.status).toBe(409);
       const body = ApiErrorSchema.parse(await res.json());
       expect(body.error.code).toBe('MODULE_DEPENDENCY_MISSING');
-      expect(body.error.missingDependencies).toEqual(['customers', 'inventory', 'products']);
+      expect(body.error.missingDependencies).toEqual(['clients', 'inventory', 'products']);
     });
 
     it('returns 409 MODULE_HAS_DEPENDENTS at tenant, office grant, and enabled levels', async () => {

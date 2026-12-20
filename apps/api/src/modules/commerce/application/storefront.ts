@@ -379,7 +379,7 @@ export class StorefrontCheckoutUseCase {
           tenantId,
           officeId,
           scopeType: 'office',
-          action: 'office.crm.contact.created',
+          action: 'office.client.created',
           targetType: 'customer',
           targetId: customer.id,
           metadata: orderActorMetadata(actor),

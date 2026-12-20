@@ -34,10 +34,10 @@ export const MODULE_LABEL_DEFAULTS = {
     singular: 'Stock Item',
     plural: 'Inventory',
   },
-  customers: {
-    nav: 'Customers',
-    singular: 'Customer',
-    plural: 'Customers',
+  clients: {
+    nav: 'Clients',
+    singular: 'Client',
+    plural: 'Clients',
   },
   suppliers: {
     nav: 'Suppliers',
@@ -88,10 +88,8 @@ const InventoryLabelsSchema = buildLabelsSchema(
     keyof typeof MODULE_LABEL_DEFAULTS.inventory
   >,
 );
-const CustomersLabelsSchema = buildLabelsSchema(
-  Object.keys(MODULE_LABEL_DEFAULTS.customers) as Array<
-    keyof typeof MODULE_LABEL_DEFAULTS.customers
-  >,
+const ClientsLabelsSchema = buildLabelsSchema(
+  Object.keys(MODULE_LABEL_DEFAULTS.clients) as Array<keyof typeof MODULE_LABEL_DEFAULTS.clients>,
 );
 const SuppliersLabelsSchema = buildLabelsSchema(
   Object.keys(MODULE_LABEL_DEFAULTS.suppliers) as Array<
@@ -117,7 +115,7 @@ export const MODULE_LABELS_SCHEMAS = {
   orders: OrdersLabelsSchema,
   products: ProductsLabelsSchema,
   inventory: InventoryLabelsSchema,
-  customers: CustomersLabelsSchema,
+  clients: ClientsLabelsSchema,
   suppliers: SuppliersLabelsSchema,
   channels: ChannelsLabelsSchema,
   ops_files: OpsFilesLabelsSchema,
@@ -180,8 +178,8 @@ export type InventoryModuleConfig = z.infer<typeof InventoryModuleConfigSchema>;
 export const ProductsModuleConfigSchema = z.strictObject({
   labels: ProductsLabelsSchema.optional(),
 });
-export const CustomersModuleConfigSchema = z.strictObject({
-  labels: CustomersLabelsSchema.optional(),
+export const ClientsModuleConfigSchema = z.strictObject({
+  labels: ClientsLabelsSchema.optional(),
 });
 export const SuppliersModuleConfigSchema = z.strictObject({
   labels: SuppliersLabelsSchema.optional(),
@@ -204,7 +202,7 @@ export const MODULE_CONFIG_SCHEMAS: Readonly<Record<OfficeModuleKey, z.ZodType>>
   orders: OrdersModuleConfigSchema,
   inventory: InventoryModuleConfigSchema,
   products: ProductsModuleConfigSchema,
-  customers: CustomersModuleConfigSchema,
+  clients: ClientsModuleConfigSchema,
   suppliers: SuppliersModuleConfigSchema,
   channels: ChannelsModuleConfigSchema,
   ops_files: OpsFilesModuleConfigSchema,
@@ -236,7 +234,7 @@ export const TenantLabelsMapSchema = z.strictObject({
   orders: OrdersLabelsSchema.optional(),
   products: ProductsLabelsSchema.optional(),
   inventory: InventoryLabelsSchema.optional(),
-  customers: CustomersLabelsSchema.optional(),
+  clients: ClientsLabelsSchema.optional(),
   suppliers: SuppliersLabelsSchema.optional(),
   channels: ChannelsLabelsSchema.optional(),
   ops_files: OpsFilesLabelsSchema.optional(),

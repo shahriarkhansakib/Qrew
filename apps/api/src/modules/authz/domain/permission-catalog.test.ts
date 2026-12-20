@@ -120,8 +120,8 @@ function getSystemRolePermissions(
 
 describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
   describe('happy paths', () => {
-    it('bumps PERMISSION_CATALOG_VERSION as a minor version (2.1.0)', () => {
-      expect(PERMISSION_CATALOG_VERSION).toBe('2.1.0');
+    it('bumps PERMISSION_CATALOG_VERSION as a major version (3.0.0)', () => {
+      expect(PERMISSION_CATALOG_VERSION).toBe('3.0.0');
     });
 
     it('includes all Table A and Table B dot keys in PERMISSION_CATALOG and PERMISSIONS with unique codes/keys', () => {

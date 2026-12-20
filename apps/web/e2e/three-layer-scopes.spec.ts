@@ -304,8 +304,8 @@ test('enforces sub-platform login, office scope, forgot/reset password, ownershi
     await ownerPage.getByTestId(`add-office-custom-role-${teammate.email}`).click();
     await ownerPage.getByTestId('dialog-create-role-name').fill('Dhaka CRM Viewer');
     await ownerPage.getByTestId('dialog-create-role-key').fill(inlineOfficeRoleKey);
-    await ownerPage.getByTestId('dialog-create-role-perm-filter').fill('office.crm.contact.read');
-    await ownerPage.getByTestId('dialog-perm-checkbox-office.crm.contact.read').check();
+    await ownerPage.getByTestId('dialog-create-role-perm-filter').fill('office.client.read');
+    await ownerPage.getByTestId('dialog-perm-checkbox-office.client.read').check();
     await ownerPage.getByTestId('dialog-create-and-attach-btn').click();
     await expect(
       ownerPage.getByTestId(`dialog-attached-role-${inlineOfficeRoleKey}`),

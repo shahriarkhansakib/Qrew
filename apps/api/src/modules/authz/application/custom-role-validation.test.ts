@@ -32,7 +32,7 @@ function makeAuthzRepo(): AuthzRepositoryPort {
           permissions: [
             PERMISSIONS.OFFICE_PROFILE_READ,
             PERMISSIONS.OFFICE_ROLE_CREATE,
-            'office.crm.contact.read',
+            'office.client.read',
           ],
         };
       }
@@ -152,7 +152,7 @@ describe('validateAndResolveCustomRolePermissions (office-scope delegation)', ()
 
   it('allows delegating permissions held via active office role even when absent from tenant role', async () => {
     const resolved = await validateAndResolveCustomRolePermissions({
-      requestedPermissions: ['office.crm.contact.read', PERMISSIONS.OFFICE_PROFILE_READ],
+      requestedPermissions: ['office.client.read', PERMISSIONS.OFFICE_PROFILE_READ],
       roleScopeType: 'office',
       actorUserId: makeActor().userId,
       actorRoleKey: 'office-role-admin',
@@ -162,7 +162,7 @@ describe('validateAndResolveCustomRolePermissions (office-scope delegation)', ()
       membershipLookup,
     });
 
-    expect(resolved).toEqual(['office.crm.contact.read', PERMISSIONS.OFFICE_PROFILE_READ]);
+    expect(resolved).toEqual(['office.client.read', PERMISSIONS.OFFICE_PROFILE_READ]);
   });
 
   it('rejects delegating permissions absent from both tenant and office roles', async () => {

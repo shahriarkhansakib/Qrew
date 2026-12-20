@@ -103,11 +103,11 @@ export function createCustomerRouter(
   });
   const guard = createCommerceGuard(router, deps);
 
-  guard('GET', '/customers', PERMISSIONS.OFFICE_CRM_CONTACT_READ);
-  guard('GET', '/customers/:customerId', PERMISSIONS.OFFICE_CRM_CONTACT_READ);
-  guard('POST', '/customers', PERMISSIONS.OFFICE_CRM_CONTACT_CREATE);
-  guard('PATCH', '/customers/:customerId', PERMISSIONS.OFFICE_CRM_CONTACT_UPDATE);
-  guard('POST', '/customers/:customerId/archive', PERMISSIONS.OFFICE_CRM_CONTACT_ARCHIVE);
+  guard('GET', '/customers', PERMISSIONS.OFFICE_CLIENT_READ);
+  guard('GET', '/customers/:customerId', PERMISSIONS.OFFICE_CLIENT_READ);
+  guard('POST', '/customers', PERMISSIONS.OFFICE_CLIENT_CREATE);
+  guard('PATCH', '/customers/:customerId', PERMISSIONS.OFFICE_CLIENT_UPDATE);
+  guard('POST', '/customers/:customerId/archive', PERMISSIONS.OFFICE_CLIENT_ARCHIVE);
 
   router.openapi(listCustomersRoute, async (c) => {
     const decision = c.get('authzDecision') as OfficeDecision;

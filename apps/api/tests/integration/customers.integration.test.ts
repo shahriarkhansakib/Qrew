@@ -161,7 +161,7 @@ describe('Customers', () => {
     const logs = await harness.container.authzRepo.listAuditLogs({
       tenantId: asTenantId(tenantId),
     });
-    return logs.filter((log) => log.action.startsWith('office.crm.'));
+    return logs.filter((log) => log.action.startsWith('office.client.'));
   }
 
   describe('happy paths', () => {
@@ -206,9 +206,9 @@ describe('Customers', () => {
 
       const logs = await auditLogs(tenant.id);
       expect(logs.map((log) => log.action).sort()).toEqual([
-        'office.crm.contact.archived',
-        'office.crm.contact.created',
-        'office.crm.contact.updated',
+        'office.client.archived',
+        'office.client.created',
+        'office.client.updated',
       ]);
       // No personal data in the audit trail.
       expect(JSON.stringify(logs)).not.toContain('01711000001');

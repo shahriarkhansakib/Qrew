@@ -588,7 +588,7 @@ describe('AuthorizationEngine', () => {
     expect(isPermissionEligibleForCustomRole('tenant.owner.transfer', 'tenant')).toBe(false);
     expect(isPermissionEligibleForCustomRole('tenant.member.invite', 'tenant')).toBe(true);
     expect(isPermissionEligibleForCustomRole('tenant.member.invite', 'office')).toBe(false);
-    expect(isPermissionEligibleForCustomRole('office.crm.contact.read', 'office')).toBe(true);
+    expect(isPermissionEligibleForCustomRole('office.client.read', 'office')).toBe(true);
     expect(isPermissionEligibleForCustomRole('shared.audit.event.read', 'office')).toBe(true);
   });
 

@@ -3,7 +3,7 @@ import { UuidV7Schema } from './common.js';
 
 /** Active atomic office module keys (8 feature modules + 8 admin-panel/config modules). */
 export const ACTIVE_OFFICE_MODULE_KEYS = [
-  'customers',
+  'clients',
   'orders',
   'inventory',
   'products',
@@ -25,7 +25,6 @@ export const ACTIVE_OFFICE_MODULE_KEYS = [
 export const RESERVED_OFFICE_MODULE_KEYS = [
   'analytics',
   'reviews',
-  'crm',
   'finances',
   'invoices',
   'expenses',
@@ -56,8 +55,8 @@ export const OFFICE_MODULE_DEPENDENCIES: Readonly<
 > = {
   products: [],
   inventory: ['products'],
-  customers: [],
-  orders: ['products', 'inventory', 'customers'],
+  clients: [],
+  orders: ['products', 'inventory', 'clients'],
   channels: ['products', 'orders'],
   suppliers: ['products'],
   ops_files: [],
@@ -78,15 +77,14 @@ export const RESERVED_OFFICE_MODULE_DEPENDENCIES: Readonly<
 > = {
   analytics: ['orders', 'inventory'],
   reviews: ['products'],
-  crm: ['customers'],
   finances: [],
-  invoices: ['orders', 'customers'],
+  invoices: ['orders', 'clients'],
   expenses: ['finances'],
   wallets: [],
   delivery: ['orders'],
   returns: ['orders'],
   promotions: ['orders'],
-  quotations: ['customers'],
+  quotations: ['clients'],
 };
 
 /** Combined dependency map across active and reserved modules. */

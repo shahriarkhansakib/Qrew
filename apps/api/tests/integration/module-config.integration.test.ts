@@ -65,14 +65,7 @@ describe('per-module office configuration (#94)', () => {
 
   async function seedShop(
     slug: string,
-    modules: string[] = [
-      'office_config',
-      'products',
-      'inventory',
-      'customers',
-      'orders',
-      'channels',
-    ],
+    modules: string[] = ['office_config', 'products', 'inventory', 'clients', 'orders', 'channels'],
   ) {
     const { authzRepo, tenancyRepo, officeModuleRepo } = harness.container;
     const roles = await authzRepo.ensureSystemRolesSeeded();
@@ -218,7 +211,7 @@ describe('per-module office configuration (#94)', () => {
         expectedVersion: 0,
         labels: {
           orders: { nav: 'Tenant Orders', singular: 'Tenant Order' },
-          customers: { nav: 'Clients', singular: 'Client', plural: 'Clients' },
+          clients: { nav: 'Clients', singular: 'Client', plural: 'Clients' },
         },
       });
       expect(putTenantRes.status).toBe(200);
@@ -246,7 +239,7 @@ describe('per-module office configuration (#94)', () => {
         'status.delivered': 'Delivered',
         'status.cancelled': 'Cancelled',
       });
-      expect(effective.labels.customers).toEqual({
+      expect(effective.labels.clients).toEqual({
         nav: 'Clients',
         singular: 'Client',
         plural: 'Clients',
@@ -528,8 +521,8 @@ describe('per-module office configuration (#94)', () => {
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
         admin.cookie,
         {
-          granted: ['office_config', 'products', 'inventory', 'customers', 'orders', 'channels'],
-          enabled: ['office_config', 'products', 'inventory', 'customers', 'channels'],
+          granted: ['office_config', 'products', 'inventory', 'clients', 'orders', 'channels'],
+          enabled: ['office_config', 'products', 'inventory', 'clients', 'channels'],
         },
       );
       await req(
@@ -537,8 +530,8 @@ describe('per-module office configuration (#94)', () => {
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
         admin.cookie,
         {
-          granted: ['office_config', 'products', 'inventory', 'customers', 'orders', 'channels'],
-          enabled: ['office_config', 'products', 'inventory', 'customers', 'orders', 'channels'],
+          granted: ['office_config', 'products', 'inventory', 'clients', 'orders', 'channels'],
+          enabled: ['office_config', 'products', 'inventory', 'clients', 'orders', 'channels'],
         },
       );
 

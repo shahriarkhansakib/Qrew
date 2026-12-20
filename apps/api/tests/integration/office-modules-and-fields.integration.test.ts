@@ -616,7 +616,7 @@ describe('Office modules and custom field definitions', () => {
     it('opens only the entities whose records the actor may read', async () => {
       const seeded = await seedFieldPerEntity('partial');
       const stock = await seedTemplateStaff(seeded, 'inventory-staff');
-      const customers = await seedStaff(seeded, 'crm', [PERMISSIONS.OFFICE_CRM_CONTACT_READ]);
+      const customers = await seedStaff(seeded, 'crm', [PERMISSIONS.OFFICE_CLIENT_READ]);
 
       expect(entitiesOf(await listFields(stock, seeded.shop))).toEqual(['product', 'variant']);
       expect(entitiesOf(await listFields(customers, seeded.shop))).toEqual(['customer']);

@@ -466,7 +466,7 @@ describe('Storefront web order staff email notification (#66)', () => {
         scope: { kind: 'office', tenantId: tenant.id, officeId: office.id },
         roleKey: 'tenant_owner',
         permissions: new Set([
-          PERMISSIONS.OFFICE_CRM_CONTACT_CREATE,
+          PERMISSIONS.OFFICE_CLIENT_CREATE,
           PERMISSIONS.OFFICE_COMMERCE_ORDER_CREATE,
         ]),
         tenantId: tenant.id,

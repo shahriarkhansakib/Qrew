@@ -222,7 +222,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
     });
     expect(permsRes.status).toBe(200);
     const perms = (await permsRes.json()) as Array<{ key: string }>;
-    expect(perms.some((p) => p.key === 'office.crm.contact.read')).toBe(true);
+    expect(perms.some((p) => p.key === 'office.client.read')).toBe(true);
     expect(perms.some((p) => p.key === 'platform.legacy.crud')).toBe(false);
 
     const rolesRes = await harness.app.request(`/api/v1/tenants/${tenantA.id}/roles`, {

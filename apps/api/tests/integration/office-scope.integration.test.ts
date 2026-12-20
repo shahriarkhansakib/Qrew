@@ -256,7 +256,7 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
             'office.role.update',
             'office.role.delete',
             'office.role.grant_permission',
-            'office.crm.contact.read',
+            'office.client.read',
           ],
         }),
       },
@@ -578,7 +578,7 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
         body: JSON.stringify({
           key: 'crm-viewer',
           name: 'CRM Viewer',
-          permissions: ['office.profile.read', 'office.crm.contact.read'],
+          permissions: ['office.profile.read', 'office.client.read'],
         }),
       },
     );

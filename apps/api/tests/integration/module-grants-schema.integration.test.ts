@@ -96,7 +96,7 @@ describe('Module grants schema, composite foreign keys and cascade', () => {
         })
         .returning();
 
-      for (const moduleKey of ['products', 'customers', 'orders'] as const) {
+      for (const moduleKey of ['products', 'clients', 'orders'] as const) {
         await harness.container.db
           .insert(tenantModuleGrants)
           .values({ tenantId: tenant.id, moduleKey });

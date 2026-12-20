@@ -14,7 +14,7 @@ import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/t
 const EXPECTED_ECOMMERCE_MODULES = [
   'products',
   'inventory',
-  'customers',
+  'clients',
   'orders',
   'channels',
   'office_config',
@@ -386,7 +386,7 @@ describe('Onboarding CLI', () => {
 
     it('fails on a missing module dependency before any write', async () => {
       await writeTemplate('missing-dep', (template) => {
-        template.modules = ['products', 'customers', 'orders'];
+        template.modules = ['products', 'clients', 'orders'];
       });
       const before = await rowCounts();
 

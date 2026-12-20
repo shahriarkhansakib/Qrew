@@ -6,7 +6,7 @@
 
 ## Context
 
-Under ADR-0008, offices are composed dynamically from atomic modules rather than fixed office types—one `customers` (future `clients`) module serves both shop buyers and agency clients, and each office configures its own labels, numbering, defaults, and custom fields. Both customer Office Config pages (when `office_config` is enabled) and `/platform` Office Config pages (for Qrew administrators) must edit the same configuration without exposing office business data to platform administrators.
+Under ADR-0008, offices are composed dynamically from atomic modules rather than fixed office types—one `clients` module serves both shop buyers and agency clients, and each office configures its own labels, numbering, defaults, and custom fields. Both customer Office Config pages (when `office_config` is enabled) and `/platform` Office Config pages (for Qrew administrators) must edit the same configuration without exposing office business data to platform administrators.
 
 ## Decision
 

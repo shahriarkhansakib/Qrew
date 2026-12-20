@@ -183,6 +183,13 @@
       "when": 1797757531189,
       "tag": "0025_add_module_config_and_labels",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797762607461,
+      "tag": "0026_rename_customers_module_to_clients",
+      "breakpoints": true
     }
   ]
 }

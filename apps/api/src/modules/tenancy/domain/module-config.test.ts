@@ -54,7 +54,7 @@ describe('module config schemas, numbering, and labels', () => {
       const resolved = resolveEffectiveOfficeLabels({
         tenantLabels: {
           orders: { nav: 'Tenant Orders', singular: 'Tenant Order' },
-          customers: { nav: 'Clients', singular: 'Client', plural: 'Clients' },
+          clients: { nav: 'Clients', singular: 'Client', plural: 'Clients' },
         },
         officeLabelsByModule: {
           orders: { nav: 'Office Sales' },
@@ -71,7 +71,7 @@ describe('module config schemas, numbering, and labels', () => {
         'status.delivered': 'Delivered',
         'status.cancelled': 'Cancelled',
       });
-      expect(resolved.customers).toEqual({
+      expect(resolved.clients).toEqual({
         nav: 'Clients',
         singular: 'Client',
         plural: 'Clients',

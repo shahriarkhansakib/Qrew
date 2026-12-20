@@ -16,7 +16,7 @@ import {
 const ENTITY_READ_PERMISSIONS: Record<CustomFieldEntity, Permission> = {
   product: PERMISSIONS.OFFICE_COMMERCE_PRODUCT_READ,
   variant: PERMISSIONS.OFFICE_COMMERCE_VARIANT_READ,
-  customer: PERMISSIONS.OFFICE_CRM_CONTACT_READ,
+  customer: PERMISSIONS.OFFICE_CLIENT_READ,
 };
 
 export interface FieldReadEnvVariables extends AuthzEnvVariables {
