@@ -67,19 +67,19 @@ jobs:
         id: e2e
         run: |
           # Always on main. On a PR, skip the browser test only when every changed file is outside
-          # what it covers (sign-in, admin panel, tenancy, scopes): the commerce module, its
-          # contracts, CLI commands, migrations, API tests, deployment/env config, docs and agent files.
+          # what it covers (sign-in, admin panel, tenancy, scopes): the commerce, numbering, files,
+          # wallets, expenses and finances modules, the formula package, their contracts, CLI commands, migrations, API tests, deployment/env config, docs and agent files.
           # Integration tests still run.
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
-          outside=$(echo "$changed" | grep -vE '^(apps/api/src/modules/commerce/|apps/api/src/composition/container\.ts$|apps/api/src/cli/|packages/contracts/src/(commerce[^/]*|index)\.ts$|apps/api/tests/|apps/api/drizzle/|docs/|\.agents/|\.claude/|.*\.md$|render\.yaml$|\.env\.example$)' || true)
+          outside=$(echo "$changed" | grep -vE '^(apps/api/src/modules/(commerce|numbering|files|ops-files|wallets|expenses|finances)/|apps/api/src/composition/container\.ts$|apps/api/src/db/schema\.ts$|apps/api/src/cli/|packages/formula/|packages/contracts/src/(commerce[^/]*|numbering|files|ops-files|wallets|expenses|finances|index)\.ts$|apps/api/tests/|apps/api/drizzle/|docs/|\.agents/|\.claude/|.*\.md$|render\.yaml$|\.env\.example$)' || true)
           if [ -n "$outside" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::E2E skipped on this PR: only commerce, CLI, migrations, API tests, config or docs changed. It runs on main after merge."
+            echo "::notice::E2E skipped on this PR: only business modules (commerce, numbering, files, wallets, expenses, finances), the formula package, CLI, migrations, API tests, config or docs changed. It runs on main after merge."
           fi
 
       - name: Setup pnpm

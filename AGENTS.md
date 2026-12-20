@@ -16,7 +16,7 @@ Qrew is a multi-tenant B2B office-management SaaS built as a **pnpm + Turborepo 
 ## 3. Non-Negotiable Invariants
 - **Authn vs. Authz:** `modules/authn` (Better Auth, `organization`/`admin` plugins disabled) establishes `AuthenticatedIdentity` only. `modules/authz` enforces live PostgreSQL permissions per request across `platform`, `tenant`, and `office` scopes.
 - **Identity Split (ADR-0007):** Universal accounts (`user`) vs. `/t/[tenantSlug]` tenant-scoped members (`tenant_memberships`) stay isolated. Admin (`platform_role_assignments`) and customer `user` paths are strictly partitioned.
-- **Migrations:** Forward-only reviewed SQL via `pnpm db:generate` -> `pnpm db:migrate`. Never edit applied migrations or use `drizzle-kit push`.
+- **Migrations:** Forward-only reviewed SQL via `pnpm db:generate` -> `pnpm db:migrate`. Never edit applied migrations or use `drizzle-kit push`. If `main` gained a migration with the same number as your branch's unmerged one, merge `main`, take `main`'s `apps/api/drizzle/meta/` files, delete your migration and run `pnpm db:generate` again (then reset only your local database); never hand-merge `meta/`.
 - **Same-Origin & Secrets:** Frontend calls `/api/*` via Next.js proxy; never leak secrets, tokens, or DB internals in logs or `500` responses.
 - **Mechanical Gates:** `pnpm lint` runs Biome (`biome.json`) + ESLint architecture boundaries (`pnpm lint:arch`). Let linters/tests enforce syntax and imports rather than duplicating them in prose.
 
