@@ -97,6 +97,7 @@ import {
 } from '../modules/commerce/infrastructure/storefront-repository.js';
 import { DrizzleCommerceSummaryRepository } from '../modules/commerce/infrastructure/summary-repository.js';
 import { CloudflareTurnstileVerifier } from '../modules/commerce/infrastructure/turnstile-verifier.js';
+import { DrizzleNumberingCounterRepository, NumberingService } from '../modules/numbering/index.js';
 import {
   BootstrapSuperAdminUseCase,
   CreateSubscriptionPlanUseCase,
@@ -258,6 +259,7 @@ export interface AppContainer {
   readonly detachOfficeCustomRole: DetachOfficeMemberCustomRoleUseCase;
   readonly officeModuleRepo: DrizzleOfficeModuleRepository;
   readonly moduleConfigRepo: DrizzleModuleConfigRepository;
+  readonly numbering: NumberingService;
   readonly getPlatformTenantModules: GetPlatformTenantModulesUseCase;
   readonly updatePlatformTenantModules: UpdatePlatformTenantModulesUseCase;
   readonly getPlatformOfficeModules: GetPlatformOfficeModulesUseCase;
@@ -557,6 +559,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const updateProductImage = new UpdateProductImageUseCase(imageDeps);
   const deleteProductImage = new DeleteProductImageUseCase(imageDeps);
 
+  const numberingService = new NumberingService(new DrizzleNumberingCounterRepository(db));
   const orderRepo = new DrizzleOrderRepository(db);
   const customerRepo = new DrizzleCustomerRepository(db);
   const orderDeps = {
@@ -565,6 +568,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     stock: stockService,
     officeSettings: officeSettingsRepo,
     moduleConfig: moduleConfigRepo,
+    numbering: numberingService,
     unitOfWork,
     auditLog,
   };
@@ -914,6 +918,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     detachOfficeCustomRole,
     officeModuleRepo,
     moduleConfigRepo,
+    numbering: numberingService,
     getPlatformTenantModules,
     updatePlatformTenantModules,
     getPlatformOfficeModules,

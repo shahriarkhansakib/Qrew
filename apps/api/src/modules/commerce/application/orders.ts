@@ -11,6 +11,7 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError } from '../../../shared/errors.js';
 import { generateId } from '../../../shared/id.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import type { NumberingService } from '../../numbering/index.js';
 import type { OfficeModuleConfigReaderPort } from '../../tenancy/index.js';
 import type { OfficeRef, OfficeSettingsRepositoryPort } from '../domain/commerce.js';
 import { type CustomerRepositoryPort, customerNotFound } from '../domain/customers.js';
@@ -39,6 +40,7 @@ export interface OrderUseCaseDeps {
   readonly stock: StockService;
   readonly officeSettings: OfficeSettingsRepositoryPort;
   readonly moduleConfig: OfficeModuleConfigReaderPort;
+  readonly numbering: NumberingService;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
 }
@@ -299,7 +301,22 @@ export class CreateOrderUseCase {
       deliveryFeeMinor,
     );
     const number = await orders.takeOrderNumber(decision.scope, tx);
-    const displayNumber = formatModuleNumber(number, ordersConfig.numbering);
+    const numbering = ordersConfig.numbering;
+    // A configured format uses the shared numbering service; otherwise the legacy prefix style.
+    const displayNumber = numbering?.format
+      ? (
+          await this.deps.numbering.take(
+            decision.scope,
+            {
+              scope: 'orders',
+              format: numbering.format,
+              resetPeriod: numbering.resetPeriod,
+              prefix: numbering.prefix,
+            },
+            tx,
+          )
+        ).number
+      : formatModuleNumber(number, numbering);
 
     const created = await orders.insertOrder(
       {

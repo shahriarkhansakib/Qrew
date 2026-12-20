@@ -10,6 +10,7 @@ export * from './common.js';
 export * from './currency.js';
 export * from './module-config.js';
 export * from './modules.js';
+export * from './numbering.js';
 export * from './platform.js';
 export * from './storefront.js';
 export * from './subscription-plans.js';
