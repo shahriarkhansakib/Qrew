@@ -24,11 +24,11 @@ export class FastTestPasswordHasher implements PasswordHasherPort {
   async hash(password: string): Promise<string> {
     const salt = randomBytes(16);
     const key = await derive(password, salt);
-    return `${PREFIX}$${salt.toString('hex')}$${key.toString('hex')}`;
+    return `${PREFIX}:${salt.toString('hex')}:${key.toString('hex')}`;
   }
 
   async verify(password: string, hash: string): Promise<boolean> {
-    const [prefix, saltHex, keyHex] = hash.split('$');
+    const [prefix, saltHex, keyHex] = hash.split(':');
     if (prefix !== PREFIX || !saltHex || !keyHex) {
       return verifyPassword({ password, hash });
     }
