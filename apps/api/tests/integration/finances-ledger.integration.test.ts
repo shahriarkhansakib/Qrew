@@ -14,6 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DrizzleUnitOfWork } from '../../src/db/client.js';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
+import { fileStages, opsFiles } from '../../src/modules/files/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
@@ -338,9 +339,24 @@ describe('Finances client ledger', () => {
     });
 
     it('stores the optional file id and filters payments by it', async () => {
-      const { cookie, northBase } = await seedShop('acme');
+      const { cookie, northBase, tenant, north } = await seedShop('acme');
       const clientId = await createClient(cookie, northBase);
       const fileId = '01900000-0000-7000-8000-0000000000aa';
+      const [stage] = await harness.container.db
+        .insert(fileStages)
+        .values({ tenantId: tenant.id, officeId: north.id, key: 'open', name: 'Open', position: 0 })
+        .returning();
+      if (!stage) throw new Error('stage was not seeded');
+      await harness.container.db.insert(opsFiles).values({
+        id: fileId,
+        tenantId: tenant.id,
+        officeId: north.id,
+        number: 1,
+        displayNumber: 'FILE-0001',
+        title: 'Client File',
+        clientId,
+        stageId: stage.id,
+      });
       const withFile = await pay(cookie, northBase, clientId, 100, '2026-03-10', { fileId });
       await pay(cookie, northBase, clientId, 200);
       expect(withFile.payment.fileId).toBe(fileId);

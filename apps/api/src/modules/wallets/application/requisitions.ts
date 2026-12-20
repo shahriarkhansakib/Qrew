@@ -1,5 +1,6 @@
 import type { CreateRequisitionRequest } from '@qrew/contracts';
 import { ConflictError } from '../../../shared/errors.js';
+import { assertFileLinkValid } from '../../files/index.js';
 import {
   type RequisitionQuery,
   requisitionNotFound,
@@ -42,6 +43,9 @@ export class CreateRequisitionUseCase {
     const { decision, request } = input;
     return this.deps.unitOfWork.execute(async (tx) => {
       const wallet = await ensureOwnWallet(this.deps, decision, request.walletId, tx);
+      if (request.fileId) {
+        await assertFileLinkValid(this.deps.files, decision.scope, { fileId: request.fileId }, tx);
+      }
       const number = await takeNumber(this.deps, 'requisition', decision.scope, tx);
       const requisition = await this.deps.wallets.insertRequisition(
         decision.scope,

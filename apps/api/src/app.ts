@@ -31,6 +31,7 @@ import {
   createStorefrontRouter,
   STOREFRONT_PATH,
 } from './modules/commerce/index.js';
+import { createFilesRouter } from './modules/files/index.js';
 import { createFinancesRouter } from './modules/finances/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import {
@@ -453,6 +454,30 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       createCustomer: container.createCustomer,
       updateCustomer: container.updateCustomer,
       archiveCustomer: container.archiveCustomer,
+    }),
+  );
+  app.route(
+    '/',
+    createFilesRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      getWorkflow: container.getFileWorkflow,
+      createStage: container.createFileStage,
+      updateStage: container.updateFileStage,
+      reorderStages: container.reorderFileStages,
+      retireStage: container.retireFileStage,
+      replaceTransitions: container.replaceFileStageTransitions,
+      setStageRequiredFields: container.setFileStageRequiredFields,
+      listFiles: container.listFiles,
+      getFile: container.getFile,
+      createFile: container.createFile,
+      updateFile: container.updateFile,
+      moveFileStage: container.moveFileStage,
+      completeFile: container.completeFile,
+      cancelFile: container.cancelFile,
+      archiveFile: container.archiveFile,
+      listFileHistory: container.listFileHistory,
     }),
   );
   app.route(

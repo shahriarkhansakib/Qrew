@@ -6,6 +6,7 @@ import type {
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, ForbiddenError, ValidationError } from '../../../shared/errors.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import type { FileLookupPort } from '../../files/index.js';
 import {
   type PageQuery,
   settlementAmount,
@@ -19,6 +20,7 @@ import type { WalletLedger } from './wallet-ledger.js';
 export interface WalletUseCaseDeps extends NumberDeps {
   readonly wallets: WalletRepositoryPort;
   readonly ledger: WalletLedger;
+  readonly files: FileLookupPort;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
 }

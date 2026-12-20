@@ -15,6 +15,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { generateId } from '../../../shared/id.js';
 import { customers } from '../../commerce/infrastructure/schema.js';
+import { opsFiles } from '../../files/infrastructure/schema.js';
 import { offices } from '../../tenancy/infrastructure/schema.js';
 
 /** One wallet per office member. The balance is never stored: it is the sum of the ledger. */
@@ -49,7 +50,7 @@ export const requisitions = pgTable(
     /** From the numbering service (scope `requisitions`), such as `REQ-0001`. */
     number: text('number').notNull(),
     walletId: uuid('wallet_id').notNull(),
-    /** The ops file this money is for. Files have no table yet, so there is no FK. */
+    /** The ops file this money is for. */
     fileId: uuid('file_id'),
     requestedBy: uuid('requested_by'),
     requestedAmountMinor: bigint('requested_amount_minor', { mode: 'number' }).notNull(),
@@ -69,6 +70,11 @@ export const requisitions = pgTable(
       columns: [t.tenantId, t.officeId, t.walletId],
       foreignColumns: [wallets.tenantId, wallets.officeId, wallets.id],
     }).onDelete('cascade'),
+    foreignKey({
+      name: 'requisitions_file_fk',
+      columns: [t.tenantId, t.officeId, t.fileId],
+      foreignColumns: [opsFiles.tenantId, opsFiles.officeId, opsFiles.id],
+    }).onDelete('restrict'),
     unique('requisitions_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
     index('requisitions_office_status_idx').on(t.officeId, t.status, t.id),
     index('requisitions_wallet_idx').on(t.walletId, t.id),
@@ -149,7 +155,7 @@ export const expenses = pgTable(
     description: text('description').notNull(),
     /** The day the money was spent (office time); never in the future. */
     spentOn: date('spent_on', { mode: 'string' }).notNull(),
-    /** The ops file this cost belongs to. Files have no table yet, so there is no FK. */
+    /** The ops file this cost belongs to. */
     fileId: uuid('file_id'),
     clientId: uuid('client_id'),
     status: text('status', { enum: ['recorded', 'voided'] })
@@ -180,6 +186,11 @@ export const expenses = pgTable(
       name: 'expenses_client_fk',
       columns: [t.tenantId, t.officeId, t.clientId],
       foreignColumns: [customers.tenantId, customers.officeId, customers.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'expenses_file_fk',
+      columns: [t.tenantId, t.officeId, t.fileId],
+      foreignColumns: [opsFiles.tenantId, opsFiles.officeId, opsFiles.id],
     }).onDelete('restrict'),
     unique('expenses_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
     index('expenses_wallet_idx').on(t.officeId, t.walletId, t.id),

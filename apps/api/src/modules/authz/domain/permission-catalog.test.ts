@@ -56,12 +56,18 @@ const ADR_0008_PLATFORM_MODULE_KEYS = [
   'platform.office.module.update',
 ] as const;
 
-const TABLE_B_UNGRANTED_KEYS = [
+const OPS_FILE_KEYS = [
   'office.ops.file.read',
   'office.ops.file.create',
   'office.ops.file.update',
   'office.ops.file.archive',
   'office.ops.file.advance_stage',
+  'office.ops.file.complete',
+  'office.ops.file.cancel',
+  'office.ops.file.stages.configure',
+] as const;
+
+const TABLE_B_UNGRANTED_KEYS = [
   'office.finance.requisition.read',
   'office.finance.requisition.create',
   'office.finance.requisition.update_amount',
@@ -120,8 +126,8 @@ function getSystemRolePermissions(
 
 describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
   describe('happy paths', () => {
-    it('bumps PERMISSION_CATALOG_VERSION as a minor version (3.2.0)', () => {
-      expect(PERMISSION_CATALOG_VERSION).toBe('3.2.0');
+    it('bumps PERMISSION_CATALOG_VERSION as a minor version (3.3.0)', () => {
+      expect(PERMISSION_CATALOG_VERSION).toBe('3.3.0');
     });
 
     it('includes all Table A and Table B dot keys in PERMISSION_CATALOG and PERMISSIONS with unique codes/keys', () => {
@@ -131,6 +137,7 @@ describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
         ...TABLE_B_PLATFORM_KEYS,
         ...ADR_0008_PLATFORM_MODULE_KEYS,
         ...TABLE_B_OFFICE_SETTINGS_KEYS,
+        ...OPS_FILE_KEYS,
         ...TABLE_B_UNGRANTED_KEYS,
       ];
       const permissionValues = new Set<string>(Object.values(PERMISSIONS));

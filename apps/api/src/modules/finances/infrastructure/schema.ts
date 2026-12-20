@@ -15,6 +15,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { generateId } from '../../../shared/id.js';
 import { customers } from '../../commerce/infrastructure/schema.js';
+import { opsFiles } from '../../files/infrastructure/schema.js';
 import { offices } from '../../tenancy/infrastructure/schema.js';
 
 /** The clients table, so repositories can join names without importing another module. */
@@ -57,7 +58,7 @@ export const payments = pgTable(
     clientId: uuid('client_id').notNull(),
     /** Money-receipt number from the numbering service. */
     number: text('number').notNull(),
-    /** The file the payment is for. No FK yet: Files adds it and checks the client. */
+    /** The file the payment is for. */
     fileId: uuid('file_id'),
     amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
     paidOn: date('paid_on', { mode: 'string' }).notNull(),
@@ -86,6 +87,11 @@ export const payments = pgTable(
       name: 'payments_method_fk',
       columns: [t.tenantId, t.officeId, t.methodId],
       foreignColumns: [paymentMethods.tenantId, paymentMethods.officeId, paymentMethods.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'payments_file_fk',
+      columns: [t.tenantId, t.officeId, t.fileId],
+      foreignColumns: [opsFiles.tenantId, opsFiles.officeId, opsFiles.id],
     }).onDelete('restrict'),
     unique('payments_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
     index('payments_client_idx').on(t.officeId, t.clientId, t.id),

@@ -31,7 +31,7 @@ The client ledger: an append-only list of entries per client with a running bala
 - Every write runs in one `UnitOfWork`: lock the client row (`ClientDirectoryPort.lockClient`), write, audit (`office.finance.payment.recorded`, `.voided`, `office.finance.ledger.adjusted`, `office.finance.payment_method.created` / `.renamed` / `.archived` / `.reordered`). A void locks the payment first, so two voids make one reversal.
 - Overpaying makes the balance negative: that is client credit (`availableCreditMinor = max(0, -balance)`). Applying credit to a specific invoice comes in part 2.
 - Dates the server picks (a reversal, an adjustment without `occurredOn`, "this month") use `getTodayDateString()`, so `Asia/Dhaka` until offices have their own time zone. A payment is dated by the `paidOn` the client sends.
-- `payments.file_id` has no foreign key yet: Files adds it and checks that the file belongs to the same client. A payment's `method_id` is an FK with `ON DELETE RESTRICT` and the method name is copied onto the payment.
+- `payments.file_id` references `ops_files(tenant_id, office_id, id)` (`ON DELETE RESTRICT`). `RecordPaymentUseCase` validates `fileId` via `assertFileLinkValid` from `modules/files/index.ts` (`404 FILE_NOT_FOUND` for missing/other-office files, `422 FILE_CLIENT_MISMATCH` when the file does not belong to the payment's client). A payment's `method_id` is an FK with `ON DELETE RESTRICT` and the method name is copied onto the payment.
 - Archived clients still take payments.
 - Money is integer minor units in the office's single currency; DTOs carry no currency.
 

@@ -12,6 +12,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
+import { fileStages, opsFiles } from '../../src/modules/files/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
 import { generateId } from '../../src/shared/id.js';
 import { getTodayDateString } from '../../src/shared/timezone.js';
@@ -89,6 +90,31 @@ describe('Wallets and expenses', () => {
         enabledBy: null,
       });
     }
+    const [stage] = await harness.container.db
+      .insert(fileStages)
+      .values({ tenantId: tenant.id, officeId: office.id, key: 'open', name: 'Open', position: 0 })
+      .returning();
+    if (!stage) throw new Error('stage was not seeded');
+    await harness.container.db.insert(opsFiles).values([
+      {
+        id: FILE_ID,
+        tenantId: tenant.id,
+        officeId: office.id,
+        number: 1,
+        displayNumber: 'FILE-0001',
+        title: 'Seeded File 1',
+        stageId: stage.id,
+      },
+      {
+        id: OTHER_FILE_ID,
+        tenantId: tenant.id,
+        officeId: office.id,
+        number: 2,
+        displayNumber: 'FILE-0002',
+        title: 'Seeded File 2',
+        stageId: stage.id,
+      },
+    ]);
     const base = `/api/v1/tenants/${tenant.id}/offices/${office.id}`;
 
     async function member(name: string, permissions: readonly string[]) {

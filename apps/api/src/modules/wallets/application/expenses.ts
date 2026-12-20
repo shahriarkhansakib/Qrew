@@ -7,6 +7,7 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, ValidationError } from '../../../shared/errors.js';
 import { getTodayDateString } from '../../../shared/timezone.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import { assertFileLinkValid, type FileLookupPort } from '../../files/index.js';
 import {
   categoryNotFound,
   categoryTokenTaken,
@@ -24,6 +25,7 @@ export interface ExpenseUseCaseDeps extends NumberDeps {
   readonly expenses: ExpenseRepositoryPort;
   readonly wallets: WalletRepositoryPort;
   readonly ledger: WalletLedger;
+  readonly files: FileLookupPort;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
 }
@@ -191,6 +193,14 @@ export class CreateExpenseUseCase {
         throw new ValidationError('Request validation failed', [
           { field: 'clientId', message: 'Client not found', code: 'client_not_found' },
         ]);
+      }
+      if (request.fileId) {
+        await assertFileLinkValid(
+          this.deps.files,
+          office,
+          { fileId: request.fileId, expectedClientId: request.clientId ?? null },
+          tx,
+        );
       }
       const number = await takeNumber(this.deps, 'expense', office, tx);
       const expense = await this.deps.expenses.insertExpense(

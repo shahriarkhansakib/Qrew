@@ -9,6 +9,7 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, ValidationError } from '../../../shared/errors.js';
 import { addCalendarDays, getTodayDateString } from '../../../shared/timezone.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import { assertFileLinkValid, type FileLookupPort } from '../../files/index.js';
 import {
   availableCredit,
   type ClientDirectoryPort,
@@ -32,6 +33,7 @@ export interface LedgerUseCaseDeps extends NumberDeps {
   readonly ledgerService: LedgerService;
   readonly clients: ClientDirectoryPort;
   readonly methods: PaymentMethodRepositoryPort;
+  readonly files: FileLookupPort;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
   /** The clock; replaced in tests. */
@@ -160,6 +162,14 @@ export class RecordPaymentUseCase {
         throw new ConflictError(
           'PAYMENT_METHOD_ARCHIVED',
           'This payment method is archived and cannot be used for new payments',
+        );
+      }
+      if (request.fileId) {
+        await assertFileLinkValid(
+          deps.files,
+          scope,
+          { fileId: request.fileId, expectedClientId: clientId },
+          tx,
         );
       }
       const number = await takePaymentNumber(deps, scope, tx);
