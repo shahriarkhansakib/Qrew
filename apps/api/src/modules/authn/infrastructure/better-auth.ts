@@ -49,10 +49,15 @@ export interface CreateBetterAuthDeps {
   readonly emailPort: EmailOutboundPort;
   readonly logger: AppLogger;
   readonly enableRateLimit?: boolean;
+  /**
+   * Tests only: replaces Better Auth's scrypt for sign-up, sign-in and reset, so they match the
+   * container's `passwordHasher`. Unset everywhere else, which keeps Better Auth's default.
+   */
+  readonly passwordHasher?: PasswordHasherPort;
 }
 
 export function createBetterAuth(deps: CreateBetterAuthDeps) {
-  const { db, env, emailPort, logger } = deps;
+  const { db, env, emailPort, logger, passwordHasher } = deps;
 
   return betterAuth({
     appName: 'Qrew',
@@ -99,6 +104,15 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
       enabled: true,
       requireEmailVerification: true,
       disableSignUp: !env.PUBLIC_SIGN_UP_ENABLED,
+      ...(passwordHasher
+        ? {
+            password: {
+              hash: (password: string) => passwordHasher.hash(password),
+              verify: ({ password, hash }: { password: string; hash: string }) =>
+                passwordHasher.verify(password, hash),
+            },
+          }
+        : {}),
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
         const formatter = resetPasswordEmailOverride.getStore();
