@@ -10,7 +10,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '3.0.0';
+export const PERMISSION_CATALOG_VERSION = '3.1.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -1837,35 +1837,35 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'PER_000299',
     'office.ops.file.read',
     'office',
-    'Operations',
+    'Files',
     'View operational case files and deliverables.',
   ],
   [
     'PER_000300',
     'office.ops.file.create',
     'office',
-    'Operations',
+    'Files',
     'Create an operational case file or deliverable.',
   ],
   [
     'PER_000301',
     'office.ops.file.update',
     'office',
-    'Operations',
+    'Files',
     'Edit an operational case file or deliverable.',
   ],
   [
     'PER_000302',
     'office.ops.file.archive',
     'office',
-    'Operations',
+    'Files',
     'Archive an operational case file or deliverable.',
   ],
   [
     'PER_000303',
     'office.ops.file.advance_stage',
     'office',
-    'Operations',
+    'Files',
     'Advance an operational case file to the next workflow stage.',
   ],
   [
@@ -2077,6 +2077,21 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'office',
     'Office settings',
     'Update office dashboard configuration.',
+  ],
+  [
+    'PER_000334',
+    'office.ops.file.complete',
+    'office',
+    'Files',
+    'Mark an operational file as completed.',
+  ],
+  ['PER_000335', 'office.ops.file.cancel', 'office', 'Files', 'Cancel an operational file.'],
+  [
+    'PER_000336',
+    'office.ops.file.stages.configure',
+    'office',
+    'Files',
+    'Configure file workflow stages, transitions, and stage required fields.',
   ],
 ];
 

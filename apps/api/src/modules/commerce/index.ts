@@ -87,9 +87,12 @@ export type {
 } from './domain/commerce.js';
 export {
   type CustomFieldValue,
+  type CustomFieldValues,
+  mergeCustomFields,
   typeTakesOptions,
   validateCustomFields,
 } from './domain/custom-fields.js';
+export type { CustomerRecord, CustomerRepositoryPort } from './domain/customers.js';
 export type {
   StoreDirectoryPort,
   StorefrontChannelRecord,

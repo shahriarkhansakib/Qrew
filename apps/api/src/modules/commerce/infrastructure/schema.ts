@@ -25,7 +25,7 @@ export const fieldDefinitions = pgTable(
     id: uuid('id').primaryKey().$defaultFn(generateId),
     tenantId: uuid('tenant_id').notNull(),
     officeId: uuid('office_id').notNull(),
-    entity: text('entity', { enum: ['product', 'variant', 'customer'] }).notNull(),
+    entity: text('entity', { enum: ['product', 'variant', 'customer', 'file'] }).notNull(),
     key: text('key').notNull(),
     label: text('label').notNull(),
     type: text('type', {

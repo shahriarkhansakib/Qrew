@@ -207,7 +207,9 @@ export const ChannelsModuleConfigSchema = z.strictObject({
 });
 export const OpsFilesModuleConfigSchema = z.strictObject({
   labels: OpsFilesLabelsSchema.optional(),
+  numbering: ModuleNumberingConfigSchema.optional(),
 });
+export type OpsFilesModuleConfig = z.infer<typeof OpsFilesModuleConfigSchema>;
 export const WorkspaceTasksModuleConfigSchema = z.strictObject({
   labels: WorkspaceTasksLabelsSchema.optional(),
 });
@@ -237,6 +239,7 @@ export const MODULE_CONFIG_SCHEMAS: Readonly<Record<OfficeModuleKey, z.ZodType>>
 
 export function parseModuleConfig(moduleKey: 'orders', raw: unknown): OrdersModuleConfig;
 export function parseModuleConfig(moduleKey: 'inventory', raw: unknown): InventoryModuleConfig;
+export function parseModuleConfig(moduleKey: 'ops_files', raw: unknown): OpsFilesModuleConfig;
 export function parseModuleConfig(
   moduleKey: OfficeModuleKey,
   raw: unknown,

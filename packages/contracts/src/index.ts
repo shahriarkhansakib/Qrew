@@ -8,6 +8,7 @@ export * from './commerce-products.js';
 export * from './commerce-stock.js';
 export * from './common.js';
 export * from './currency.js';
+export * from './files.js';
 export * from './module-config.js';
 export * from './modules.js';
 export * from './numbering.js';

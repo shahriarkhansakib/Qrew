@@ -39,7 +39,7 @@ export const CommerceOfficeSettingsDtoSchema = z.object({
 });
 export type CommerceOfficeSettingsDto = z.infer<typeof CommerceOfficeSettingsDtoSchema>;
 
-export const CustomFieldEntitySchema = z.enum(['product', 'variant', 'customer']);
+export const CustomFieldEntitySchema = z.enum(['product', 'variant', 'customer', 'file']);
 export type CustomFieldEntity = z.infer<typeof CustomFieldEntitySchema>;
 
 export const CustomFieldTypeSchema = z.enum([

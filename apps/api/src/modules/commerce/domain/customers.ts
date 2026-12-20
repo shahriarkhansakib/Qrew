@@ -46,6 +46,11 @@ export interface CustomerRepositoryPort {
     id: string,
     tx?: TransactionContext,
   ): Promise<CustomerRecord | null>;
+  findCustomerNamesByIds(
+    office: OfficeRef,
+    ids: readonly string[],
+    tx?: TransactionContext,
+  ): Promise<ReadonlyMap<string, string>>;
   insertCustomer(input: NewCustomer, tx: TransactionContext): Promise<CustomerRecord>;
   /**
    * The office's active customer with one of `phones`, locked; else `input` as a new one. Two

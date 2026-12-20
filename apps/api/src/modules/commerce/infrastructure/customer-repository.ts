@@ -86,6 +86,21 @@ export class DrizzleCustomerRepository implements CustomerRepositoryPort {
     return row ? toCustomer(row) : null;
   }
 
+  async findCustomerNamesByIds(
+    office: OfficeRef,
+    ids: readonly string[],
+    tx?: TransactionContext,
+  ): Promise<ReadonlyMap<string, string>> {
+    if (ids.length === 0) {
+      return new Map();
+    }
+    const rows = await resolveDbExecutor(this.db, tx)
+      .select({ id: customers.id, name: customers.name })
+      .from(customers)
+      .where(and(customerScope(office), inArray(customers.id, [...ids])));
+    return new Map(rows.map((r) => [r.id, r.name]));
+  }
+
   async insertCustomer(input: NewCustomer, tx: TransactionContext): Promise<CustomerRecord> {
     try {
       const [row] = await resolveDbExecutor(this.db, tx)

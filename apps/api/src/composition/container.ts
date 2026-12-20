@@ -97,6 +97,25 @@ import {
 } from '../modules/commerce/infrastructure/storefront-repository.js';
 import { DrizzleCommerceSummaryRepository } from '../modules/commerce/infrastructure/summary-repository.js';
 import { CloudflareTurnstileVerifier } from '../modules/commerce/infrastructure/turnstile-verifier.js';
+import {
+  ArchiveFileUseCase,
+  CancelFileUseCase,
+  CompleteFileUseCase,
+  CreateFileStageUseCase,
+  CreateFileUseCase,
+  DrizzleFilesRepository,
+  GetFileUseCase,
+  GetFileWorkflowUseCase,
+  ListFileHistoryUseCase,
+  ListFilesUseCase,
+  MoveFileStageUseCase,
+  ReorderFileStagesUseCase,
+  ReplaceFileStageTransitionsUseCase,
+  RetireFileStageUseCase,
+  SetStageRequiredFieldsUseCase,
+  UpdateFileStageUseCase,
+  UpdateFileUseCase,
+} from '../modules/files/index.js';
 import { DrizzleNumberingCounterRepository, NumberingService } from '../modules/numbering/index.js';
 import {
   BootstrapSuperAdminUseCase,
@@ -308,6 +327,22 @@ export interface AppContainer {
   readonly reorderProductImages: ReorderProductImagesUseCase;
   readonly updateProductImage: UpdateProductImageUseCase;
   readonly deleteProductImage: DeleteProductImageUseCase;
+  readonly getFileWorkflow: GetFileWorkflowUseCase;
+  readonly createFileStage: CreateFileStageUseCase;
+  readonly updateFileStage: UpdateFileStageUseCase;
+  readonly reorderFileStages: ReorderFileStagesUseCase;
+  readonly retireFileStage: RetireFileStageUseCase;
+  readonly replaceFileStageTransitions: ReplaceFileStageTransitionsUseCase;
+  readonly setFileStageRequiredFields: SetStageRequiredFieldsUseCase;
+  readonly listFiles: ListFilesUseCase;
+  readonly getFile: GetFileUseCase;
+  readonly createFile: CreateFileUseCase;
+  readonly updateFile: UpdateFileUseCase;
+  readonly moveFileStage: MoveFileStageUseCase;
+  readonly completeFile: CompleteFileUseCase;
+  readonly cancelFile: CancelFileUseCase;
+  readonly archiveFile: ArchiveFileUseCase;
+  readonly listFileHistory: ListFileHistoryUseCase;
   readonly addVariant: AddVariantUseCase;
   readonly updateVariant: UpdateVariantUseCase;
   readonly archiveVariant: ArchiveVariantUseCase;
@@ -593,6 +628,40 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const createCustomer = new CreateCustomerUseCase(customerDeps);
   const updateCustomer = new UpdateCustomerUseCase(customerDeps);
   const archiveCustomer = new ArchiveCustomerUseCase(customerDeps);
+
+  const filesRepo = new DrizzleFilesRepository(db);
+  const fileStageDeps = {
+    files: filesRepo,
+    fieldDefinitions: fieldDefinitionRepo,
+    unitOfWork,
+    auditLog,
+  };
+  const getFileWorkflow = new GetFileWorkflowUseCase(filesRepo);
+  const createFileStage = new CreateFileStageUseCase(fileStageDeps);
+  const updateFileStage = new UpdateFileStageUseCase(fileStageDeps);
+  const reorderFileStages = new ReorderFileStagesUseCase(fileStageDeps);
+  const retireFileStage = new RetireFileStageUseCase(fileStageDeps);
+  const replaceFileStageTransitions = new ReplaceFileStageTransitionsUseCase(fileStageDeps);
+  const setFileStageRequiredFields = new SetStageRequiredFieldsUseCase(fileStageDeps);
+
+  const filesDeps = {
+    files: filesRepo,
+    customers: customerRepo,
+    fieldDefinitions: fieldDefinitionRepo,
+    moduleConfig: moduleConfigRepo,
+    numbering: numberingService,
+    unitOfWork,
+    auditLog,
+  };
+  const listFiles = new ListFilesUseCase(filesRepo, customerRepo);
+  const getFile = new GetFileUseCase(filesRepo, customerRepo);
+  const createFile = new CreateFileUseCase(filesDeps);
+  const updateFile = new UpdateFileUseCase(filesDeps);
+  const moveFileStage = new MoveFileStageUseCase(filesDeps);
+  const completeFile = new CompleteFileUseCase(filesDeps);
+  const cancelFile = new CancelFileUseCase(filesDeps);
+  const archiveFile = new ArchiveFileUseCase(filesDeps);
+  const listFileHistory = new ListFileHistoryUseCase(filesRepo);
 
   const storeDirectory: StoreDirectoryPort = {
     async findActiveStore(tenantId, officeId) {
@@ -970,6 +1039,22 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     reorderProductImages,
     updateProductImage,
     deleteProductImage,
+    getFileWorkflow,
+    createFileStage,
+    updateFileStage,
+    reorderFileStages,
+    retireFileStage,
+    replaceFileStageTransitions,
+    setFileStageRequiredFields,
+    listFiles,
+    getFile,
+    createFile,
+    updateFile,
+    moveFileStage,
+    completeFile,
+    cancelFile,
+    archiveFile,
+    listFileHistory,
     authenticateStorefront,
     getStorefrontCatalog,
     listStorefrontProducts,
