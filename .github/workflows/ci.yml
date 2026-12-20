@@ -123,6 +123,22 @@ jobs:
       - name: Run unit tests
         run: pnpm test:unit
 
+      - name: Turn off disk syncing on the CI database
+        # The CI database lives for one run and is thrown away, so it does not need to survive a
+        # crash. Skipping the disk syncs makes the many small commits in the integration tests
+        # faster. Never done outside CI; a failure only loses the speed-up.
+        run: |
+          pnpm --filter @qrew/api exec node --input-type=module -e "
+            import pg from 'pg';
+            const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+            await client.connect();
+            for (const setting of ['fsync', 'synchronous_commit', 'full_page_writes']) {
+              await client.query('ALTER SYSTEM SET ' + setting + ' = off');
+            }
+            await client.query('SELECT pg_reload_conf()');
+            await client.end();
+          " || echo "::warning::Could not turn off disk syncing; the database stays at its defaults."
+
       - name: Apply PostgreSQL database migrations
         run: pnpm db:migrate
 

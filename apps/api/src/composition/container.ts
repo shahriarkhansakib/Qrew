@@ -245,6 +245,11 @@ export interface ContainerOverrides {
   readonly defaultRequirePlatformMfa?: boolean;
   readonly turnstile?: TurnstileVerifierPort;
   readonly errorTracker?: ErrorTracker;
+  /**
+   * Tests only: a cheap hasher so integration tests do not spend most of their time on scrypt.
+   * Production and the CLIs never pass it and keep Better Auth's scrypt.
+   */
+  readonly passwordHasher?: PasswordHasherPort;
 }
 
 export interface AppContainer {
@@ -454,10 +459,11 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     emailPort,
     logger,
     enableRateLimit: overrides.enableRateLimit,
+    passwordHasher: overrides.passwordHasher,
   });
 
   const sessionResolver = new BetterAuthSessionResolver(auth);
-  const passwordHasher = new BetterAuthPasswordHasher();
+  const passwordHasher = overrides.passwordHasher ?? new BetterAuthPasswordHasher();
   const userDirectory = new DrizzleAuthUserDirectory(db);
   const authzRepo = new DrizzleAuthzRepository(db);
   const tenancyRepo = new DrizzleTenancyRepository(db);
