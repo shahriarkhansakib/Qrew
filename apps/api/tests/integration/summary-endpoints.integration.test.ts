@@ -148,12 +148,14 @@ describe('Summary endpoints', () => {
     });
 
     for (const office of [north, south]) {
-      await harness.container.officeModuleRepo.enableModule({
-        tenantId: asTenantId(tenant.id),
-        officeId: asOfficeId(office.id),
-        moduleKey: 'products',
-        enabledBy: null,
-      });
+      for (const moduleKey of ['products', 'clients'] as const) {
+        await harness.container.officeModuleRepo.enableModule({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(office.id),
+          moduleKey,
+          enabledBy: null,
+        });
+      }
     }
 
     return { roles, tenant, north, south, ownerCookie: owner.cookie };

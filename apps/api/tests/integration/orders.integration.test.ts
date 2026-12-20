@@ -98,7 +98,7 @@ describe('Orders', () => {
       true,
     );
     for (const { id } of [north, south]) {
-      for (const moduleKey of ['products', 'office_config'] as const) {
+      for (const moduleKey of ['products', 'clients', 'office_config'] as const) {
         await harness.container.officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),
           officeId: asOfficeId(id),
