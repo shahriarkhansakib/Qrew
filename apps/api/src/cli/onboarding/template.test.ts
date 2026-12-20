@@ -54,7 +54,7 @@ describe('Onboarding templates', () => {
       ]);
     });
 
-    it('gives Store Manager every commerce and CRM contact key in the catalog', async () => {
+    it('gives Store Manager every commerce and client key in the catalog', async () => {
       const [manager] = (await loadTemplate('ecommerce-basic')).roles;
       const expected = PERMISSION_CATALOG.filter(
         (entry) =>

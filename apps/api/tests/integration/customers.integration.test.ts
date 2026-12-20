@@ -84,7 +84,7 @@ describe('Customers', () => {
       true,
     );
     for (const { id } of [north, south]) {
-      for (const moduleKey of ['products', 'office_config'] as const) {
+      for (const moduleKey of ['products', 'clients', 'office_config'] as const) {
         await harness.container.officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),
           officeId: asOfficeId(id),
@@ -231,6 +231,23 @@ describe('Customers', () => {
         await expectError(res, 403, 'FORBIDDEN');
       }
     });
+
+    it('gates /customers on clients even when products is disabled', async () => {
+      const { cookie, shop, office, north } = await seedShop('acme');
+      const off = await request(cookie, 'DELETE', `${office(north.id)}/modules/products`);
+      expect(off.status).toBe(200);
+
+      const created = await createCustomer(cookie, shop);
+      expect(await listNames(cookie, shop)).toEqual(['Rahim Uddin']);
+      expect((await request(cookie, 'GET', `${shop}/customers/${created.id}`)).status).toBe(200);
+      expect(
+        (await request(cookie, 'PATCH', `${shop}/customers/${created.id}`, { name: 'Rahim K.' }))
+          .status,
+      ).toBe(200);
+      expect(
+        (await request(cookie, 'POST', `${shop}/customers/${created.id}/archive`)).status,
+      ).toBe(200);
+    });
   });
 
   describe('edge cases', () => {
@@ -270,6 +287,27 @@ describe('Customers', () => {
       });
       expect(res.status).toBe(200);
       expect(CustomerDetailDtoSchema.parse(await res.json()).phone).toBeNull();
+    });
+
+    it('restores /customers access with existing records when clients is re-enabled', async () => {
+      const { cookie, shop, office, north } = await seedShop('acme');
+      const created = await createCustomer(cookie, shop);
+
+      expect((await request(cookie, 'DELETE', `${office(north.id)}/modules/clients`)).status).toBe(
+        200,
+      );
+      await expectError(
+        await request(cookie, 'GET', `${shop}/customers`),
+        403,
+        'MODULE_NOT_ENABLED',
+      );
+
+      expect((await request(cookie, 'PUT', `${office(north.id)}/modules/clients`)).status).toBe(
+        200,
+      );
+      expect(await listNames(cookie, shop)).toEqual(['Rahim Uddin']);
+      const read = await request(cookie, 'GET', `${shop}/customers/${created.id}`);
+      expect(read.status).toBe(200);
     });
   });
 
@@ -376,13 +414,28 @@ describe('Customers', () => {
       const off = await request(
         acme.cookie,
         'DELETE',
-        `${acme.office(acme.north.id)}/modules/products`,
+        `${acme.office(acme.north.id)}/modules/clients`,
       );
       expect(off.status).toBe(200);
+      for (const [method, suffix, body] of [
+        ['GET', '', undefined],
+        ['GET', `/${created.id}`, undefined],
+        ['POST', '', { name: 'Blocked' }],
+        ['PATCH', `/${created.id}`, { name: 'Blocked' }],
+        ['POST', `/${created.id}/archive`, undefined],
+      ] as const) {
+        await expectError(
+          await request(acme.cookie, method, `${acme.shop}/customers${suffix}`, body),
+          403,
+          'MODULE_NOT_ENABLED',
+        );
+      }
+
+      // Permission check runs before module gate: a member without write access still sees FORBIDDEN.
       await expectError(
-        await request(acme.cookie, 'GET', `${acme.shop}/customers`),
+        await request(member, 'POST', `${acme.shop}/customers`, { name: 'Blocked' }),
         403,
-        'MODULE_NOT_ENABLED',
+        'FORBIDDEN',
       );
     });
   });

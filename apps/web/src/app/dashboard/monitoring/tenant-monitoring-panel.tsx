@@ -569,7 +569,7 @@ export function TenantMonitoringPanel({
                     <input
                       type="text"
                       aria-label="Search permission catalog"
-                      placeholder="Search catalog (e.g. crm, finance)..."
+                      placeholder="Search catalog (e.g. clients, finance)..."
                       value={permSearch}
                       onChange={(e) => setPermSearch(e.target.value)}
                       className="qrew-input pl-9"

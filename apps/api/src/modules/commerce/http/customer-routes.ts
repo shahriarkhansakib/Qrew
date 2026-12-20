@@ -34,46 +34,46 @@ const CustomerParamsSchema = OfficeParamsSchema.extend({ customerId: UuidV7Schem
 const listCustomersRoute = createRoute({
   method: 'get',
   path: `${PREFIX}/customers`,
-  tags: ['Customers'],
-  summary: 'List and search the customers of an office',
+  tags: ['Clients'],
+  summary: 'List and search the clients of an office',
   request: { params: OfficeParamsSchema, query: ListCustomersQuerySchema },
-  responses: { 200: json(CustomerListDtoSchema, 'A page of customers'), ...errors },
+  responses: { 200: json(CustomerListDtoSchema, 'A page of clients'), ...errors },
 });
 
 const getCustomerRoute = createRoute({
   method: 'get',
   path: `${PREFIX}/customers/{customerId}`,
-  tags: ['Customers'],
-  summary: 'Read a customer with their order totals',
+  tags: ['Clients'],
+  summary: 'Read a client with their order totals',
   request: { params: CustomerParamsSchema },
-  responses: { 200: json(CustomerDetailDtoSchema, 'Customer'), ...errors },
+  responses: { 200: json(CustomerDetailDtoSchema, 'Client'), ...errors },
 });
 
 const createCustomerRoute = createRoute({
   method: 'post',
   path: `${PREFIX}/customers`,
-  tags: ['Customers'],
-  summary: 'Create a customer',
+  tags: ['Clients'],
+  summary: 'Create a client',
   request: { params: OfficeParamsSchema, body: body(CreateCustomerRequestSchema) },
-  responses: { 201: json(CustomerDetailDtoSchema, 'Customer created'), ...errors },
+  responses: { 201: json(CustomerDetailDtoSchema, 'Client created'), ...errors },
 });
 
 const updateCustomerRoute = createRoute({
   method: 'patch',
   path: `${PREFIX}/customers/{customerId}`,
-  tags: ['Customers'],
-  summary: 'Change the name, phone, email or custom fields of a customer',
+  tags: ['Clients'],
+  summary: 'Change the name, phone, email or custom fields of a client',
   request: { params: CustomerParamsSchema, body: body(UpdateCustomerRequestSchema) },
-  responses: { 200: json(CustomerDetailDtoSchema, 'Customer updated'), ...errors },
+  responses: { 200: json(CustomerDetailDtoSchema, 'Client updated'), ...errors },
 });
 
 const archiveCustomerRoute = createRoute({
   method: 'post',
   path: `${PREFIX}/customers/{customerId}/archive`,
-  tags: ['Customers'],
-  summary: 'Archive a customer',
+  tags: ['Clients'],
+  summary: 'Archive a client',
   request: { params: CustomerParamsSchema },
-  responses: { 200: json(CustomerDetailDtoSchema, 'Customer archived'), ...errors },
+  responses: { 200: json(CustomerDetailDtoSchema, 'Client archived'), ...errors },
 });
 
 function toCustomerDto(record: CustomerRecord) {
@@ -101,7 +101,7 @@ export function createCustomerRouter(
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
-  const guard = createCommerceGuard(router, deps);
+  const guard = createCommerceGuard(router, deps, 'clients');
 
   guard('GET', '/customers', PERMISSIONS.OFFICE_CLIENT_READ);
   guard('GET', '/customers/:customerId', PERMISSIONS.OFFICE_CLIENT_READ);
