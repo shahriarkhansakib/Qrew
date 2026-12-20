@@ -10,7 +10,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '2.1.0';
+export const PERMISSION_CATALOG_VERSION = '3.0.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -724,60 +724,24 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'Files',
     'Remove an attachment from an accessible record.',
   ],
-  ['PER_000102', 'office.crm.contact.read', 'office', 'CRM', 'View office contacts and profiles.'],
-  ['PER_000103', 'office.crm.contact.create', 'office', 'CRM', 'Create a contact in the office.'],
+  ['PER_000102', 'office.client.read', 'office', 'Clients', 'View office clients and profiles.'],
+  ['PER_000103', 'office.client.create', 'office', 'Clients', 'Create a client in the office.'],
   [
     'PER_000104',
-    'office.crm.contact.update',
+    'office.client.update',
     'office',
-    'CRM',
-    'Edit a contact profile and permitted custom fields.',
+    'Clients',
+    'Edit a client profile and permitted custom fields.',
   ],
-  ['PER_000105', 'office.crm.contact.archive', 'office', 'CRM', 'Archive a contact.'],
-  ['PER_000106', 'office.crm.contact.import', 'office', 'CRM', 'Import contact records in bulk.'],
+  ['PER_000105', 'office.client.archive', 'office', 'Clients', 'Archive a client.'],
+  ['PER_000106', 'office.client.import', 'office', 'Clients', 'Import client records in bulk.'],
   [
     'PER_000107',
-    'office.crm.contact.export',
+    'office.client.export',
     'office',
-    'CRM',
-    'Export contact data visible to this role.',
+    'Clients',
+    'Export client data visible to this role.',
   ],
-  [
-    'PER_000108',
-    'office.crm.activity.read',
-    'office',
-    'CRM',
-    'View activity timeline of an accessible contact.',
-  ],
-  [
-    'PER_000109',
-    'office.crm.activity.log',
-    'office',
-    'CRM',
-    'Add a call, meeting, or note to a contact timeline.',
-  ],
-  ['PER_000110', 'office.crm.pipeline.read', 'office', 'CRM', 'View lead pipelines and stages.'],
-  ['PER_000111', 'office.crm.pipeline.create', 'office', 'CRM', 'Create a lead pipeline.'],
-  [
-    'PER_000112',
-    'office.crm.pipeline.update',
-    'office',
-    'CRM',
-    'Edit pipeline settings or stage definitions.',
-  ],
-  ['PER_000113', 'office.crm.pipeline.archive', 'office', 'CRM', 'Archive a pipeline.'],
-  ['PER_000114', 'office.crm.deal.read', 'office', 'CRM', 'View leads or deals in a pipeline.'],
-  ['PER_000115', 'office.crm.deal.create', 'office', 'CRM', 'Add a lead or deal to a pipeline.'],
-  [
-    'PER_000116',
-    'office.crm.deal.update',
-    'office',
-    'CRM',
-    'Edit a deal title, value, or linked contact.',
-  ],
-  ['PER_000117', 'office.crm.deal.move_stage', 'office', 'CRM', 'Move a deal to another stage.'],
-  ['PER_000118', 'office.crm.deal.assign', 'office', 'CRM', 'Assign responsibility for a deal.'],
-  ['PER_000119', 'office.crm.deal.archive', 'office', 'CRM', 'Archive a pipeline item.'],
   [
     'PER_000120',
     'office.inbox.conversation.read',

@@ -48,7 +48,7 @@ function recordAudit(
       tenantId: decision.scope.tenantId,
       officeId: decision.scope.officeId,
       scopeType: 'office',
-      action: `office.crm.contact.${action}`,
+      action: `office.client.${action}`,
       targetType: 'customer',
       targetId,
       metadata: { actorMembershipId: decision.actorMembershipId, ...metadata },

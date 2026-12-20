@@ -1,5 +1,6 @@
 # Local temporary research, scratch files, and third-party reference clones
 /.tmp/
+/local/
 
 # Dependencies
 node_modules/

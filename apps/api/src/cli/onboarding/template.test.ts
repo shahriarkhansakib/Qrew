@@ -31,7 +31,7 @@ describe('Onboarding templates', () => {
       expect(template.modules).toEqual([
         'products',
         'inventory',
-        'customers',
+        'clients',
         'orders',
         'channels',
         'office_config',
@@ -60,7 +60,7 @@ describe('Onboarding templates', () => {
         (entry) =>
           entry.isActive &&
           (entry.key.startsWith('office.commerce.') ||
-            entry.key.startsWith('office.crm.contact.') ||
+            entry.key.startsWith('office.client.') ||
             entry.key === 'office.custom_field.read'),
       ).map((entry) => entry.key);
       // Without it the member sees no office to open.
@@ -114,7 +114,7 @@ describe('Onboarding templates', () => {
     it('rejects modules with missing dependencies', () => {
       expect(issuesOf({ modules: ['orders'], roles: [], fields: [] })).toEqual(['modules.0']);
       expect(
-        issuesOf({ modules: ['products', 'customers', 'orders'], roles: [], fields: [] }),
+        issuesOf({ modules: ['products', 'clients', 'orders'], roles: [], fields: [] }),
       ).toEqual(['modules.2']);
       expect(issuesOf({ modules: ['products', 'channels'], roles: [], fields: [] })).toEqual([
         'modules.1',

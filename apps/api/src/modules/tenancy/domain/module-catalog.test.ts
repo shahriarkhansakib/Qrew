@@ -25,8 +25,8 @@ describe('module catalog and dependency map', () => {
       expect(OFFICE_MODULE_DEPENDENCIES).toEqual({
         products: [],
         inventory: ['products'],
-        customers: [],
-        orders: ['products', 'inventory', 'customers'],
+        clients: [],
+        orders: ['products', 'inventory', 'clients'],
         channels: ['products', 'orders'],
         suppliers: ['products'],
         ops_files: [],
@@ -43,22 +43,21 @@ describe('module catalog and dependency map', () => {
     });
 
     it('maps every reserved module to its ADR-0008 dependencies', () => {
-      expect(RESERVED_OFFICE_MODULE_KEYS).toHaveLength(11);
+      expect(RESERVED_OFFICE_MODULE_KEYS).toHaveLength(10);
       expect(Object.keys(RESERVED_OFFICE_MODULE_DEPENDENCIES).sort()).toEqual(
         [...RESERVED_OFFICE_MODULE_KEYS].sort(),
       );
       expect(RESERVED_OFFICE_MODULE_DEPENDENCIES).toEqual({
         analytics: ['orders', 'inventory'],
         reviews: ['products'],
-        crm: ['customers'],
         finances: [],
-        invoices: ['orders', 'customers'],
+        invoices: ['orders', 'clients'],
         expenses: ['finances'],
         wallets: [],
         delivery: ['orders'],
         returns: ['orders'],
         promotions: ['orders'],
-        quotations: ['customers'],
+        quotations: ['clients'],
       });
     });
   });
@@ -71,8 +70,8 @@ describe('module catalog and dependency map', () => {
       for (const key of reservedSet) {
         expect(activeSet.has(key)).toBe(false);
       }
-      expect(ALL_OFFICE_MODULE_KEYS).toHaveLength(27);
-      expect(new Set(ALL_OFFICE_MODULE_KEYS).size).toBe(27);
+      expect(ALL_OFFICE_MODULE_KEYS).toHaveLength(26);
+      expect(new Set(ALL_OFFICE_MODULE_KEYS).size).toBe(26);
     });
 
     it('contains no self-dependencies or cycles across the dependency graph', () => {

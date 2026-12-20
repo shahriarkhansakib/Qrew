@@ -21,13 +21,13 @@ describe('validateModuleTransition', () => {
   describe('happy paths', () => {
     it('allows granting independent modules and dependent modules with dependencies present', () => {
       expect(() =>
-        validateModuleTransition(new Set(), new Set<OfficeModuleKey>(['products', 'customers'])),
+        validateModuleTransition(new Set(), new Set<OfficeModuleKey>(['products', 'clients'])),
       ).not.toThrow();
 
       expect(() =>
         validateModuleTransition(
-          new Set<OfficeModuleKey>(['products', 'customers']),
-          new Set<OfficeModuleKey>(['products', 'customers', 'inventory', 'orders']),
+          new Set<OfficeModuleKey>(['products', 'clients']),
+          new Set<OfficeModuleKey>(['products', 'clients', 'inventory', 'orders']),
         ),
       ).not.toThrow();
     });
@@ -61,7 +61,7 @@ describe('validateModuleTransition', () => {
       expect(() =>
         validateModuleTransition(
           new Set(),
-          new Set<OfficeModuleKey>(['products', 'inventory', 'customers', 'orders', 'channels']),
+          new Set<OfficeModuleKey>(['products', 'inventory', 'clients', 'orders', 'channels']),
         ),
       ).not.toThrow();
     });
@@ -73,7 +73,7 @@ describe('validateModuleTransition', () => {
         () => validateModuleTransition(new Set(), new Set<OfficeModuleKey>(['orders'])),
         'MODULE_DEPENDENCY_MISSING',
         'missingDependencies',
-        ['customers', 'inventory', 'products'],
+        ['clients', 'inventory', 'products'],
       );
     });
 

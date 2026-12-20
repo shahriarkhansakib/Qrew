@@ -17,7 +17,7 @@ Operator commands that run against the database directly: onboarding, template r
   pnpm --filter @qrew/api exec tsx src/cli/add-template-roles.ts --tenant-slug test-shop --office-slug main --template ecommerce-basic [--dry-run]
   ```
 
-- [seed-sample-catalog.ts](seed-sample-catalog.ts): fills a test shop with fictional products, stock, customers and orders ([sample-seed/](sample-seed/)).
+- [seed-sample-catalog.ts](seed-sample-catalog.ts): fills a test shop with fictional products, stock, clients and orders ([sample-seed/](sample-seed/)).
 
   ```
   pnpm --filter @qrew/api exec tsx src/cli/seed-sample-catalog.ts --tenant-slug test-shop --office-slug main (--confirm | --dry-run)
