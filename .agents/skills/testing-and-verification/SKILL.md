@@ -9,7 +9,7 @@ description: >-
 1. **Test-First Workflow (No Mocked DB for Auth/Isolation):**
    - List positive, negative, cross-tenant, and cross-office guarantees before coding.
    - **Unit (`*.test.ts`):** Pure domain/policy logic with in-memory ports.
-   - **Integration (`apps/api/tests/integration/*.test.ts`):** Real PostgreSQL 18 + Drizzle migrations + Better Auth (run sequentially; `test-harness.ts` truncates tables).
+   - **Integration (`apps/api/tests/integration/*.test.ts`):** Real PostgreSQL 18 + Drizzle migrations + Better Auth (run sequentially; `test-harness.ts` truncates tables and swaps in `FastTestPasswordHasher`, a cheap scrypt for tests only, so seed hashes with `harness.container.passwordHasher`, never Better Auth's `hashPassword`).
    - **E2E (`apps/web/e2e/*.spec.ts`):** Live vertical slices (`Next.js :3000 -> /api/* -> Hono :8787 -> Postgres 18 + Mailpit :8029`).
 2. **Mandatory Auth/Isolation & E2E Patterns:**
    - Assert unauthenticated (`401`), missing permission/unverified email (`403`), cross-tenant ID tampering (`403` + composite FK safety), cross-office tampering (`403`), and same-tx `audit_logs`.
