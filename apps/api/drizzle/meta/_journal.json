@@ -169,6 +169,13 @@
       "when": 1797718058659,
       "tag": "0023_backfill_office_config_module",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797752294392,
+      "tag": "0024_add_office_admin_role_management",
+      "breakpoints": true
     }
   ]
 }

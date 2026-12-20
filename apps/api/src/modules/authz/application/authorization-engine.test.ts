@@ -65,7 +65,19 @@ function createFakeAuthzRepo(
       if (roleId === 'role-extra-office') {
         return {
           key: 'dhaka-auditor',
-          permissions: [PERMISSIONS.OFFICE_ROLE_READ],
+          permissions: [PERMISSIONS.OFFICE_ROLE_READ, PERMISSIONS.OFFICE_CUSTOM_FIELD_READ],
+        };
+      }
+      if (roleId === 'role-office-role-writer') {
+        return {
+          key: 'office-role-writer',
+          permissions: [PERMISSIONS.OFFICE_ROLE_READ, PERMISSIONS.OFFICE_ROLE_CREATE],
+        };
+      }
+      if (roleId === 'role-office-settings-admin') {
+        return {
+          key: 'office-settings-admin',
+          permissions: [PERMISSIONS.OFFICE_SETTINGS_UPDATE],
         };
       }
       return null;
@@ -580,10 +592,12 @@ describe('AuthorizationEngine', () => {
     expect(isPermissionEligibleForCustomRole('shared.audit.event.read', 'office')).toBe(true);
   });
 
-  it('enforces office_config module for Office Config permissions without masking role refusals', async () => {
+  it('enforces office_config module and officeAdminRoleManagement for Office Config permissions without masking role refusals', async () => {
     const tenantId = asTenantId('019535d9-3df7-79fb-b466-fa907fa17f10');
     const officeId = asOfficeId('019535d9-3df7-79fb-b466-fa907fa17f20');
     let officeConfigEnabled = false;
+    let officeAdminRoleManagement = false;
+    let includeSettingsUpdate = false;
 
     const engine = new AuthorizationEngine(
       createFakeAuthzRepo(),
@@ -593,6 +607,9 @@ describe('AuthorizationEngine', () => {
             membershipId: 'm-office-config',
             tenantRoleId: 'role-minimal',
             officeRoleId: 'role-extra-office',
+            officeAdditionalRoleIds: includeSettingsUpdate
+              ? ['role-office-role-writer', 'role-office-settings-admin']
+              : ['role-office-role-writer'],
           };
         },
       }),
@@ -603,6 +620,12 @@ describe('AuthorizationEngine', () => {
           },
           async isModuleEnabled() {
             return officeConfigEnabled;
+          },
+          async isOfficeAdminRoleManagementEnabled() {
+            return officeAdminRoleManagement;
+          },
+          async listOfficeAdminRoleManagementByTenant() {
+            return new Map();
           },
         },
       },
@@ -623,26 +646,61 @@ describe('AuthorizationEngine', () => {
       engine.authorize({
         actor: memberActor,
         scope: { kind: 'office', tenantId, officeId },
-        permission: PERMISSIONS.OFFICE_ROLE_CREATE,
+        permission: PERMISSIONS.OFFICE_ROLE_DELETE,
       }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
-    // Role holds permission, but office_config is disabled -> 403 MODULE_DISABLED
-    await expect(
-      engine.authorize({
-        actor: memberActor,
-        scope: { kind: 'office', tenantId, officeId },
-        permission: PERMISSIONS.OFFICE_ROLE_READ,
-      }),
-    ).rejects.toMatchObject({ code: 'MODULE_DISABLED' });
-
-    // Enabling office_config allows the Office Config permission
-    officeConfigEnabled = true;
-    const decision = await engine.authorize({
+    // OFFICE_ROLE_READ is not gated by office_config (#92)
+    const readDecision = await engine.authorize({
       actor: memberActor,
       scope: { kind: 'office', tenantId, officeId },
       permission: PERMISSIONS.OFFICE_ROLE_READ,
     });
-    expect(decision.verifiedPermission).toBe(PERMISSIONS.OFFICE_ROLE_READ);
+    expect(readDecision.verifiedPermission).toBe(PERMISSIONS.OFFICE_ROLE_READ);
+
+    // Gated permission without office_config -> 403 MODULE_DISABLED
+    await expect(
+      engine.authorize({
+        actor: memberActor,
+        scope: { kind: 'office', tenantId, officeId },
+        permission: PERMISSIONS.OFFICE_CUSTOM_FIELD_READ,
+      }),
+    ).rejects.toMatchObject({ code: 'MODULE_DISABLED' });
+    await expect(
+      engine.authorize({
+        actor: memberActor,
+        scope: { kind: 'office', tenantId, officeId },
+        permission: PERMISSIONS.OFFICE_ROLE_CREATE,
+      }),
+    ).rejects.toMatchObject({ code: 'MODULE_DISABLED' });
+
+    // With office_config enabled, flag off & no office.settings.update -> 403 ROLE_MANAGEMENT_DISABLED
+    officeConfigEnabled = true;
+    await expect(
+      engine.authorize({
+        actor: memberActor,
+        scope: { kind: 'office', tenantId, officeId },
+        permission: PERMISSIONS.OFFICE_ROLE_CREATE,
+      }),
+    ).rejects.toMatchObject({ code: 'ROLE_MANAGEMENT_DISABLED' });
+
+    // With office.settings.update held -> allowed even with flag off
+    includeSettingsUpdate = true;
+    const settingsDecision = await engine.authorize({
+      actor: memberActor,
+      scope: { kind: 'office', tenantId, officeId },
+      permission: PERMISSIONS.OFFICE_ROLE_CREATE,
+    });
+    expect(settingsDecision.verifiedPermission).toBe(PERMISSIONS.OFFICE_ROLE_CREATE);
+
+    // Without office.settings.update, enabling officeAdminRoleManagement allows role writes
+    includeSettingsUpdate = false;
+    officeAdminRoleManagement = true;
+    const flagDecision = await engine.authorize({
+      actor: memberActor,
+      scope: { kind: 'office', tenantId, officeId },
+      permission: PERMISSIONS.OFFICE_ROLE_CREATE,
+    });
+    expect(flagDecision.verifiedPermission).toBe(PERMISSIONS.OFFICE_ROLE_CREATE);
   });
 });

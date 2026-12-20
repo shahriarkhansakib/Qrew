@@ -26,6 +26,8 @@ export type OfficeModuleStateDto = z.infer<typeof OfficeModuleStateDtoSchema>;
 export const OfficeModulesDtoSchema = z.object({
   /** `tenants.allow_module_toggle`: when false, enabling or disabling answers 403 MODULE_TOGGLE_DISABLED. */
   allowModuleToggle: z.boolean(),
+  /** `offices.office_admin_role_management`: when false, only Office Config (`office.settings.update`) may write office roles. */
+  officeAdminRoleManagement: z.boolean(),
   /** One entry per active module key, so clients need no catalog of their own. */
   modules: z.array(OfficeModuleStateDtoSchema),
 });

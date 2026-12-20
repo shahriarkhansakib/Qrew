@@ -38,6 +38,10 @@ export {
   type TenantPortalAccessContext,
 } from './application/member-auth.js';
 export {
+  GetOfficeConfigSettingsUseCase,
+  UpdateOfficeConfigSettingsUseCase,
+} from './application/office-config-settings.js';
+export {
   GetPlatformOfficeModulesUseCase,
   GetPlatformTenantModulesUseCase,
   UpdatePlatformOfficeModulesUseCase,
@@ -84,5 +88,6 @@ export type {
   TenantMembershipRow,
   TenantWithRole,
 } from './domain/tenancy.js';
+export { createOfficeConfigRouter } from './http/office-config-routes.js';
 export { createPlatformModuleRouter } from './http/platform-module-routes.js';
 export { createTenancyRouter } from './http/routes.js';

@@ -520,6 +520,13 @@ export interface OfficeModuleLookupPort {
     office: { readonly tenantId: TenantId; readonly officeId: OfficeId },
     moduleKey: string,
   ): Promise<boolean>;
+  isOfficeAdminRoleManagementEnabled(office: {
+    readonly tenantId: TenantId;
+    readonly officeId: OfficeId;
+  }): Promise<boolean>;
+  listOfficeAdminRoleManagementByTenant(
+    tenantId: TenantId,
+  ): Promise<ReadonlyMap<OfficeId, boolean>>;
 }
 
 export const OFFICE_CONFIG_MODULE_KEY = 'office_config';
@@ -527,9 +534,9 @@ export const OFFICE_CONFIG_MODULE_KEY = 'office_config';
 /**
  * Office-scope permissions gated by the `office_config` module (Office Configuration Center).
  * Checked by `AuthorizationEngine.authorize` and `GetAccessSnapshotUseCase` (#90 / #84).
+ * `OFFICE_ROLE_READ` is intentionally excluded so Office Admin can list roles for assignment (#92).
  */
 export const OFFICE_CONFIG_GATED_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>([
-  PERMISSIONS.OFFICE_ROLE_READ,
   PERMISSIONS.OFFICE_ROLE_CREATE,
   PERMISSIONS.OFFICE_ROLE_UPDATE,
   PERMISSIONS.OFFICE_ROLE_DELETE,
@@ -550,6 +557,18 @@ export const OFFICE_CONFIG_GATED_PERMISSIONS: ReadonlySet<Permission> = new Set<
   PERMISSIONS.OFFICE_FINANCE_INVOICE_TEMPLATE_UPDATE,
   PERMISSIONS.OFFICE_FINANCE_INVOICE_TEMPLATE_DELETE,
   PERMISSIONS.OFFICE_FINANCE_INVOICE_TEMPLATE_AUTHOR_FORMULA,
+]);
+
+/**
+ * Office-scope role write permissions subject to `offices.office_admin_role_management` (#92).
+ * When the flag is false, the actor must also hold `PERMISSIONS.OFFICE_SETTINGS_UPDATE`.
+ */
+export const OFFICE_ROLE_WRITE_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>([
+  PERMISSIONS.OFFICE_ROLE_CREATE,
+  PERMISSIONS.OFFICE_ROLE_UPDATE,
+  PERMISSIONS.OFFICE_ROLE_DELETE,
+  PERMISSIONS.OFFICE_ROLE_GRANT_PERMISSION,
+  PERMISSIONS.OFFICE_ROLE_REVOKE_PERMISSION,
 ]);
 
 /**

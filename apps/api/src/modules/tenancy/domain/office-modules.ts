@@ -117,4 +117,20 @@ export interface OfficeModuleRepositoryPort {
     moduleKeys: readonly OfficeModuleKey[],
     tx?: TransactionContext,
   ): Promise<readonly { readonly officeId: OfficeId; readonly moduleKey: OfficeModuleKey }[]>;
+  isOfficeAdminRoleManagementEnabled(
+    office: OfficeModuleRef,
+    tx?: TransactionContext,
+  ): Promise<boolean>;
+  findOfficeAdminRoleManagement(
+    office: OfficeModuleRef,
+    tx?: TransactionContext,
+  ): Promise<boolean | null>;
+  listOfficeAdminRoleManagementByTenant(
+    tenantId: TenantId,
+  ): Promise<ReadonlyMap<OfficeId, boolean>>;
+  updateOfficeAdminRoleManagement(
+    office: OfficeModuleRef,
+    enabled: boolean,
+    tx?: TransactionContext,
+  ): Promise<boolean>;
 }

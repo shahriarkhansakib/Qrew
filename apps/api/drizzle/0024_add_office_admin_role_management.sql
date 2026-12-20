@@ -1,0 +1,1 @@
+ALTER TABLE "offices" ADD COLUMN "office_admin_role_management" boolean DEFAULT false NOT NULL;

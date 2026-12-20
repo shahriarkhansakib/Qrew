@@ -39,6 +39,7 @@ export {
   type EntryScope,
   OFFICE_CONFIG_GATED_PERMISSIONS,
   OFFICE_CONFIG_MODULE_KEY,
+  OFFICE_ROLE_WRITE_PERMISSIONS,
   type OfficeId,
   type OfficeModuleLookupPort,
   PERMISSIONS,
