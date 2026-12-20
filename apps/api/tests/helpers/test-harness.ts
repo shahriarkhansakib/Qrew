@@ -10,6 +10,7 @@ import {
 import { InMemoryEmailSpy } from '../../src/shared/email-port.js';
 import { type AppEnv, loadEnv, loadEnvFiles } from '../../src/shared/env.js';
 import { InMemoryObjectStorage } from '../../src/shared/object-storage-port.js';
+import { FastTestPasswordHasher } from './fast-password-hasher.js';
 
 export interface TestHarness {
   readonly env: AppEnv;
@@ -40,6 +41,7 @@ export async function createTestHarness(
     // Never the developer's real bucket, whatever `.env` holds.
     objectStorage: overrides.objectStorage === null ? null : objectStorage,
     turnstile: overrides.turnstile,
+    passwordHasher: new FastTestPasswordHasher(),
   });
 
   const migrationsFolder = path.resolve(import.meta.dirname, '../../drizzle');
