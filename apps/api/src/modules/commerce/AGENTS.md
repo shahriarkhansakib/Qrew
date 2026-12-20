@@ -32,7 +32,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
   - `PATCH /order` `{ imageIds }`, `PATCH /{imageId}` `{ alt?, variantId? }`, `DELETE /{imageId}` (`204`)
   - Product list and detail responses carry `images`, ordered by `position`.
 - [domain/customers.ts](domain/customers.ts), [application/customers.ts](application/customers.ts): customers. `application/custom-values.ts` is the custom field write logic they share with products.
-- [http/customer-routes.ts](http/customer-routes.ts), under `.../commerce` (keys are `office.client.*`):
+- [http/customer-routes.ts](http/customer-routes.ts), under `.../commerce` (keys are `office.client.*`, gated by `requireModule('clients')`):
   - `GET /customers?page&pageSize&search&status` (`read`; search matches name, phone or email), `GET /customers/{customerId}` (`read`)
   - `POST /customers` (`create`), `PATCH /customers/{customerId}` (`update`), `POST /customers/{customerId}/archive` (`archive`)
 - [domain/orders.ts](domain/orders.ts), [application/orders.ts](application/orders.ts): orders, their item snapshots and status flow.
@@ -50,7 +50,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 
 ## How
 
-- **Every `/api/v1` commerce route** authorizes with `createAuthorizeActorMiddleware` at office scope, then mounts `requireModule('products')`, in that order; [http/commerce-route-helpers.ts](http/commerce-route-helpers.ts) does both. The routes above configure the office, so they do not require the module.
+- **Every `/api/v1` commerce route** authorizes with `createAuthorizeActorMiddleware` at office scope, then mounts `requireModule(...)`, in that order; [http/commerce-route-helpers.ts](http/commerce-route-helpers.ts) does both (staff `/customers` routes gate on `'clients'`; other commerce routes remain on `'products'` until #84). The routes above configure the office, so they do not require the module.
 - **Reading field definitions:** [http/require-field-read-middleware.ts](http/require-field-read-middleware.ts). `office.custom_field.read` opens every entity (treating `MODULE_DISABLED` like `FORBIDDEN` so the per-entity fallback still runs when `office_config` is off); otherwise `product` needs `office.commerce.product.read`, `variant` `office.commerce.variant.read` and `customer` `office.client.read`. Without `entity` the list holds only the readable entities. `403` when none is readable. Create, update and retire need `office.custom_field.*`.
 - **Writing custom values:** pass the active definitions to `validateCustomFields`. Use `partial: false` on create and `partial: true` on update, store the result, and treat `null` as "remove this key". Do not validate on read.
 - **Scope:** every repository method takes `{ tenantId, officeId }`, so another office's id answers `404` (`FIELD_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND`, `CUSTOMER_NOT_FOUND`). Composite FKs tie every table to its office, and variants and movements to a parent in the same office.
@@ -86,6 +86,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 - **A counter row per office:** numbers have no gaps, at the cost of one office's creates taking turns.
 - **The idempotency key is taken inside the order's transaction:** a concurrent retry waits for the first request, and a failed one leaves nothing behind.
 - **One stock writer and an append-only ledger:** every stock number can be explained by its movements.
+- **Keeping `customers` table, `customer_id`, `/customers`, `customer` field entity, and `Customer*` contracts (#98):** renaming the schema, routes, and contracts was explicitly declined to avoid breaking `orders` FKs, the public Storefront API, and cross-repo contract consumers (`wiring`, `qrew-store`); the UI presents them as "Client" via the `clients` module labels.
 
 ## Guardrails
 

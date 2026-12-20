@@ -1,5 +1,5 @@
 import { type OpenAPIHono, z } from '@hono/zod-openapi';
-import { ApiErrorSchema, UuidV7Schema } from '@qrew/contracts';
+import { ApiErrorSchema, type OfficeModuleKey, UuidV7Schema } from '@qrew/contracts';
 import {
   type ActorSessionResolverPort,
   type AuthorizationEnginePort,
@@ -42,14 +42,15 @@ export interface CommerceGuardDeps {
 }
 
 /**
- * Returns `guard(method, path, permission)`: office-scope permission, then module gate.
- * Malformed ids fall through to a 422.
+ * Returns `guard(method, path, permission)`: office-scope permission, then module gate
+ * (`moduleKey`, defaulting to `'products'`). Malformed ids fall through to a 422.
  */
 export function createCommerceGuard(
   router: OpenAPIHono<{ Variables: AuthzEnvVariables }>,
   deps: CommerceGuardDeps,
+  moduleKey: OfficeModuleKey = 'products',
 ) {
-  const requireCommerce = createRequireModule(deps.officeModuleRepo)('products');
+  const requireModule = createRequireModule(deps.officeModuleRepo)(moduleKey);
 
   return (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, permission: Permission) => {
     router.on(
@@ -70,7 +71,7 @@ export function createCommerceGuard(
           permission,
         );
         return authorize(c, async () => {
-          await requireCommerce(c, next);
+          await requireModule(c, next);
         });
       },
     );
