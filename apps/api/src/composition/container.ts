@@ -101,12 +101,20 @@ import { DrizzleCommerceSummaryRepository } from '../modules/commerce/infrastruc
 import { CloudflareTurnstileVerifier } from '../modules/commerce/infrastructure/turnstile-verifier.js';
 import {
   AdjustLedgerUseCase,
-  ApplyCreditUseCase,
+  ArchivePaymentMethodUseCase,
   type ClientDirectoryPort,
+  CreatePaymentMethodUseCase,
   DrizzleLedgerRepository,
+  DrizzlePaymentMethodRepository,
   GetClientLedgerUseCase,
+  GetFinanceSummaryUseCase,
   LedgerService,
+  ListBalancesUseCase,
+  ListPaymentMethodsUseCase,
+  ListPaymentsUseCase,
   RecordPaymentUseCase,
+  RenamePaymentMethodUseCase,
+  ReorderPaymentMethodsUseCase,
   VoidPaymentUseCase,
 } from '../modules/finances/index.js';
 import { DrizzleNumberingCounterRepository, NumberingService } from '../modules/numbering/index.js';
@@ -312,8 +320,15 @@ export interface AppContainer {
   readonly getClientLedger: GetClientLedgerUseCase;
   readonly recordPayment: RecordPaymentUseCase;
   readonly voidPayment: VoidPaymentUseCase;
-  readonly applyCredit: ApplyCreditUseCase;
   readonly adjustLedger: AdjustLedgerUseCase;
+  readonly listBalances: ListBalancesUseCase;
+  readonly listPayments: ListPaymentsUseCase;
+  readonly getFinanceSummary: GetFinanceSummaryUseCase;
+  readonly listPaymentMethods: ListPaymentMethodsUseCase;
+  readonly createPaymentMethod: CreatePaymentMethodUseCase;
+  readonly renamePaymentMethod: RenamePaymentMethodUseCase;
+  readonly archivePaymentMethod: ArchivePaymentMethodUseCase;
+  readonly reorderPaymentMethods: ReorderPaymentMethodsUseCase;
   readonly adjustStock: AdjustStockUseCase;
   readonly receiveStock: ReceiveStockUseCase;
   readonly listStockMovements: ListStockMovementsUseCase;
@@ -594,17 +609,29 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
       )) !== null,
   };
   const ledgerRepo = new DrizzleLedgerRepository(db);
+  const paymentMethodRepo = new DrizzlePaymentMethodRepository(db);
   const ledgerDeps = {
     ledger: ledgerRepo,
     ledgerService: new LedgerService(ledgerRepo),
     clients: clientDirectory,
+    methods: paymentMethodRepo,
     unitOfWork,
     auditLog,
+    moduleConfig: moduleConfigRepo,
+    numbering: numberingService,
   };
   const getClientLedger = new GetClientLedgerUseCase(ledgerDeps);
   const recordPayment = new RecordPaymentUseCase(ledgerDeps);
   const voidPayment = new VoidPaymentUseCase(ledgerDeps);
-  const applyCredit = new ApplyCreditUseCase(ledgerDeps);
+  const listBalances = new ListBalancesUseCase(ledgerDeps);
+  const listPayments = new ListPaymentsUseCase(ledgerDeps);
+  const getFinanceSummary = new GetFinanceSummaryUseCase(ledgerDeps);
+  const methodDeps = { methods: paymentMethodRepo, unitOfWork, auditLog };
+  const listPaymentMethods = new ListPaymentMethodsUseCase(methodDeps);
+  const createPaymentMethod = new CreatePaymentMethodUseCase(methodDeps);
+  const renamePaymentMethod = new RenamePaymentMethodUseCase(methodDeps);
+  const archivePaymentMethod = new ArchivePaymentMethodUseCase(methodDeps);
+  const reorderPaymentMethods = new ReorderPaymentMethodsUseCase(methodDeps);
   const adjustLedger = new AdjustLedgerUseCase(ledgerDeps);
   const orderDeps = {
     orders: orderRepo,
@@ -1003,8 +1030,15 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     getClientLedger,
     recordPayment,
     voidPayment,
-    applyCredit,
     adjustLedger,
+    listBalances,
+    listPayments,
+    getFinanceSummary,
+    listPaymentMethods,
+    createPaymentMethod,
+    renamePaymentMethod,
+    archivePaymentMethod,
+    reorderPaymentMethods,
     adjustStock,
     receiveStock,
     listStockMovements,

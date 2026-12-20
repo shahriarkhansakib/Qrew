@@ -210,6 +210,8 @@ export const ClientsModuleConfigSchema = z.strictObject({
 });
 export const FinancesModuleConfigSchema = z.strictObject({
   labels: FinancesLabelsSchema.optional(),
+  /** Money-receipt numbers (scope `payments`); the default format is `MR-{SEQ:4}`. */
+  numbering: ModuleNumberingConfigSchema.optional(),
 });
 export const SuppliersModuleConfigSchema = z.strictObject({
   labels: SuppliersLabelsSchema.optional(),

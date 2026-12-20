@@ -2101,10 +2101,10 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
   ],
   [
     'PER_000337',
-    'office.finance.ledger.apply_credit',
+    'office.finance.payment_methods.manage',
     'office',
     'Finances',
-    'Apply a client credit balance.',
+    'Add, rename, reorder and archive the office payment methods.',
   ],
   [
     'PER_000338',

@@ -1,39 +1,41 @@
 import type {
   AdjustLedgerRequest,
-  ApplyCreditRequest,
+  ListBalancesQuery,
+  ListPaymentsQuery,
   RecordPaymentRequest,
   VoidPaymentRequest,
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
-import { ConflictError } from '../../../shared/errors.js';
-import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
-import type { AuthorizationDecision, OfficeId, TenantId } from '../../authz/index.js';
+import { ConflictError, ValidationError } from '../../../shared/errors.js';
+import { addCalendarDays, getTodayDateString } from '../../../shared/timezone.js';
+import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import {
   availableCredit,
   type ClientDirectoryPort,
   clientNotFound,
   type LedgerEntryView,
   type LedgerRepositoryPort,
+  methodNotFound,
+  type PaymentMethodRepositoryPort,
   type PaymentRecord,
   paymentNotFound,
   type StatementQuery,
 } from '../domain/ledger.js';
+import type { OfficeDecision } from './decision.js';
 import type { LedgerService } from './ledger-service.js';
+import { type NumberDeps, takePaymentNumber } from './numbers.js';
 
-export type OfficeDecision = AuthorizationDecision<{
-  readonly kind: 'office';
-  readonly tenantId: TenantId;
-  readonly officeId: OfficeId;
-}>;
+export type { OfficeDecision };
 
-export interface LedgerUseCaseDeps {
+export interface LedgerUseCaseDeps extends NumberDeps {
   readonly ledger: LedgerRepositoryPort;
   readonly ledgerService: LedgerService;
   readonly clients: ClientDirectoryPort;
+  readonly methods: PaymentMethodRepositoryPort;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
-  /** Today's statement date; replaced in tests. */
-  readonly today?: () => string;
+  /** The clock; replaced in tests. */
+  readonly now?: () => Date;
 }
 
 export interface PaymentResult {
@@ -41,7 +43,36 @@ export interface PaymentResult {
   readonly entry: LedgerEntryView;
 }
 
-const todayUtc = () => new Date().toISOString().slice(0, 10);
+/** Today's date in office time (`Asia/Dhaka` until offices have their own time zone). */
+function today(deps: LedgerUseCaseDeps): string {
+  return getTodayDateString((deps.now ?? (() => new Date()))());
+}
+
+export function auditChange(
+  deps: { readonly auditLog: AuditLogPort },
+  decision: OfficeDecision,
+  event: {
+    readonly action: string;
+    readonly targetType: string;
+    readonly targetId: string;
+    readonly metadata: Record<string, unknown>;
+  },
+  tx: TransactionContext,
+): Promise<void> {
+  return deps.auditLog.record(
+    {
+      actorUserId: decision.actorUserId,
+      tenantId: decision.scope.tenantId,
+      officeId: decision.scope.officeId,
+      scopeType: 'office',
+      action: event.action,
+      targetType: event.targetType,
+      targetId: event.targetId,
+      metadata: { actorMembershipId: decision.actorMembershipId, ...event.metadata },
+    },
+    tx,
+  );
+}
 
 export class GetClientLedgerUseCase {
   constructor(private readonly deps: LedgerUseCaseDeps) {}
@@ -56,50 +87,59 @@ export class GetClientLedgerUseCase {
     if (!(await this.deps.clients.clientExists(scope, clientId))) {
       throw clientNotFound();
     }
-    const [statement, totals] = await Promise.all([
+    const [statement, balanceMinor] = await Promise.all([
       this.deps.ledger.statement(scope, clientId, query),
-      this.deps.ledger.totals(scope, clientId),
+      this.deps.ledger.balance(scope, clientId),
     ]);
+    return { ...statement, balanceMinor, availableCreditMinor: availableCredit(balanceMinor) };
+  }
+}
+
+export class ListBalancesUseCase {
+  constructor(private readonly deps: LedgerUseCaseDeps) {}
+
+  async execute(input: { readonly decision: OfficeDecision; readonly query: ListBalancesQuery }) {
+    const { items, totalItems } = await this.deps.ledger.listBalances(
+      input.decision.scope,
+      input.query,
+    );
     return {
-      ...statement,
-      balanceMinor: totals.balanceMinor,
-      availableCreditMinor: availableCredit(totals),
+      items: items.map((row) => ({
+        ...row,
+        availableCreditMinor: availableCredit(row.balanceMinor),
+      })),
+      totalItems,
     };
   }
 }
 
-abstract class LedgerWriteUseCase {
-  constructor(protected readonly deps: LedgerUseCaseDeps) {}
+export class ListPaymentsUseCase {
+  constructor(private readonly deps: LedgerUseCaseDeps) {}
 
-  protected today(): string {
-    return (this.deps.today ?? todayUtc)();
-  }
-
-  protected audit(
-    decision: OfficeDecision,
-    action: string,
-    targetType: 'payment' | 'client',
-    targetId: string,
-    metadata: Record<string, unknown>,
-    tx: Parameters<AuditLogPort['record']>[1],
-  ): Promise<void> {
-    return this.deps.auditLog.record(
-      {
-        actorUserId: decision.actorUserId,
-        tenantId: decision.scope.tenantId,
-        officeId: decision.scope.officeId,
-        scopeType: 'office',
-        action,
-        targetType,
-        targetId,
-        metadata: { actorMembershipId: decision.actorMembershipId, ...metadata },
-      },
-      tx,
-    );
+  execute(input: { readonly decision: OfficeDecision; readonly query: ListPaymentsQuery }) {
+    return this.deps.ledger.listPayments(input.decision.scope, input.query);
   }
 }
 
-export class RecordPaymentUseCase extends LedgerWriteUseCase {
+export class GetFinanceSummaryUseCase {
+  constructor(private readonly deps: LedgerUseCaseDeps) {}
+
+  async execute(input: { readonly decision: OfficeDecision }) {
+    const from = `${today(this.deps).slice(0, 7)}-01`;
+    // 31 days past the first of the month always lands in the next month; snap back to its 1st.
+    const before = `${addCalendarDays(from, 31).slice(0, 7)}-01`;
+    const totals = await this.deps.ledger.summary(input.decision.scope, { from, before });
+    return {
+      totalOwedMinor: totals.totalOwedMinor,
+      totalCreditMinor: totals.totalCreditMinor,
+      collectedThisMonthMinor: totals.collectedMinor,
+    };
+  }
+}
+
+export class RecordPaymentUseCase {
+  constructor(private readonly deps: LedgerUseCaseDeps) {}
+
   execute(input: {
     readonly decision: OfficeDecision;
     readonly clientId: string;
@@ -107,24 +147,39 @@ export class RecordPaymentUseCase extends LedgerWriteUseCase {
   }): Promise<PaymentResult> {
     const { decision, clientId, payment: request } = input;
     const { scope } = decision;
-    return this.deps.unitOfWork.execute(async (tx) => {
-      if (!(await this.deps.clients.lockClient(scope, clientId, tx))) {
+    const { deps } = this;
+    return deps.unitOfWork.execute(async (tx) => {
+      if (!(await deps.clients.lockClient(scope, clientId, tx))) {
         throw clientNotFound();
       }
-      const payment = await this.deps.ledger.insertPayment(
+      const method = await deps.methods.find(scope, request.methodId, tx);
+      if (!method) {
+        throw methodNotFound();
+      }
+      if (method.status === 'archived') {
+        throw new ConflictError(
+          'PAYMENT_METHOD_ARCHIVED',
+          'This payment method is archived and cannot be used for new payments',
+        );
+      }
+      const number = await takePaymentNumber(deps, scope, tx);
+      const payment = await deps.ledger.insertPayment(
         scope,
         {
           clientId,
+          number,
+          fileId: request.fileId ?? null,
           amountMinor: request.amountMinor,
           paidOn: request.paidOn,
-          method: request.method,
+          methodId: method.id,
+          methodName: method.name,
           reference: request.reference ?? null,
           note: request.note ?? null,
           recordedBy: decision.actorMembershipId,
         },
         tx,
       );
-      const entry = await this.deps.ledgerService.post(tx, scope, {
+      const entry = await deps.ledgerService.post(tx, scope, {
         clientId,
         kind: 'payment',
         amountMinor: -request.amountMinor,
@@ -132,16 +187,20 @@ export class RecordPaymentUseCase extends LedgerWriteUseCase {
         paymentId: payment.id,
         createdBy: decision.actorMembershipId,
       });
-      await this.audit(
+      await auditChange(
+        deps,
         decision,
-        'office.finance.payment.recorded',
-        'payment',
-        payment.id,
         {
-          clientId,
-          entryId: entry.id,
-          amountMinor: request.amountMinor,
-          method: request.method,
+          action: 'office.finance.payment.recorded',
+          targetType: 'payment',
+          targetId: payment.id,
+          metadata: {
+            clientId,
+            number,
+            entryId: entry.id,
+            amountMinor: request.amountMinor,
+            method: method.name,
+          },
         },
         tx,
       );
@@ -150,7 +209,9 @@ export class RecordPaymentUseCase extends LedgerWriteUseCase {
   }
 }
 
-export class VoidPaymentUseCase extends LedgerWriteUseCase {
+export class VoidPaymentUseCase {
+  constructor(private readonly deps: LedgerUseCaseDeps) {}
+
   execute(input: {
     readonly decision: OfficeDecision;
     readonly paymentId: string;
@@ -158,46 +219,46 @@ export class VoidPaymentUseCase extends LedgerWriteUseCase {
   }): Promise<PaymentResult> {
     const { decision, paymentId, void: request } = input;
     const { scope } = decision;
-    return this.deps.unitOfWork.execute(async (tx) => {
+    const { deps } = this;
+    return deps.unitOfWork.execute(async (tx) => {
       // Locks the payment, so two voids at once make one reversal.
-      const existing = await this.deps.ledger.findPayment(scope, paymentId, tx);
+      const existing = await deps.ledger.findPayment(scope, paymentId, tx);
       if (!existing) {
         throw paymentNotFound();
       }
       if (existing.status === 'voided') {
         throw new ConflictError('PAYMENT_ALREADY_VOIDED', 'This payment is already voided');
       }
-      await this.deps.clients.lockClient(scope, existing.clientId, tx);
-      // Voiding removes credit; it cannot take back credit that is already set aside.
-      const totals = await this.deps.ledger.totals(scope, existing.clientId, tx);
-      const creditAfter = Math.max(0, -(totals.balanceMinor + existing.amountMinor));
-      if (totals.appliedMinor > creditAfter) {
-        throw new ConflictError(
-          'PAYMENT_CREDIT_ALREADY_APPLIED',
-          'Credit from this payment has already been applied',
-        );
-      }
-      const payment = await this.deps.ledger.markPaymentVoided(
+      await deps.clients.lockClient(scope, existing.clientId, tx);
+      const payment = await deps.ledger.markPaymentVoided(
         scope,
         paymentId,
         { voidedBy: decision.actorMembershipId, reason: request.reason },
         tx,
       );
-      const entry = await this.deps.ledgerService.post(tx, scope, {
+      const entry = await deps.ledgerService.post(tx, scope, {
         clientId: existing.clientId,
         kind: 'payment_reversal',
         amountMinor: existing.amountMinor,
-        occurredOn: this.today(),
+        occurredOn: today(deps),
         reason: request.reason,
         paymentId,
         createdBy: decision.actorMembershipId,
       });
-      await this.audit(
+      await auditChange(
+        deps,
         decision,
-        'office.finance.payment.voided',
-        'payment',
-        paymentId,
-        { clientId: existing.clientId, entryId: entry.id, amountMinor: existing.amountMinor },
+        {
+          action: 'office.finance.payment.voided',
+          targetType: 'payment',
+          targetId: paymentId,
+          metadata: {
+            clientId: existing.clientId,
+            number: existing.number,
+            entryId: entry.id,
+            amountMinor: existing.amountMinor,
+          },
+        },
         tx,
       );
       return { payment, entry };
@@ -205,50 +266,9 @@ export class VoidPaymentUseCase extends LedgerWriteUseCase {
   }
 }
 
-export class ApplyCreditUseCase extends LedgerWriteUseCase {
-  execute(input: {
-    readonly decision: OfficeDecision;
-    readonly clientId: string;
-    readonly credit: ApplyCreditRequest;
-  }): Promise<LedgerEntryView> {
-    const { decision, clientId, credit } = input;
-    const { scope } = decision;
-    return this.deps.unitOfWork.execute(async (tx) => {
-      if (!(await this.deps.clients.lockClient(scope, clientId, tx))) {
-        throw clientNotFound();
-      }
-      const available = availableCredit(await this.deps.ledger.totals(scope, clientId, tx));
-      if (credit.amountMinor > available) {
-        throw new ConflictError(
-          'INSUFFICIENT_CREDIT',
-          'The client has less credit than the amount to apply',
-          undefined,
-          { availableCreditMinor: available },
-        );
-      }
-      const entry = await this.deps.ledgerService.post(tx, scope, {
-        clientId,
-        kind: 'credit_applied',
-        amountMinor: 0,
-        appliedMinor: credit.amountMinor,
-        occurredOn: this.today(),
-        reason: credit.note ?? null,
-        createdBy: decision.actorMembershipId,
-      });
-      await this.audit(
-        decision,
-        'office.finance.credit.applied',
-        'client',
-        clientId,
-        { entryId: entry.id, appliedMinor: credit.amountMinor },
-        tx,
-      );
-      return entry;
-    });
-  }
-}
+export class AdjustLedgerUseCase {
+  constructor(private readonly deps: LedgerUseCaseDeps) {}
 
-export class AdjustLedgerUseCase extends LedgerWriteUseCase {
   execute(input: {
     readonly decision: OfficeDecision;
     readonly clientId: string;
@@ -256,24 +276,38 @@ export class AdjustLedgerUseCase extends LedgerWriteUseCase {
   }): Promise<LedgerEntryView> {
     const { decision, clientId, adjustment } = input;
     const { scope } = decision;
-    return this.deps.unitOfWork.execute(async (tx) => {
-      if (!(await this.deps.clients.lockClient(scope, clientId, tx))) {
+    const { deps } = this;
+    const todayDate = today(deps);
+    if (adjustment.occurredOn && adjustment.occurredOn > todayDate) {
+      throw new ValidationError('Request validation failed', [
+        {
+          field: 'occurredOn',
+          message: 'The date cannot be in the future',
+          code: 'too_big',
+        },
+      ]);
+    }
+    return deps.unitOfWork.execute(async (tx) => {
+      if (!(await deps.clients.lockClient(scope, clientId, tx))) {
         throw clientNotFound();
       }
-      const entry = await this.deps.ledgerService.post(tx, scope, {
+      const entry = await deps.ledgerService.post(tx, scope, {
         clientId,
         kind: 'adjustment',
         amountMinor: adjustment.amountMinor,
-        occurredOn: this.today(),
+        occurredOn: adjustment.occurredOn ?? todayDate,
         reason: adjustment.reason,
         createdBy: decision.actorMembershipId,
       });
-      await this.audit(
+      await auditChange(
+        deps,
         decision,
-        'office.finance.ledger.adjusted',
-        'client',
-        clientId,
-        { entryId: entry.id, amountMinor: adjustment.amountMinor },
+        {
+          action: 'office.finance.ledger.adjusted',
+          targetType: 'client',
+          targetId: clientId,
+          metadata: { entryId: entry.id, amountMinor: adjustment.amountMinor },
+        },
         tx,
       );
       return entry;

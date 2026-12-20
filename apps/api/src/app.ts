@@ -485,8 +485,15 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       getClientLedger: container.getClientLedger,
       recordPayment: container.recordPayment,
       voidPayment: container.voidPayment,
-      applyCredit: container.applyCredit,
       adjustLedger: container.adjustLedger,
+      listBalances: container.listBalances,
+      listPayments: container.listPayments,
+      getFinanceSummary: container.getFinanceSummary,
+      listPaymentMethods: container.listPaymentMethods,
+      createPaymentMethod: container.createPaymentMethod,
+      renamePaymentMethod: container.renamePaymentMethod,
+      archivePaymentMethod: container.archivePaymentMethod,
+      reorderPaymentMethods: container.reorderPaymentMethods,
     }),
   );
   app.route(

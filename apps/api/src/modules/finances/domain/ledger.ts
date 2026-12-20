@@ -1,4 +1,9 @@
-import type { LedgerEntryKind, PaymentMethod, PaymentStatus } from '@qrew/contracts';
+import type {
+  BalanceFilter,
+  LedgerEntryKind,
+  PaymentMethodStatus,
+  PaymentStatus,
+} from '@qrew/contracts';
 import { NotFoundError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 
@@ -13,8 +18,6 @@ export interface NewLedgerEntry {
   readonly kind: LedgerEntryKind;
   /** Signed from the client's side: positive, the client owes more. */
   readonly amountMinor: number;
-  /** Only for `credit_applied`. */
-  readonly appliedMinor?: number | null;
   /** Statement date (`YYYY-MM-DD`). */
   readonly occurredOn: string;
   readonly reason?: string | null;
@@ -30,7 +33,6 @@ export interface LedgerEntryRecord {
   readonly clientId: string;
   readonly kind: LedgerEntryKind;
   readonly amountMinor: number;
-  readonly appliedMinor: number | null;
   readonly occurredOn: string;
   readonly reason: string | null;
   readonly paymentId: string | null;
@@ -47,9 +49,12 @@ export interface LedgerEntryView extends LedgerEntryRecord {
 
 export interface NewPayment {
   readonly clientId: string;
+  readonly number: string;
+  readonly fileId: string | null;
   readonly amountMinor: number;
   readonly paidOn: string;
-  readonly method: PaymentMethod;
+  readonly methodId: string;
+  readonly methodName: string;
   readonly reference: string | null;
   readonly note: string | null;
   readonly recordedBy: string | null;
@@ -58,9 +63,12 @@ export interface NewPayment {
 export interface PaymentRecord {
   readonly id: string;
   readonly clientId: string;
+  readonly number: string;
+  readonly fileId: string | null;
   readonly amountMinor: number;
   readonly paidOn: string;
-  readonly method: PaymentMethod;
+  readonly methodId: string;
+  readonly methodName: string;
   readonly reference: string | null;
   readonly note: string | null;
   readonly status: PaymentStatus;
@@ -85,6 +93,40 @@ export interface Statement {
   readonly totalItems: number;
 }
 
+export interface BalancesQuery {
+  readonly page: number;
+  readonly pageSize: number;
+  readonly search?: string | undefined;
+  readonly filter?: BalanceFilter | undefined;
+  readonly sort: 'balance' | 'name';
+  readonly order?: 'asc' | 'desc' | undefined;
+}
+
+export interface ClientBalanceRow {
+  readonly clientId: string;
+  readonly clientName: string;
+  readonly balanceMinor: number;
+  readonly lastPaymentOn: string | null;
+}
+
+export interface PaymentsQuery {
+  readonly page: number;
+  readonly pageSize: number;
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
+  readonly methodId?: string | undefined;
+  readonly clientId?: string | undefined;
+  readonly fileId?: string | undefined;
+  readonly status?: PaymentStatus | undefined;
+}
+
+export interface PaymentMethodRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly status: PaymentMethodStatus;
+  readonly sortOrder: number;
+}
+
 /** Append-only: there is deliberately no way to change or delete an entry. */
 export interface LedgerRepositoryPort {
   insertEntry(
@@ -98,13 +140,21 @@ export interface LedgerRepositoryPort {
     entry: LedgerEntryRecord,
     tx: TransactionContext,
   ): Promise<number>;
-  /** The balance and the credit already set aside, over every entry of the client. */
-  totals(
-    office: FinanceOfficeRef,
-    clientId: string,
-    tx?: TransactionContext,
-  ): Promise<{ readonly balanceMinor: number; readonly appliedMinor: number }>;
+  balance(office: FinanceOfficeRef, clientId: string): Promise<number>;
   statement(office: FinanceOfficeRef, clientId: string, query: StatementQuery): Promise<Statement>;
+  /** Clients whose balance is not zero. */
+  listBalances(
+    office: FinanceOfficeRef,
+    query: BalancesQuery,
+  ): Promise<{ readonly items: readonly ClientBalanceRow[]; readonly totalItems: number }>;
+  summary(
+    office: FinanceOfficeRef,
+    month: { readonly from: string; readonly before: string },
+  ): Promise<{
+    readonly totalOwedMinor: number;
+    readonly totalCreditMinor: number;
+    readonly collectedMinor: number;
+  }>;
   insertPayment(
     office: FinanceOfficeRef,
     payment: NewPayment,
@@ -122,6 +172,44 @@ export interface LedgerRepositoryPort {
     change: { readonly voidedBy: string | null; readonly reason: string },
     tx: TransactionContext,
   ): Promise<PaymentRecord>;
+  /** Newest first; `totalMinor` sums the recorded payments of the whole filtered set. */
+  listPayments(
+    office: FinanceOfficeRef,
+    query: PaymentsQuery,
+  ): Promise<{
+    readonly items: readonly PaymentRecord[];
+    readonly totalItems: number;
+    readonly totalMinor: number;
+  }>;
+}
+
+export interface PaymentMethodRepositoryPort {
+  /** Every method, in order. Seeds the defaults when the office has none. */
+  list(office: FinanceOfficeRef, tx?: TransactionContext): Promise<readonly PaymentMethodRecord[]>;
+  find(
+    office: FinanceOfficeRef,
+    id: string,
+    tx: TransactionContext,
+  ): Promise<PaymentMethodRecord | null>;
+  /** `null` when the name is taken (ignoring case). */
+  insert(
+    office: FinanceOfficeRef,
+    name: string,
+    tx: TransactionContext,
+  ): Promise<PaymentMethodRecord | null>;
+  /** `null` when the name is taken by another method; `undefined` when the id is unknown. */
+  rename(
+    office: FinanceOfficeRef,
+    id: string,
+    name: string,
+    tx: TransactionContext,
+  ): Promise<PaymentMethodRecord | null | undefined>;
+  archive(
+    office: FinanceOfficeRef,
+    id: string,
+    tx: TransactionContext,
+  ): Promise<PaymentMethodRecord | undefined>;
+  setOrder(office: FinanceOfficeRef, ids: readonly string[], tx: TransactionContext): Promise<void>;
 }
 
 /** Looks up the clients of an office; the composition root backs it with the customer table. */
@@ -138,11 +226,10 @@ export interface ClientDirectoryPort {
 export const clientNotFound = () => new NotFoundError('CLIENT_NOT_FOUND', 'Client was not found');
 export const paymentNotFound = () =>
   new NotFoundError('PAYMENT_NOT_FOUND', 'Payment was not found');
+export const methodNotFound = () =>
+  new NotFoundError('PAYMENT_METHOD_NOT_FOUND', 'Payment method was not found');
 
-/** Client credit that no `credit_applied` entry has set aside yet. */
-export function availableCredit(totals: {
-  readonly balanceMinor: number;
-  readonly appliedMinor: number;
-}): number {
-  return Math.max(0, -totals.balanceMinor - totals.appliedMinor);
+/** Client credit: the balance below zero, as a positive number. */
+export function availableCredit(balanceMinor: number): number {
+  return Math.max(0, -balanceMinor);
 }
