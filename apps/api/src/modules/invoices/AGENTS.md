@@ -1,6 +1,6 @@
 # `modules/invoices` — Agent Guide
 
-The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices.md) §2). So far only the shared foundation exists: tables, contracts, permissions and module keys. There are no routes and no business logic yet.
+The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices.md) §2). So far: the shared foundation (tables, contracts, permissions, module keys) and the PDF renderer. There are no routes and no business logic yet.
 
 ## What
 
@@ -12,6 +12,7 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 - Contracts: `packages/contracts/src/invoices.ts` (`InvoiceDocumentSchema`, `ComputedInvoiceSchema`, DTOs and requests).
 - [domain/document-contract.test.ts](domain/document-contract.test.ts) and `invoice-tables.integration.test.ts`.
 - Permissions: the `Invoices` catalog group (`office.invoice.*`, `office.invoice_template.*`). `tenant_owner` and `tenant_admin` hold all; `office_manager` the three read/export keys; `office_member` none. The `office.invoice_template.*` keys also need the `office_config` module.
+- PDF: the [`InvoiceRendererPort`](domain/invoice-renderer.ts) and its `pdfmake` adapter in [infrastructure/pdf/](infrastructure/pdf/), with Roboto Regular and Medium (as bold) and their `OFL.txt`. `unsupportedTextFields` names the fields that print `?`. Sample PDFs: `pnpm --filter @qrew/api invoices:pdf-samples`.
 - Module keys: `invoices` (no dependencies) and `invoice_templates` (depends on `office_config` and `invoices`).
 
 ## How
@@ -21,10 +22,14 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 - Composite `(tenant_id, office_id, ...)` foreign keys. `(template_id, template_version_id)` is one key, so an invoice cannot pin another template's version. Clients and used versions are `RESTRICT`.
 - Every repository method takes tenant and office; writes and their audit log share one `UnitOfWork`.
 - Money: decimal strings in documents, integer minor units for totals.
+- PDF input is a `ComputedInvoice` plus `InvoiceRenderMeta`; the renderer computes and rounds nothing. Every printed string goes through `toPrintable`, so add new printed fields there.
+- PDF layout: one table for all sections (headings repeat); rows that must share a page get a row span in a zero-width first column. Numbers are `noWrap`, so widths come from font metrics: portrait, then landscape, then a smaller font. A stored column `width` is a relative weight (none stored: by content).
 - Only `office.invoice.general.*` keys exist; `file` and `order` keys and kinds come in Phase 2 (`AVAILABLE_INVOICE_KINDS`).
 
 ## Why
 
 - **Documents as JSON:** a template is read and frozen as a whole, and an issued invoice must not change when its template does.
 - **Snapshots:** `computed_snapshot` keeps what was printed, whatever later changes to the client, template or engine.
+- **A library, no browser:** the API has 512 MB; 500 rows render in about 0.5 s (about 1 s with 20 columns).
+- **No ligatures in the PDF:** a ligature glyph loses letters on copy and search. The switch is set only on strings with `ff`, `fi` or `fl`, because pdfkit skips its layout cache for runs with font features (13 s instead of 1 s on a full table).
 - **One migration for the whole engine:** the API, PDF and editor work can proceed in parallel.
