@@ -390,6 +390,7 @@ export interface TenancyRepositoryPort {
   listOfficeAssignmentsByOffice(
     tenantId: TenantId,
     officeId: OfficeId,
+    tx?: TransactionContext,
   ): Promise<readonly OfficeAssignmentRecord[]>;
   listActiveOfficeMemberRoles(
     tenantId: TenantId,
@@ -475,6 +476,7 @@ export interface TenancyRepositoryPort {
   listActiveOfficeAssignmentsForMembership(
     tenantId: TenantId,
     membershipId: string,
+    tx?: TransactionContext,
   ): Promise<readonly ActiveMembershipOfficeAssignment[]>;
   listAllTenantsWithStats(
     pagination: TenancyPaginationInput,
