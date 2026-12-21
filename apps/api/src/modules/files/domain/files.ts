@@ -173,6 +173,12 @@ export interface FilesRepositoryPort {
     fileId: string,
     tx?: TransactionContext,
   ): Promise<FileRecord | null>;
+  /** Whether a file of this office already has the number. */
+  isDisplayNumberUsed(
+    office: FilesOfficeRef,
+    number: string,
+    tx: TransactionContext,
+  ): Promise<boolean>;
   insertFile(
     input: FilesOfficeRef & {
       readonly number: number;

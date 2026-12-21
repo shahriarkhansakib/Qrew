@@ -290,6 +290,25 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
     };
   }
 
+  async isPaymentNumberUsed(
+    office: FinanceOfficeRef,
+    number: string,
+    tx: TransactionContext,
+  ): Promise<boolean> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select({ id: payments.id })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.tenantId, office.tenantId),
+          eq(payments.officeId, office.officeId),
+          eq(payments.number, number),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
   async insertPayment(
     office: FinanceOfficeRef,
     payment: NewPayment,

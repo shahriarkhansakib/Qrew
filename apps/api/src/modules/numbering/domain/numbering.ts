@@ -22,6 +22,11 @@ export interface NumberingRequest {
   readonly fileNo?: string | undefined;
   /** The moment the number is for; defaults to now. */
   readonly now?: Date | undefined;
+  /**
+   * Whether a record of this office already has the number. A new reset period starts its own
+   * counter, which can print an old number again; `take` then skips past it.
+   */
+  readonly isUsed?: ((number: string, tx: TransactionContext) => Promise<boolean>) | undefined;
 }
 
 export interface TakenNumber {

@@ -136,6 +136,12 @@ export interface WalletRepositoryPort {
     query: PageQuery,
   ): Promise<Page<WalletTransactionRecord>>;
 
+  /** Whether a requisition of this office already has the number. */
+  isRequisitionNumberUsed(
+    office: OfficeRef,
+    number: string,
+    tx: TransactionContext,
+  ): Promise<boolean>;
   insertRequisition(
     office: OfficeRef,
     requisition: {

@@ -6,6 +6,7 @@ import {
   ProductDetailDtoSchema,
   StockMovementListDtoSchema,
 } from '@qrew/contracts';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
@@ -408,6 +409,24 @@ describe('Orders', () => {
         `ORD-${year}-0002`,
       ]);
       expect([first.number, second.number]).toEqual([1002, 1003]);
+    });
+
+    it('never repeats an order number when the reset period changes', async () => {
+      const s = await seedCatalog('numbering-reset');
+      const numbers: string[] = [];
+      for (const resetPeriod of ['never', 'yearly']) {
+        await harness.container.db.execute(
+          sql`delete from office_module_configs where module_key = 'orders'`,
+        );
+        const put = await putOrdersConfig(s, {
+          numbering: { format: 'O-{YYYY}-{SEQ:3}', resetPeriod },
+        });
+        expect(put.status).toBe(200);
+        for (let i = 0; i < 2; i += 1) {
+          numbers.push((await createOrder(s.cookie, s.shop, s.oneShirt)).displayNumber);
+        }
+      }
+      expect(numbers.map((number) => number.slice(-3))).toEqual(['001', '002', '003', '004']);
     });
 
     it('rejects a config format with two {SEQ} tokens', async () => {

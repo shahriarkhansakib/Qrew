@@ -147,6 +147,25 @@ export class DrizzleOrderRepository implements OrderRepositoryPort {
     return row.lastNumber;
   }
 
+  async isDisplayNumberUsed(
+    office: OfficeRef,
+    number: string,
+    tx: TransactionContext,
+  ): Promise<boolean> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select({ id: orders.id })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.tenantId, office.tenantId),
+          eq(orders.officeId, office.officeId),
+          eq(orders.displayNumber, number),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
   async insertOrder(order: NewOrder, items: readonly NewOrderItem[], tx: TransactionContext) {
     const executor = resolveDbExecutor(this.db, tx);
     const [row] = await executor.insert(orders).values(order).returning();

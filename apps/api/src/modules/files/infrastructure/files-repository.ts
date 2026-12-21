@@ -502,6 +502,25 @@ export class DrizzleFilesRepository implements FilesRepositoryPort {
     };
   }
 
+  async isDisplayNumberUsed(
+    office: FilesOfficeRef,
+    number: string,
+    tx: TransactionContext,
+  ): Promise<boolean> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select({ id: opsFiles.id })
+      .from(opsFiles)
+      .where(
+        and(
+          eq(opsFiles.tenantId, office.tenantId),
+          eq(opsFiles.officeId, office.officeId),
+          eq(opsFiles.displayNumber, number),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
   async insertFile(
     input: FilesOfficeRef & {
       readonly number: number;

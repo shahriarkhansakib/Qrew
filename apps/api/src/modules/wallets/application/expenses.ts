@@ -202,7 +202,13 @@ export class CreateExpenseUseCase {
           tx,
         );
       }
-      const number = await takeNumber(this.deps, 'expense', office, tx);
+      const number = await takeNumber(
+        this.deps,
+        'expense',
+        office,
+        (candidate) => this.deps.expenses.isExpenseNumberUsed(office, candidate, tx),
+        tx,
+      );
       const expense = await this.deps.expenses.insertExpense(
         office,
         {
