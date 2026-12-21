@@ -33,6 +33,7 @@ import {
 } from './modules/commerce/index.js';
 import { createFilesRouter } from './modules/files/index.js';
 import { createFinancesRouter } from './modules/finances/index.js';
+import { createInvoiceTemplatesRouter } from './modules/invoices/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import {
   createOfficeConfigRouter,
@@ -478,6 +479,15 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       cancelFile: container.cancelFile,
       archiveFile: container.archiveFile,
       listFileHistory: container.listFileHistory,
+    }),
+  );
+  app.route(
+    '/',
+    createInvoiceTemplatesRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      invoiceTemplates: container.invoiceTemplates,
     }),
   );
   app.route(

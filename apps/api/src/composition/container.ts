@@ -136,6 +136,10 @@ import {
   ReorderPaymentMethodsUseCase,
   VoidPaymentUseCase,
 } from '../modules/finances/index.js';
+import {
+  DrizzleInvoiceTemplatesRepository,
+  InvoiceTemplatesService,
+} from '../modules/invoices/index.js';
 import { DrizzleNumberingCounterRepository, NumberingService } from '../modules/numbering/index.js';
 import {
   BootstrapSuperAdminUseCase,
@@ -396,6 +400,7 @@ export interface AppContainer {
   readonly retireFileStage: RetireFileStageUseCase;
   readonly replaceFileStageTransitions: ReplaceFileStageTransitionsUseCase;
   readonly setFileStageRequiredFields: SetStageRequiredFieldsUseCase;
+  readonly invoiceTemplates: InvoiceTemplatesService;
   readonly listFiles: ListFilesUseCase;
   readonly getFile: GetFileUseCase;
   readonly createFile: CreateFileUseCase;
@@ -814,6 +819,12 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   };
+  const invoiceTemplates = new InvoiceTemplatesService({
+    templates: new DrizzleInvoiceTemplatesRepository(db),
+    numbering: numberingService,
+    unitOfWork,
+    auditLog,
+  });
   const listFiles = new ListFilesUseCase(filesRepo, customerRepo);
   const getFile = new GetFileUseCase(filesRepo, customerRepo);
   const createFile = new CreateFileUseCase(filesDeps);
@@ -1229,6 +1240,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     retireFileStage,
     replaceFileStageTransitions,
     setFileStageRequiredFields,
+    invoiceTemplates,
     listFiles,
     getFile,
     createFile,

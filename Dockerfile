@@ -7,11 +7,13 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/api/package.json apps/api/
 COPY packages/config/package.json packages/config/
 COPY packages/contracts/package.json packages/contracts/
+COPY packages/formula/package.json packages/formula/
 # Dev dependencies stay: tsx runs the server and drizzle-kit runs the pre-deploy migration.
 RUN pnpm install --frozen-lockfile --ignore-scripts --filter "@qrew/api..."
 
 COPY packages/config packages/config
 COPY packages/contracts packages/contracts
+COPY packages/formula packages/formula
 COPY apps/api apps/api
 
 ENV NODE_ENV=production
