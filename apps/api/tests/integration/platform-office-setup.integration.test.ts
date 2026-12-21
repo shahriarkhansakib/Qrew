@@ -661,7 +661,11 @@ describe('Platform office setup routes (ADR-0011 §5, #141)', () => {
       const spy = vi
         .spyOn(harness.container.authorizationEngine, 'authorize')
         .mockImplementation(async (input) => {
-          const actorUserId = 'actor' in input ? input.actor.userId : input.identity.userId;
+          const actorUserId = input.actor
+            ? input.actor.kind === 'universal_user'
+              ? input.actor.identity.userId
+              : null
+            : (input.identity?.userId ?? null);
           if (
             actorUserId === reader.userId &&
             input.permission !== PERMISSIONS.PLATFORM_OFFICE_MODULE_READ
