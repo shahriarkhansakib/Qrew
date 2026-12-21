@@ -139,6 +139,22 @@ describe('role delegation on invitations and member role changes', () => {
       permissions: [PERMISSIONS.OFFICE_PROFILE_READ],
     });
 
+    const officeManagerRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantId),
+      officeId: asOfficeId(officeId),
+      scopeType: 'office',
+      key: 'office-manager',
+      name: 'Office Manager',
+      permissions: [
+        PERMISSIONS.OFFICE_PROFILE_READ,
+        PERMISSIONS.OFFICE_PROFILE_UPDATE,
+        PERMISSIONS.OFFICE_MEMBER_READ,
+        PERMISSIONS.OFFICE_MEMBER_ADD,
+        PERMISSIONS.OFFICE_MEMBER_UPDATE,
+        PERMISSIONS.OFFICE_MEMBER_REMOVE,
+      ],
+    });
+
     return {
       owner,
       tenantId,
@@ -149,7 +165,7 @@ describe('role delegation on invitations and member role changes', () => {
       readerRoleId,
       adminRoleId: adminRole.id,
       officeMemberRoleId: officeMemberRole.id,
-      officeManagerRoleId: systemRole('office_owner'),
+      officeManagerRoleId: officeManagerRole.id,
     };
   }
 

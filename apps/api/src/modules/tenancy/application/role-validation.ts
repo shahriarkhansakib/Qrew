@@ -48,6 +48,17 @@ export async function resolveEligibleOfficeRole(input: {
   return role;
 }
 
+export function assertNotBuiltInOwnerRole(
+  role: Pick<RoleWithPermissionsRecord, 'key' | 'isSystem'>,
+): void {
+  if (role.isSystem && (role.key === 'office_owner' || role.key === 'tenant_owner')) {
+    throw new ForbiddenError(
+      'OWNER_ROLE_ASSIGNMENT_FORBIDDEN',
+      `Cannot assign built-in owner role '${role.key}' through this route; use dedicated ownership routes`,
+    );
+  }
+}
+
 /**
  * Ensures an office-scoped actor cannot assign or attach an office role carrying permissions
  * that exceed the actor's own active tenant + office permissions (including attached custom roles).

@@ -2308,6 +2308,15 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     true,
     true,
   ],
+  [
+    'PER_000382',
+    'tenant.office.member.assign',
+    'tenant',
+    'Tenancy',
+    'Assign a tenant member to an office with a non-owner role.',
+    true,
+    false,
+  ],
 ];
 
 export const PERMISSION_CATALOG: readonly PermissionCatalogEntry[] = [

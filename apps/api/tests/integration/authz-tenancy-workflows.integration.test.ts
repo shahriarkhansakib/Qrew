@@ -237,7 +237,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       isSystem: boolean;
     }>;
     const tenantOwnerRole = roles.find((r) => r.key === 'tenant_owner')!;
-    const officeManagerRole = roles.find((r) => r.key === 'office_owner')!;
+    const officeOwnerRole = roles.find((r) => r.key === 'office_owner')!;
     const seededOwnerMembership =
       await harness.container.tenancyRepo.findMembershipByTenantAndEmail(
         asTenantId(tenantA.id),
@@ -248,9 +248,23 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
         tenantId: asTenantId(tenantA.id),
         officeId: asOfficeId(dhaka.id),
         membershipId: seededOwnerMembership.id,
-        roleId: officeManagerRole.id,
+        roleId: officeOwnerRole.id,
       });
     }
+    const officeManagerRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantA.id),
+      officeId: asOfficeId(dhaka.id),
+      scopeType: 'office',
+      key: 'dhaka-manager',
+      name: 'Dhaka Manager',
+      permissions: [
+        'office.profile.read',
+        'office.profile.update',
+        'office.member.read',
+        'office.member.add',
+        'office.member.update',
+      ],
+    });
     const tenantAdminRole = await harness.container.authzRepo.insertCustomRole({
       tenantId: asTenantId(tenantA.id),
       officeId: null,

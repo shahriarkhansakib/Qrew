@@ -86,6 +86,15 @@ export class AcceptTenantInvitationUseCase {
           'Owner role cannot be granted through tenant-local invitation',
         );
       }
+      const officeRole = invitation.officeRoleId
+        ? await this.authzRepo.findRoleById(invitation.officeRoleId, tx)
+        : null;
+      if (officeRole?.isSystem && officeRole.key === 'office_owner') {
+        throw new ForbiddenError(
+          'OWNER_ROLE_ASSIGNMENT_FORBIDDEN',
+          'Office Owner role cannot be granted through invitation',
+        );
+      }
 
       const existingMembership = await this.tenancyRepo.findMembershipByTenantAndEmail(
         tenant.id,

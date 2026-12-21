@@ -48,6 +48,7 @@ export const PERMISSIONS = {
   TENANT_OWNER_TRANSFER: 'tenant.owner.transfer',
   TENANT_OWNER_MANAGE: 'tenant.owner.manage',
   TENANT_OFFICE_ASSIGN_OWNER: 'tenant.office.assign_owner',
+  TENANT_OFFICE_MEMBER_ASSIGN: 'tenant.office.member.assign',
   OFFICE_OWNER_TRANSFER: 'office.owner.transfer',
   OFFICE_OWNER_MANAGE: 'office.owner.manage',
   OFFICE_CREATE: 'office.create',

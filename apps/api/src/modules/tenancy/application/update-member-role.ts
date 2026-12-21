@@ -9,8 +9,11 @@ import type {
   TenantScopeMembershipLookupPort,
 } from '../../authz/index.js';
 import type { TenancyRepositoryPort, TenantMembershipRecord } from '../domain/tenancy.js';
-import { ensureUniversalUserForOwnerPromotion } from './promote-member-owner.js';
-import { assertActorCanDelegateTenantRole, resolveEligibleTenantRole } from './role-validation.js';
+import {
+  assertActorCanDelegateTenantRole,
+  assertNotBuiltInOwnerRole,
+  resolveEligibleTenantRole,
+} from './role-validation.js';
 
 export class UpdateMemberRoleUseCase {
   constructor(
@@ -46,11 +49,8 @@ export class UpdateMemberRoleUseCase {
           })
         : null;
 
-      if (newRole?.key === 'tenant_owner' && input.decision.roleKey !== 'tenant_owner') {
-        throw new ForbiddenError(
-          'OWNER_DELEGATION_DENIED',
-          'Only a Tenant Owner can grant the Tenant Owner role',
-        );
+      if (newRole) {
+        assertNotBuiltInOwnerRole(newRole);
       }
 
       if (newRole) {
@@ -105,18 +105,8 @@ export class UpdateMemberRoleUseCase {
         }
       }
 
-      let promotedToUniversalUser = false;
-      if (newRole && newRole.id === systemRoles.tenant_owner) {
-        const promotion = await ensureUniversalUserForOwnerPromotion({
-          tenant,
-          targetMembership: membership,
-          tenancyRepo: this.tenancyRepo,
-          authzRepo: this.authzRepo,
-          userDirectory: this.userDirectory,
-          tx,
-        });
-        promotedToUniversalUser = promotion.promotedToUniversalUser;
-      }
+      const promotedToUniversalUser = false;
+      void this.userDirectory;
 
       const updated = await this.tenancyRepo.updateMembershipRole(
         { tenantId, membershipId: membership.id, roleId: newRole?.id ?? null },

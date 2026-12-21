@@ -173,6 +173,54 @@ describe('Access scope separation & two owner roles (ADR-0011)', () => {
       );
       expect(officeRoleRes.status).toBe(201);
     });
+
+    it('allows tenant.office.member.assign in custom tenant roles and refuses it in office roles', async () => {
+      const { roles, owner, tenantId, ownerMembership, officeId } =
+        await seedTenantWithOwnerAndOffice();
+      await harness.container.tenancyRepo.insertOfficeAssignment({
+        tenantId,
+        officeId,
+        membershipId: ownerMembership.id,
+        roleId: roles.office_owner,
+      });
+
+      const tenantRoleRes = await harness.app.request(`/api/v1/tenants/${tenantId}/roles`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          cookie: owner.cookie,
+          origin: harness.env.WEB_PUBLIC_ORIGIN,
+        },
+        body: JSON.stringify({
+          key: 'office-assigner',
+          name: 'Office Assigner',
+          scopeType: 'tenant',
+          permissions: [PERMISSIONS.TENANT_READ, PERMISSIONS.TENANT_OFFICE_MEMBER_ASSIGN],
+        }),
+      });
+      expect(tenantRoleRes.status).toBe(201);
+
+      const officeRoleRes = await harness.app.request(
+        `/api/v1/tenants/${tenantId}/offices/${officeId}/roles`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            cookie: owner.cookie,
+            origin: harness.env.WEB_PUBLIC_ORIGIN,
+          },
+          body: JSON.stringify({
+            key: 'bad-office-assigner',
+            name: 'Bad Office Assigner',
+            permissions: [PERMISSIONS.TENANT_OFFICE_MEMBER_ASSIGN],
+          }),
+        },
+      );
+      expect(officeRoleRes.status).toBe(403);
+      expect(((await officeRoleRes.json()) as { error: { code: string } }).error.code).toBe(
+        'PERMISSION_SCOPE_INELIGIBLE',
+      );
+    });
   });
 
   describe('edge cases', () => {
@@ -420,6 +468,132 @@ describe('Access scope separation & two owner roles (ADR-0011)', () => {
       expect(((await crossOfficeRes.json()) as { error: { code: string } }).error.code).toBe(
         'PERMISSION_SCOPE_INELIGIBLE',
       );
+    });
+
+    it('refuses built-in office_owner and tenant_owner on ordinary assignment, invitation, role-update, and custom-role routes', async () => {
+      const { roles, owner, tenantId, ownerMembership, officeId } =
+        await seedTenantWithOwnerAndOffice();
+      await harness.container.tenancyRepo.insertOfficeAssignment({
+        tenantId,
+        officeId,
+        membershipId: ownerMembership.id,
+        roleId: roles.office_owner,
+      });
+
+      const targetUser = await createSignedInUser('target@scope.test');
+      const targetMembership = await harness.container.tenancyRepo.insertMembership({
+        tenantId,
+        userId: targetUser.userId as never,
+        email: 'target@scope.test',
+        name: 'Target Member',
+        roleId: null,
+        status: 'active',
+      });
+      const existingAssignment = await harness.container.tenancyRepo.insertOfficeAssignment({
+        tenantId,
+        officeId,
+        membershipId: targetMembership.id,
+        roleId: null,
+      });
+
+      const headers = {
+        'content-type': 'application/json',
+        cookie: owner.cookie,
+        origin: harness.env.WEB_PUBLIC_ORIGIN,
+      };
+
+      const secondUser = await createSignedInUser('second@scope.test');
+      await harness.container.tenancyRepo.insertMembership({
+        tenantId,
+        userId: secondUser.userId as never,
+        email: 'second@scope.test',
+        name: 'Second Member',
+        roleId: null,
+        status: 'active',
+      });
+
+      // 1. POST /offices/:officeId/members with office_owner -> 403 OWNER_ROLE_ASSIGNMENT_FORBIDDEN
+      const assignRes = await harness.app.request(
+        `/api/v1/tenants/${tenantId}/offices/${officeId}/members`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ email: 'second@scope.test', roleId: roles.office_owner }),
+        },
+      );
+      expect(assignRes.status).toBe(403);
+      expect(((await assignRes.json()) as { error: { code: string } }).error.code).toBe(
+        'OWNER_ROLE_ASSIGNMENT_FORBIDDEN',
+      );
+
+      // 2. PATCH /offices/:officeId/members/:assignmentId with office_owner -> 403 OWNER_ROLE_ASSIGNMENT_FORBIDDEN
+      const patchAssignRes = await harness.app.request(
+        `/api/v1/tenants/${tenantId}/offices/${officeId}/members/${existingAssignment.id}`,
+        {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ roleId: roles.office_owner }),
+        },
+      );
+      expect(patchAssignRes.status).toBe(403);
+      expect(((await patchAssignRes.json()) as { error: { code: string } }).error.code).toBe(
+        'OWNER_ROLE_ASSIGNMENT_FORBIDDEN',
+      );
+
+      // 3. POST /offices/:officeId/members/:assignmentId/custom-roles with office_owner -> 422 VALIDATION_ERROR
+      const attachOfficeRes = await harness.app.request(
+        `/api/v1/tenants/${tenantId}/offices/${officeId}/members/${existingAssignment.id}/custom-roles`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ roleId: roles.office_owner }),
+        },
+      );
+      expect(attachOfficeRes.status).toBe(422);
+
+      // 4. POST /invitations with officeRoleId: office_owner -> 403 OWNER_ROLE_ASSIGNMENT_FORBIDDEN
+      const inviteOfficeOwnerRes = await harness.app.request(
+        `/api/v1/tenants/${tenantId}/invitations`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            email: 'invited-owner@scope.test',
+            roleId: null,
+            officeId,
+            officeRoleId: roles.office_owner,
+          }),
+        },
+      );
+      expect(inviteOfficeOwnerRes.status).toBe(403);
+      expect(((await inviteOfficeOwnerRes.json()) as { error: { code: string } }).error.code).toBe(
+        'OWNER_ROLE_ASSIGNMENT_FORBIDDEN',
+      );
+
+      // 5. PATCH /members/:membershipId/role with tenant_owner -> 403 OWNER_ROLE_ASSIGNMENT_FORBIDDEN
+      const patchMemberRoleRes = await harness.app.request(
+        `/api/v1/tenants/${tenantId}/members/${targetMembership.id}/role`,
+        {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ roleId: roles.tenant_owner }),
+        },
+      );
+      expect(patchMemberRoleRes.status).toBe(403);
+      expect(((await patchMemberRoleRes.json()) as { error: { code: string } }).error.code).toBe(
+        'OWNER_ROLE_ASSIGNMENT_FORBIDDEN',
+      );
+
+      // 6. POST /members/:membershipId/custom-roles with tenant_owner -> 422 VALIDATION_ERROR
+      const attachTenantRes = await harness.app.request(
+        `/api/v1/tenants/${tenantId}/members/${targetMembership.id}/custom-roles`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ roleId: roles.tenant_owner }),
+        },
+      );
+      expect(attachTenantRes.status).toBe(422);
     });
   });
 });

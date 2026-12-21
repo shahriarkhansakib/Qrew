@@ -15,6 +15,7 @@ import type { TenancyRepositoryPort, TenantInvitationEntity } from '../domain/te
 import {
   assertActorCanDelegateOfficeRole,
   assertActorCanDelegateTenantRole,
+  assertNotBuiltInOwnerRole,
   resolveEligibleOfficeRole,
   resolveEligibleTenantRole,
 } from './role-validation.js';
@@ -101,6 +102,7 @@ export class CreateInvitationUseCase {
           officeId: input.officeId,
           roleId: input.officeRoleId,
         });
+        assertNotBuiltInOwnerRole(officeRole);
       }
     }
 

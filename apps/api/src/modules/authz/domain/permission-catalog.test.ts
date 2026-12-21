@@ -251,6 +251,21 @@ describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
       expect(deriveSystemRolePermissions('tenant', extendedCatalog)).not.toContain(syntheticKey);
     });
 
+    it('includes tenant.office.member.assign in tenant_owner (not office_owner) and allows it in custom tenant roles only', () => {
+      expect(PERMISSION_CATALOG_BY_KEY.get('tenant.office.member.assign')?.isActive).toBe(true);
+      expect(PERMISSIONS.TENANT_OFFICE_MEMBER_ASSIGN).toBe('tenant.office.member.assign');
+      expect(getSystemRolePermissions('tenant_owner').has('tenant.office.member.assign')).toBe(
+        true,
+      );
+      expect(getSystemRolePermissions('office_owner').has('tenant.office.member.assign')).toBe(
+        false,
+      );
+      expect(isPermissionEligibleForCustomRole('tenant.office.member.assign', 'tenant')).toBe(true);
+      expect(isPermissionEligibleForCustomRole('tenant.office.member.assign', 'office')).toBe(
+        false,
+      );
+    });
+
     it('keeps no retired office.finance.invoice* key', () => {
       const keys = [...PERMISSION_CATALOG.map((e) => e.key), ...Object.values(PERMISSIONS)];
       expect(keys.filter((key) => key.startsWith('office.finance.invoice'))).toEqual([]);

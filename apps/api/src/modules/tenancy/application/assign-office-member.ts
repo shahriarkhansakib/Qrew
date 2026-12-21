@@ -13,6 +13,7 @@ import type { OfficeAssignmentSummary } from './list-tenant-members.js';
 import {
   assertActorCanDelegateOfficeRole,
   assertActorCanRestoreOfficeRoles,
+  assertNotBuiltInOwnerRole,
   resolveEligibleOfficeRole,
 } from './role-validation.js';
 
@@ -53,6 +54,7 @@ export class AssignOfficeMemberUseCase {
       : null;
 
     if (officeRole) {
+      assertNotBuiltInOwnerRole(officeRole);
       await assertActorCanDelegateOfficeRole({
         authzRepo: this.authzRepo,
         membershipLookup: this.membershipLookup,
