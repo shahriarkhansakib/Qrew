@@ -255,4 +255,152 @@ describe('role delegation on invitations and member role changes', () => {
       expect(await auditRows(ctx, 'membership.role_updated')).toHaveLength(0);
     });
   });
+
+  describe('reactivation', () => {
+    async function createRole(ctx: Ctx, key: string, permissions: string[], officeId?: string) {
+      const res = await send(`${ctx.base}/roles`, 'POST', ctx.owner, {
+        key,
+        name: key,
+        scopeType: officeId ? 'office' : 'tenant',
+        officeId,
+        permissions,
+      });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { id: string }).id;
+    }
+
+    const members = (ctx: Ctx) => `${ctx.base}/offices/${ctx.officeId}/members`;
+
+    async function assign(ctx: Ctx, membershipId: string, roleId: string): Promise<string> {
+      const res = await send(members(ctx), 'POST', ctx.owner, { membershipId, roleId });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { id: string }).id;
+    }
+
+    async function setStatus(ctx: Ctx, path: string, status: string, jar = ctx.owner) {
+      return send(path, 'PATCH', jar, { status });
+    }
+
+    const memberStatus = (ctx: Ctx, membershipId: string) =>
+      `${ctx.base}/members/${membershipId}/status`;
+
+    /** A member who may manage office assignments and holds nothing above `office_member`. */
+    async function joinOfficeHelper(ctx: Ctx) {
+      const roleId = await createRole(ctx, 'office-helper', [
+        'office.member.read',
+        'office.member.add',
+        'office.member.update',
+      ]);
+      const helper = await join(ctx, 'helper@delegation.test', roleId);
+      await assign(ctx, helper.membershipId, ctx.officeMemberRoleId);
+      return helper;
+    }
+
+    async function revokedAssignment(ctx: Ctx, roleId: string, customRoleId?: string) {
+      const target = await join(ctx, 'target@delegation.test', ctx.readerRoleId);
+      const assignmentId = await assign(ctx, target.membershipId, roleId);
+      const path = `${members(ctx)}/${assignmentId}`;
+      if (customRoleId) {
+        const attached = await send(`${path}/custom-roles`, 'POST', ctx.owner, {
+          roleId: customRoleId,
+        });
+        expect(attached.status).toBe(200);
+      }
+      expect((await setStatus(ctx, path, 'revoked')).status).toBe(200);
+      return { ...target, path };
+    }
+
+    it('lets a limited member restore an assignment within their own permissions', async () => {
+      const ctx = await setup();
+      const helper = await joinOfficeHelper(ctx);
+      const target = await revokedAssignment(ctx, ctx.officeMemberRoleId);
+
+      expect((await setStatus(ctx, target.path, 'active', helper.jar)).status).toBe(200);
+      expect((await setStatus(ctx, target.path, 'revoked')).status).toBe(200);
+      const reassigned = await send(members(ctx), 'POST', helper.jar, {
+        membershipId: target.membershipId,
+        roleId: ctx.officeMemberRoleId,
+      });
+      expect(reassigned.status).toBe(201);
+    });
+
+    it('refuses to restore a higher primary office role, but lets an owner do it', async () => {
+      const ctx = await setup();
+      const helper = await joinOfficeHelper(ctx);
+      const target = await revokedAssignment(ctx, ctx.officeManagerRoleId);
+
+      await expectRefused(await setStatus(ctx, target.path, 'active', helper.jar));
+      expect((await setStatus(ctx, target.path, 'active')).status).toBe(200);
+    });
+
+    it('refuses to bring back an attached custom role by status change or re-assignment', async () => {
+      const ctx = await setup();
+      const helper = await joinOfficeHelper(ctx);
+      const walletRoleId = await createRole(
+        ctx,
+        'office-wallet',
+        ['office.finance.wallet.read'],
+        ctx.officeId,
+      );
+      const target = await revokedAssignment(ctx, ctx.officeMemberRoleId, walletRoleId);
+      const updatesBefore = await auditRows(ctx, 'office_assignment.updated');
+      const createsBefore = await auditRows(ctx, 'office_assignment.created');
+
+      await expectRefused(await setStatus(ctx, target.path, 'active', helper.jar));
+      await expectRefused(
+        await send(members(ctx), 'POST', helper.jar, {
+          membershipId: target.membershipId,
+          roleId: ctx.officeMemberRoleId,
+        }),
+      );
+
+      expect(await auditRows(ctx, 'office_assignment.updated')).toHaveLength(updatesBefore.length);
+      expect(await auditRows(ctx, 'office_assignment.created')).toHaveLength(createsBefore.length);
+    });
+
+    it('refuses to reactivate a member whose tenant roles exceed the actor', async () => {
+      const ctx = await setup();
+      const admin = await join(ctx, 'admin@delegation.test', ctx.adminRoleId);
+      const primary = await join(ctx, 'primary@delegation.test', ctx.financeRoleId);
+      const attached = await join(ctx, 'attached@delegation.test', ctx.readerRoleId);
+      const added = await send(
+        `${ctx.base}/members/${attached.membershipId}/custom-roles`,
+        'POST',
+        ctx.owner,
+        { roleId: ctx.financeRoleId },
+      );
+      expect(added.status).toBe(200);
+
+      for (const { membershipId } of [primary, attached]) {
+        const path = memberStatus(ctx, membershipId);
+        expect((await setStatus(ctx, path, 'suspended')).status).toBe(200);
+        await expectRefused(await setStatus(ctx, path, 'active', admin.jar));
+        expect(await auditRows(ctx, 'membership.status_updated', membershipId)).toHaveLength(1);
+        expect((await setStatus(ctx, path, 'active')).status).toBe(200);
+      }
+    });
+
+    it('checks the office roles a reactivated member gets back', async () => {
+      const ctx = await setup();
+      const removerRoleId = await createRole(ctx, 'remover', [
+        'tenant.member.read',
+        'tenant.member.remove',
+      ]);
+      const remover = await join(ctx, 'remover@delegation.test', removerRoleId);
+      const plain = await join(ctx, 'plain@delegation.test', ctx.readerRoleId);
+      const assigned = await join(ctx, 'assigned@delegation.test', ctx.readerRoleId);
+      await assign(ctx, assigned.membershipId, ctx.officeManagerRoleId);
+
+      for (const { membershipId } of [plain, assigned]) {
+        expect((await setStatus(ctx, memberStatus(ctx, membershipId), 'revoked')).status).toBe(200);
+      }
+
+      expect(
+        (await setStatus(ctx, memberStatus(ctx, plain.membershipId), 'active', remover.jar)).status,
+      ).toBe(200);
+      await expectRefused(
+        await setStatus(ctx, memberStatus(ctx, assigned.membershipId), 'active', remover.jar),
+      );
+    });
+  });
 });

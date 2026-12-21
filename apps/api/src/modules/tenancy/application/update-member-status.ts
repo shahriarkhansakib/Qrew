@@ -1,13 +1,23 @@
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../../shared/errors.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
-import type { AuthorizationDecision, AuthzRepositoryPort, TenantId } from '../../authz/index.js';
+import type {
+  AuthorizationDecision,
+  AuthzRepositoryPort,
+  TenantId,
+  TenantScopeMembershipLookupPort,
+} from '../../authz/index.js';
 import type { TenancyRepositoryPort, TenantMembershipRecord } from '../domain/tenancy.js';
+import {
+  assertActorCanDelegateTenantRole,
+  assertActorCanRestoreOfficeRoles,
+} from './role-validation.js';
 
 export class UpdateMemberStatusUseCase {
   constructor(
     private readonly tenancyRepo: TenancyRepositoryPort,
     private readonly authzRepo: AuthzRepositoryPort,
+    private readonly membershipLookup: TenantScopeMembershipLookupPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
   ) {}
@@ -57,6 +67,43 @@ export class UpdateMemberStatusUseCase {
               'Tenant must retain at least one active Tenant Owner',
             );
           }
+        }
+      }
+
+      // Reactivation gives back every role the member still holds, at tenant and office level.
+      if (membership.status !== 'active' && input.status === 'active') {
+        const actor = {
+          authzRepo: this.authzRepo,
+          membershipLookup: this.membershipLookup,
+          actorUserId: input.decision.actorUserId,
+          actorMembershipId: input.decision.actorMembershipId,
+          actorRoleKey: input.decision.roleKey,
+          tenantId,
+          tx,
+        };
+        const customRoles = await this.tenancyRepo.listAdditionalRolesForMemberships(
+          tenantId,
+          [membership.id],
+          tx,
+        );
+        for (const roleId of [membership.roleId, ...(customRoles.get(membership.id) ?? [])]) {
+          const targetRole = await this.authzRepo.findRoleById(roleId, tx);
+          if (targetRole) {
+            await assertActorCanDelegateTenantRole({ ...actor, targetRole });
+          }
+        }
+
+        const assignments = await this.tenancyRepo.listActiveOfficeAssignmentsForMembership(
+          tenantId,
+          membership.id,
+          tx,
+        );
+        for (const assignment of assignments) {
+          await assertActorCanRestoreOfficeRoles({
+            ...actor,
+            officeId: assignment.officeId,
+            roleIds: [assignment.roleId, ...assignment.additionalRoleIds],
+          });
         }
       }
 

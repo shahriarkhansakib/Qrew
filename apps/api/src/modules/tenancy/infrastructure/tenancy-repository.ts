@@ -1649,8 +1649,10 @@ export class DrizzleTenancyRepository
   async listActiveOfficeAssignmentsForMembership(
     tenantId: TenantId,
     membershipId: string,
+    tx?: TransactionContext,
   ): Promise<readonly ActiveMembershipOfficeAssignment[]> {
-    const rows = await this.db
+    const executor = resolveDbExecutor(this.db, tx);
+    const rows = await executor
       .select({
         assignmentId: officeAssignments.id,
         officeId: officeAssignments.officeId,
@@ -1680,6 +1682,7 @@ export class DrizzleTenancyRepository
     const additionalMap = await this.listAdditionalRolesForOfficeAssignments(
       tenantId,
       rows.map((r) => r.assignmentId),
+      tx,
     );
     return rows.map((row) => ({
       officeId: asOfficeId(row.officeId),

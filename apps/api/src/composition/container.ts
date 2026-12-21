@@ -1015,6 +1015,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const updateMemberStatus = new UpdateMemberStatusUseCase(
     tenancyRepo,
     authzRepo,
+    tenancyRepo,
     unitOfWork,
     auditLog,
   );

@@ -475,6 +475,7 @@ export interface TenancyRepositoryPort {
   listActiveOfficeAssignmentsForMembership(
     tenantId: TenantId,
     membershipId: string,
+    tx?: TransactionContext,
   ): Promise<readonly ActiveMembershipOfficeAssignment[]>;
   listAllTenantsWithStats(
     pagination: TenancyPaginationInput,

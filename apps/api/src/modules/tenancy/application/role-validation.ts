@@ -172,3 +172,20 @@ export async function assertActorCanDelegateTenantRole(input: {
     }
   }
 }
+
+/**
+ * Runs the office delegation check over every role that reactivating an assignment would give back.
+ */
+export async function assertActorCanRestoreOfficeRoles(
+  input: Omit<Parameters<typeof assertActorCanDelegateOfficeRole>[0], 'targetRole'> & {
+    readonly roleIds: readonly string[];
+  },
+): Promise<void> {
+  const { roleIds, ...actor } = input;
+  for (const roleId of roleIds) {
+    const targetRole = await input.authzRepo.findRoleById(roleId, input.tx);
+    if (targetRole) {
+      await assertActorCanDelegateOfficeRole({ ...actor, targetRole });
+    }
+  }
+}

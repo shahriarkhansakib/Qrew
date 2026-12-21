@@ -10,7 +10,11 @@ import type {
 } from '../../authz/index.js';
 import type { TenancyRepositoryPort, TenantMembershipRecord } from '../domain/tenancy.js';
 import type { OfficeAssignmentSummary } from './list-tenant-members.js';
-import { assertActorCanDelegateOfficeRole, resolveEligibleOfficeRole } from './role-validation.js';
+import {
+  assertActorCanDelegateOfficeRole,
+  assertActorCanRestoreOfficeRoles,
+  resolveEligibleOfficeRole,
+} from './role-validation.js';
 
 export class AssignOfficeMemberUseCase {
   constructor(
@@ -84,6 +88,32 @@ export class AssignOfficeMemberUseCase {
           'TENANT_MEMBERSHIP_INACTIVE',
           'Cannot assign an inactive tenant member to an office',
         );
+      }
+
+      // Re-assigning a revoked row also brings back the custom roles still attached to it.
+      const previous = await this.tenancyRepo.findOfficeAssignmentByOfficeAndMembership(
+        tenantId,
+        officeId,
+        membership.id,
+        tx,
+      );
+      if (previous && previous.status !== 'active') {
+        const customRoles = await this.tenancyRepo.listAdditionalRolesForOfficeAssignments(
+          tenantId,
+          [previous.id],
+          tx,
+        );
+        await assertActorCanRestoreOfficeRoles({
+          authzRepo: this.authzRepo,
+          membershipLookup: this.membershipLookup,
+          actorUserId: input.decision.actorUserId,
+          actorMembershipId: input.decision.actorMembershipId,
+          actorRoleKey: input.decision.roleKey,
+          tenantId,
+          officeId,
+          roleIds: customRoles.get(previous.id) ?? [],
+          tx,
+        });
       }
 
       const created = await this.tenancyRepo.insertOfficeAssignment(
