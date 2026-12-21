@@ -57,6 +57,10 @@ export async function createTestHarness(
     emailSpy.clear();
     await container.db.execute(
       sql`TRUNCATE TABLE
+        "invoice_revisions",
+        "invoices",
+        "invoice_template_versions",
+        "invoice_templates",
         "tenant_member_password_resets",
         "tenant_member_sessions",
         "office_assignments",

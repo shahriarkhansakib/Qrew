@@ -46,6 +46,12 @@ export interface Column {
   /** Number columns only. A column id in it means this row's cell. */
   formula: string | null;
   totaled: boolean;
+  /**
+   * Number columns only, 0 to 6: rounds the column's cells and total half-up, so the printed total
+   * is the sum of the printed cells. `null` stays exact. Always `null` on the amount column, which
+   * follows the currency.
+   */
+  decimals: number | null;
 }
 
 export interface Row {

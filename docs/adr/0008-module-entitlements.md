@@ -26,7 +26,7 @@ Modules are atomic—one key per feature and one key per office admin-panel page
 
 - **Active feature modules (8):** `clients`, `orders`, `inventory`, `products`, `suppliers`, `channels` (storefront channels and public Storefront API), `ops_files`, `workspace_tasks`.
 - **Active admin-panel / Office Config modules (8):** `office_config` (gates the Office Configuration Center and tenant-side module toggles), `roles`, `members`, `custom_fields`, `settings`, `theme`, `invoice_templates`, `dashboard_config`.
-- **Reserved for future work (10):** `analytics`, `reviews`, `finances`, `invoices`, `expenses`, `wallets`, `delivery`, `returns`, `promotions`, `quotations`.
+- **Reserved for future work (10, since reduced: `finances`, `expenses`, `wallets` and `invoices` are active):** `analytics`, `reviews`, `finances`, `invoices`, `expenses`, `wallets`, `delivery`, `returns`, `promotions`, `quotations`.
 
 **Default for new tenants and offices:** Empty (`∅`). Nothing unlocks until a platform administrator (`platform_admin` or `super_admin`) grants it (or `onboard-shop` explicitly provisions it).
 
@@ -48,7 +48,7 @@ Modules are atomic—one key per feature and one key per office admin-panel page
 | `analytics` *(reserved)* | `orders`, `inventory` |
 | `reviews` *(reserved)* | `products` |
 | `finances` | `clients` |
-| `invoices` *(reserved)* | `orders`, `clients` |
+| `invoices` | — *(active since #123; `invoice_templates` now also depends on it, [ADR-0010](0010-finance-and-invoices.md))* |
 | `expenses` *(reserved)* | `finances` |
 
 *Why `orders` requires `clients`:* `orders.customer_id` is `NOT NULL` with a composite foreign key to `customers`, and guest storefront checkout (`CreateOrderUseCase.executeForStorefront`) finds or creates a `customers` row inside the order's transaction.
@@ -219,7 +219,7 @@ $$\text{Issue 1} \longrightarrow \text{Qrew \#77 (after wiring \#216)} \longrigh
 - **Active admin-panel / Office Config modules (8):** `office_config`, `roles`, `members`, `custom_fields`, `settings`, `theme`, `invoice_templates`, `dashboard_config`
 - **Reserved future modules (10):** `analytics`, `reviews`, `finances`, `invoices`, `expenses`, `wallets`, `delivery`, `returns`, `promotions`, `quotations`
 
-*(Note: `office.settings.*` / `office.profile.*` map to `settings`; `office.role.*` maps to `roles`; `office.member.*` / `office.owner.*` map to `members`; `office.custom_field.*` maps to `custom_fields`; `office.finance.invoice_template.*` maps to `invoice_templates`; `office.theme.*` maps to `theme` [and `wiring.qrew` Theme page `#222` moves from `office.settings.update` to `office.theme.update`]; `office.dashboard_config.*` maps to `dashboard_config`.)*
+*(Note: `office.settings.*` / `office.profile.*` map to `settings`; `office.role.*` maps to `roles`; `office.member.*` / `office.owner.*` map to `members`; `office.custom_field.*` maps to `custom_fields`; `office.invoice_template.*` maps to `invoice_templates`; `office.theme.*` maps to `theme` [and `wiring.qrew` Theme page `#222` moves from `office.settings.update` to `office.theme.update`]; `office.dashboard_config.*` maps to `dashboard_config`.)*
 
 ## Appendix B: Permission-to-Module Mapping
 
@@ -250,8 +250,8 @@ Every key in `PERMISSION_CATALOG` is mapped below. Any office-scope key marked `
 | `office.client.*` | `clients` *(client records: shop buyers and agency clients; replaces `customers` and `office.crm.contact.*`, #95. The unused `office.crm.activity/pipeline/deal.*` keys were removed with the reserved `crm` module.)* |
 | `office.ops.file.*`, `office.file.*` | `ops_files` |
 | `office.ops.board.*`, `office.ops.task.*`, `office.ops.chat.*`, `office.ops.sop.*`, `office.ops.time.*`, `office.workspace.*` | `workspace_tasks` |
-| `office.finance.invoice_template.*` | `invoice_templates` |
-| `office.finance.invoice.*`, `office.finance.recurring_invoice.*`, `office.finance.quote.*` | `invoices` *(reserved — denied until activated)* |
+| `office.invoice_template.*` *(was `office.finance.invoice_template.*`, #123)* | `invoice_templates` |
+| `office.invoice.*`, `office.finance.recurring_invoice.*`, `office.finance.quote.*` | `invoices` |
 | `office.finance.expense.*`, `office.finance.requisition.*` | `expenses` *(reserved — denied until activated)* |
 | `office.finance.payment.*`, `office.finance.currency.*`, `office.finance.gateway.*`, `office.finance.wallet.read` | `finances` *(reserved — denied until activated)* |
 | `office.inbox.*`, `office.agency.*`, `office.automation.*`, `office.record.*`, `office.report.export` | `none, by design` *(unmodularized packs until dedicated modules are introduced)* |

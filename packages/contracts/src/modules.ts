@@ -22,13 +22,13 @@ export const ACTIVE_OFFICE_MODULE_KEYS = [
   'dashboard_config',
   'wallets',
   'expenses',
+  'invoices',
 ] as const;
 
 /** Reserved module keys that cannot be granted yet. */
 export const RESERVED_OFFICE_MODULE_KEYS = [
   'analytics',
   'reviews',
-  'invoices',
   'delivery',
   'returns',
   'promotions',
@@ -68,10 +68,11 @@ export const OFFICE_MODULE_DEPENDENCIES: Readonly<
   custom_fields: ['office_config'],
   settings: [],
   theme: ['office_config'],
-  invoice_templates: ['office_config'],
+  invoice_templates: ['office_config', 'invoices'],
   dashboard_config: ['office_config'],
   wallets: [],
   expenses: ['wallets'],
+  invoices: [],
 };
 
 /** Required dependencies for reserved office modules (ADR-0008). */
@@ -80,7 +81,6 @@ export const RESERVED_OFFICE_MODULE_DEPENDENCIES: Readonly<
 > = {
   analytics: ['orders', 'inventory'],
   reviews: ['products'],
-  invoices: ['orders', 'clients'],
   delivery: ['orders'],
   returns: ['orders'],
   promotions: ['orders'],

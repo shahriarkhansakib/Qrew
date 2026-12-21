@@ -80,6 +80,7 @@ export const MODULE_LABEL_DEFAULTS = {
   dashboard_config: { nav: 'Dashboard' },
   wallets: { nav: 'Wallets', singular: 'Wallet', plural: 'Wallets' },
   expenses: { nav: 'Expenses', singular: 'Expense', plural: 'Expenses' },
+  invoices: { nav: 'Invoices', singular: 'Invoice', plural: 'Invoices' },
 } as const satisfies Record<OfficeModuleKey, Readonly<Record<string, string>>>;
 
 function buildLabelsSchema<TKeys extends readonly string[]>(keys: TKeys) {
@@ -131,6 +132,9 @@ const WalletsLabelsSchema = buildLabelsSchema(
 const ExpensesLabelsSchema = buildLabelsSchema(
   Object.keys(MODULE_LABEL_DEFAULTS.expenses) as Array<keyof typeof MODULE_LABEL_DEFAULTS.expenses>,
 );
+const InvoicesLabelsSchema = buildLabelsSchema(
+  Object.keys(MODULE_LABEL_DEFAULTS.invoices) as Array<keyof typeof MODULE_LABEL_DEFAULTS.invoices>,
+);
 const NavOnlyLabelsSchema = buildLabelsSchema(['nav'] as const);
 
 export const MODULE_LABELS_SCHEMAS = {
@@ -153,6 +157,7 @@ export const MODULE_LABELS_SCHEMAS = {
   dashboard_config: NavOnlyLabelsSchema,
   wallets: WalletsLabelsSchema,
   expenses: ExpensesLabelsSchema,
+  invoices: InvoicesLabelsSchema,
 } as const satisfies Record<OfficeModuleKey, z.ZodType>;
 
 /**
@@ -247,6 +252,10 @@ export const ExpensesModuleConfigSchema = z.strictObject({
   labels: ExpensesLabelsSchema.optional(),
   numbering: ModuleNumberingConfigSchema.optional(),
 });
+/** Numbering is set per invoice template, not here. */
+export const InvoicesModuleConfigSchema = z.strictObject({
+  labels: InvoicesLabelsSchema.optional(),
+});
 export const NavOnlyModuleConfigSchema = z.strictObject({
   labels: NavOnlyLabelsSchema.optional(),
 });
@@ -272,6 +281,7 @@ export const MODULE_CONFIG_SCHEMAS: Readonly<Record<OfficeModuleKey, z.ZodType>>
   dashboard_config: NavOnlyModuleConfigSchema,
   wallets: WalletsModuleConfigSchema,
   expenses: ExpensesModuleConfigSchema,
+  invoices: InvoicesModuleConfigSchema,
 };
 
 export function parseModuleConfig(moduleKey: 'orders', raw: unknown): OrdersModuleConfig;
@@ -308,6 +318,7 @@ export const TenantLabelsMapSchema = z.strictObject({
   dashboard_config: NavOnlyLabelsSchema.optional(),
   wallets: WalletsLabelsSchema.optional(),
   expenses: ExpensesLabelsSchema.optional(),
+  invoices: InvoicesLabelsSchema.optional(),
 });
 export type TenantLabelsMap = z.infer<typeof TenantLabelsMapSchema>;
 

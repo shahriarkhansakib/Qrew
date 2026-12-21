@@ -343,11 +343,14 @@ export function buildGraph(document: InvoiceDocument, options: BuildOptions): Bu
     };
   };
 
+  const digitsOf = (column: Column): number | undefined =>
+    column === amount ? minorDigits : (column.decimals ?? undefined);
+
   const addRow = ({ row, cells }: BuiltRow, sectionId: TokenId | null) => {
     for (const column of numberColumns) {
       const id = cells.get(column.id) as string;
       const isAmount = column === amount;
-      const digits = isAmount ? minorDigits : undefined;
+      const digits = digitsOf(column);
       const docId = isAmount ? row.id : column.id;
       const cell: DocumentLocation = {
         kind: 'cell',
@@ -424,14 +427,7 @@ export function buildGraph(document: InvoiceDocument, options: BuildOptions): Bu
     if (!column.totaled) continue;
     const id = newId();
     const parts = sections.flatMap((s) => s.rows.map((r) => r.cells.get(column.id) as string));
-    addSum(
-      id,
-      'column',
-      parts,
-      { kind: 'column', columnId: column.id },
-      null,
-      column === amount ? minorDigits : undefined,
-    );
+    addSum(id, 'column', parts, { kind: 'column', columnId: column.id }, null, digitsOf(column));
     columnTotals.set(column.id, id);
   }
 

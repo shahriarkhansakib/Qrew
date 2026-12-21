@@ -123,7 +123,7 @@ describe('office_config module (#90)', () => {
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/modules`,
         {
-          granted: ['office_config', ...DEPENDENTS, 'products'],
+          granted: ['office_config', 'invoices', ...DEPENDENTS, 'products'],
           allowModuleToggle: true,
         },
       );
@@ -134,7 +134,7 @@ describe('office_config module (#90)', () => {
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
         {
-          granted: ['office_config', ...DEPENDENTS, 'products'],
+          granted: ['office_config', 'invoices', ...DEPENDENTS, 'products'],
         },
       );
       expect(officeGrantRes.status).toBe(200);
@@ -329,13 +329,15 @@ describe('office_config module (#90)', () => {
           { granted: [dep] },
         );
         const err = await expectError(missingRes, 409, 'MODULE_DEPENDENCY_MISSING');
-        expect(err.missingDependencies).toEqual(['office_config']);
+        expect(err.missingDependencies).toEqual(
+          dep === 'invoice_templates' ? ['invoices', 'office_config'] : ['office_config'],
+        );
       }
 
       expect(
         (
           await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-            granted: ['office_config', ...DEPENDENTS],
+            granted: ['office_config', 'invoices', ...DEPENDENTS],
             allowModuleToggle: true,
           })
         ).status,
@@ -347,7 +349,7 @@ describe('office_config module (#90)', () => {
             admin.cookie,
             'PUT',
             `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-            { granted: ['office_config', ...DEPENDENTS] },
+            { granted: ['office_config', 'invoices', ...DEPENDENTS] },
           )
         ).status,
       ).toBe(200);
@@ -355,7 +357,7 @@ describe('office_config module (#90)', () => {
       // Revoking office_config at tenant level while dependents remain -> 409 MODULE_HAS_DEPENDENTS
       const tenantRevokeErr = await expectError(
         await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-          granted: [...DEPENDENTS],
+          granted: ['invoices', ...DEPENDENTS],
         }),
         409,
         'MODULE_HAS_DEPENDENTS',
@@ -368,7 +370,7 @@ describe('office_config module (#90)', () => {
           admin.cookie,
           'PUT',
           `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-          { granted: [...DEPENDENTS] },
+          { granted: ['invoices', ...DEPENDENTS] },
         ),
         409,
         'MODULE_HAS_DEPENDENTS',

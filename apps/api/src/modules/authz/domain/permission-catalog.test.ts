@@ -67,6 +67,32 @@ const OPS_FILE_KEYS = [
   'office.ops.file.stages.configure',
 ] as const;
 
+const INVOICE_KEYS = [
+  'office.invoice.general.create',
+  'office.invoice.general.update',
+  'office.invoice.general.issue',
+  'office.invoice.general.revise.values',
+  'office.invoice.general.revise.structure',
+  'office.invoice.general.void',
+  'office.invoice.read',
+  'office.invoice.export',
+  'office.invoice.rows.reserved',
+  'office.invoice.rows.custom',
+  'office.invoice.rows.arrange',
+  'office.invoice.structure.formulas',
+  'office.invoice.structure.sections',
+  'office.invoice.structure.columns',
+  'office.invoice_template.read',
+  'office.invoice_template.create',
+  'office.invoice_template.archive',
+  'office.invoice_template.publish',
+  'office.invoice_template.numbering',
+  'office.invoice_template.layout',
+  'office.invoice_template.rows',
+  'office.invoice_template.reserved_items',
+  'office.invoice_template.header_fields',
+] as const;
+
 const TABLE_B_UNGRANTED_KEYS = [
   'office.finance.requisition.read',
   'office.finance.requisition.create',
@@ -75,11 +101,6 @@ const TABLE_B_UNGRANTED_KEYS = [
   'office.finance.requisition.reject',
   'office.finance.requisition.disburse',
   'office.finance.wallet.read',
-  'office.finance.invoice_template.read',
-  'office.finance.invoice_template.create',
-  'office.finance.invoice_template.update',
-  'office.finance.invoice_template.delete',
-  'office.finance.invoice_template.author_formula',
   'office.commerce.supplier.read',
   'office.commerce.supplier.create',
   'office.commerce.supplier.update',
@@ -126,8 +147,8 @@ function getSystemRolePermissions(
 
 describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
   describe('happy paths', () => {
-    it('bumps PERMISSION_CATALOG_VERSION as a minor version (3.3.0)', () => {
-      expect(PERMISSION_CATALOG_VERSION).toBe('3.3.0');
+    it('bumps PERMISSION_CATALOG_VERSION as a major version (4.0.0)', () => {
+      expect(PERMISSION_CATALOG_VERSION).toBe('4.0.0');
     });
 
     it('includes all Table A and Table B dot keys in PERMISSION_CATALOG and PERMISSIONS with unique codes/keys', () => {
@@ -208,6 +229,30 @@ describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
           expect(granted.has(key), `${roleKey} should not hold ${key}`).toBe(false);
         }
       }
+    });
+
+    it('grants every invoice key to tenant roles, the three reads to managers, none to members', () => {
+      const managerKeys = [
+        'office.invoice.read',
+        'office.invoice.export',
+        'office.invoice_template.read',
+      ];
+      for (const key of INVOICE_KEYS) {
+        expect(PERMISSION_CATALOG_BY_KEY.get(key)?.moduleKey, key).toBe('Invoices');
+        expect(getSystemRolePermissions('tenant_owner').has(key), key).toBe(true);
+        expect(getSystemRolePermissions('tenant_admin').has(key), key).toBe(true);
+        expect(getSystemRolePermissions('office_manager').has(key), key).toBe(
+          managerKeys.includes(key),
+        );
+        expect(getSystemRolePermissions('office_member').has(key), key).toBe(false);
+      }
+      const invoiceEntries = PERMISSION_CATALOG.filter((e) => e.moduleKey === 'Invoices');
+      expect(invoiceEntries.map((e) => e.key).sort()).toEqual([...INVOICE_KEYS].sort());
+    });
+
+    it('keeps no retired office.finance.invoice* key', () => {
+      const keys = [...PERMISSION_CATALOG.map((e) => e.key), ...Object.values(PERMISSIONS)];
+      expect(keys.filter((key) => key.startsWith('office.finance.invoice'))).toEqual([]);
     });
   });
 
