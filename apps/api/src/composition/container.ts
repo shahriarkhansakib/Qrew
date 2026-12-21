@@ -961,6 +961,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const createInvitation = new CreateInvitationUseCase(
     tenancyRepo,
     authzRepo,
+    tenancyRepo,
     unitOfWork,
     auditLog,
     emailPort,
@@ -1006,6 +1007,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const updateMemberRole = new UpdateMemberRoleUseCase(
     tenancyRepo,
     authzRepo,
+    tenancyRepo,
     userDirectory,
     unitOfWork,
     auditLog,

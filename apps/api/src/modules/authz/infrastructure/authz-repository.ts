@@ -56,6 +56,7 @@ export class DrizzleAuthzRepository implements AuthzRepositoryPort {
 
   async findRolesWithPermissionsByIds(
     roleIds: readonly string[],
+    tx?: TransactionContext,
   ): Promise<
     ReadonlyMap<string, { readonly key: string; readonly permissions: readonly string[] }>
   > {
@@ -64,12 +65,13 @@ export class DrizzleAuthzRepository implements AuthzRepositoryPort {
       return new Map();
     }
 
+    const executor = resolveDbExecutor(this.db, tx);
     const [roleRows, permRows] = await Promise.all([
-      this.db
+      executor
         .select({ id: roles.id, key: roles.key })
         .from(roles)
         .where(inArray(roles.id, uniqueRoleIds)),
-      this.db
+      executor
         .select({ roleId: rolePermissions.roleId, permission: rolePermissions.permission })
         .from(rolePermissions)
         .where(inArray(rolePermissions.roleId, uniqueRoleIds)),

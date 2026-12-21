@@ -1,4 +1,5 @@
 import { ForbiddenError, NotFoundError, ValidationError } from '../../../shared/errors.js';
+import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type { UserId } from '../../authn/index.js';
 import type {
   AuthzRepositoryPort,
@@ -12,8 +13,9 @@ export async function resolveEligibleTenantRole(input: {
   readonly authzRepo: AuthzRepositoryPort;
   readonly tenantId: TenantId;
   readonly roleId: string;
+  readonly tx?: TransactionContext;
 }): Promise<RoleWithPermissionsRecord> {
-  const role = await input.authzRepo.findRoleById(input.roleId);
+  const role = await input.authzRepo.findRoleById(input.roleId, input.tx);
   if (!role || (role.tenantId !== null && role.tenantId !== input.tenantId)) {
     throw new NotFoundError('ROLE_NOT_FOUND', 'Role not found in this tenant');
   }
@@ -28,8 +30,9 @@ export async function resolveEligibleOfficeRole(input: {
   readonly tenantId: TenantId;
   readonly officeId: OfficeId;
   readonly roleId: string;
+  readonly tx?: TransactionContext;
 }): Promise<RoleWithPermissionsRecord> {
-  const role = await input.authzRepo.findRoleById(input.roleId);
+  const role = await input.authzRepo.findRoleById(input.roleId, input.tx);
   if (!role || (role.tenantId !== null && role.tenantId !== input.tenantId)) {
     throw new NotFoundError('ROLE_NOT_FOUND', 'Role not found in this tenant');
   }
@@ -58,6 +61,7 @@ export async function assertActorCanDelegateOfficeRole(input: {
   readonly tenantId: TenantId;
   readonly officeId: OfficeId;
   readonly targetRole: RoleWithPermissionsRecord;
+  readonly tx?: TransactionContext;
 }): Promise<void> {
   if (input.actorRoleKey === 'tenant_owner' || input.actorRoleKey === 'tenant_admin') {
     return;
@@ -68,12 +72,14 @@ export async function assertActorCanDelegateOfficeRole(input: {
         input.actorMembershipId,
         input.tenantId,
         input.officeId,
+        input.tx,
       )
     : input.actorUserId
       ? await input.membershipLookup.findActiveOfficeAccess(
           input.actorUserId,
           input.tenantId,
           input.officeId,
+          input.tx,
         )
       : null;
   if (!officeAccess) {
@@ -86,7 +92,7 @@ export async function assertActorCanDelegateOfficeRole(input: {
     ...(officeAccess.officeRoleId ? [officeAccess.officeRoleId] : []),
     ...(officeAccess.officeAdditionalRoleIds ?? []),
   ];
-  const rolesById = await input.authzRepo.findRolesWithPermissionsByIds(roleIds);
+  const rolesById = await input.authzRepo.findRolesWithPermissionsByIds(roleIds, input.tx);
   const tenantPrimaryKey = rolesById.get(officeAccess.tenantRoleId)?.key;
   if (tenantPrimaryKey === 'tenant_owner' || tenantPrimaryKey === 'tenant_admin') {
     return;
@@ -121,6 +127,7 @@ export async function assertActorCanDelegateTenantRole(input: {
   readonly actorRoleKey: string;
   readonly tenantId: TenantId;
   readonly targetRole: RoleWithPermissionsRecord;
+  readonly tx?: TransactionContext;
 }): Promise<void> {
   if (input.actorRoleKey === 'tenant_owner') {
     return;
@@ -130,16 +137,21 @@ export async function assertActorCanDelegateTenantRole(input: {
     ? await input.membershipLookup.findActiveTenantMembershipById(
         input.actorMembershipId,
         input.tenantId,
+        input.tx,
       )
     : input.actorUserId
-      ? await input.membershipLookup.findActiveTenantMembership(input.actorUserId, input.tenantId)
+      ? await input.membershipLookup.findActiveTenantMembership(
+          input.actorUserId,
+          input.tenantId,
+          input.tx,
+        )
       : null;
   if (!membership) {
     throw new ForbiddenError('FORBIDDEN', 'You do not have active access to this tenant');
   }
 
   const roleIds = [membership.roleId, ...(membership.additionalRoleIds ?? [])];
-  const rolesById = await input.authzRepo.findRolesWithPermissionsByIds(roleIds);
+  const rolesById = await input.authzRepo.findRolesWithPermissionsByIds(roleIds, input.tx);
   if (rolesById.get(membership.roleId)?.key === 'tenant_owner') {
     return;
   }

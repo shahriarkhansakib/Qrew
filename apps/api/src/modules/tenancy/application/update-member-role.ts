@@ -2,15 +2,21 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../../shared/errors.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type { AuthUserLookupPort } from '../../authn/index.js';
-import type { AuthorizationDecision, AuthzRepositoryPort, TenantId } from '../../authz/index.js';
+import type {
+  AuthorizationDecision,
+  AuthzRepositoryPort,
+  TenantId,
+  TenantScopeMembershipLookupPort,
+} from '../../authz/index.js';
 import type { TenancyRepositoryPort, TenantMembershipRecord } from '../domain/tenancy.js';
 import { ensureUniversalUserForOwnerPromotion } from './promote-member-owner.js';
-import { resolveEligibleTenantRole } from './role-validation.js';
+import { assertActorCanDelegateTenantRole, resolveEligibleTenantRole } from './role-validation.js';
 
 export class UpdateMemberRoleUseCase {
   constructor(
     private readonly tenancyRepo: TenancyRepositoryPort,
     private readonly authzRepo: AuthzRepositoryPort,
+    private readonly membershipLookup: TenantScopeMembershipLookupPort,
     private readonly userDirectory: AuthUserLookupPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
@@ -43,6 +49,17 @@ export class UpdateMemberRoleUseCase {
       if (!tenant) {
         throw new NotFoundError('TENANT_NOT_FOUND', 'Tenant not found');
       }
+
+      await assertActorCanDelegateTenantRole({
+        authzRepo: this.authzRepo,
+        membershipLookup: this.membershipLookup,
+        actorUserId: input.decision.actorUserId,
+        actorMembershipId: input.decision.actorMembershipId,
+        actorRoleKey: input.decision.roleKey,
+        tenantId,
+        targetRole: newRole,
+        tx,
+      });
 
       const systemRoles = await this.authzRepo.ensureSystemRolesSeeded(tx);
       const membership = await this.tenancyRepo.findMembershipById(
