@@ -12,3 +12,4 @@
 | [0008](0008-module-entitlements.md) | Atomic Module Entitlements with Tenant and Office Grants | proposed | 2026-12-18 |
 | [0009](0009-module-configuration.md) | Per-Module Office Configuration and Two-Level Labels | accepted | 2026-12-20 |
 | [0010](0010-finance-and-invoices.md) | Finance Area, Invoice Template Engine and the Shared Formula Engine | accepted | 2026-12-21 |
+| [0011](0011-access-ownership-modules-currency.md) | Separate Tenant and Office Access, Ownership, Module Stages and Office Currency | accepted | 2026-12-22 |
