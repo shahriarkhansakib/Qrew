@@ -86,6 +86,13 @@ export interface InvoiceRepositoryPort {
     id: string,
     tx?: TransactionContext,
   ): Promise<InvoiceRecord | null>;
+  /** Whether any invoice of the office, void ones included, has this draft or issued number. */
+  isNumberUsed(
+    office: InvoiceOfficeRef,
+    series: keyof InvoiceNumbering,
+    number: string,
+    tx: TransactionContext,
+  ): Promise<boolean>;
   insertInvoice(input: NewInvoice, tx: TransactionContext): Promise<InvoiceRecord>;
   /** Applies the changes and moves `lockVersion` up by one. */
   updateInvoice(

@@ -384,6 +384,21 @@ describe('Invoice templates', () => {
     const statuses = async (requests: Promise<Response>[]) =>
       (await Promise.all(requests)).map((r) => r.status).sort();
 
+    it('lists templates for a member who only creates invoices, but opens none', async () => {
+      const seeded = await seed();
+      const template = await createTemplate(seeded, 'INV');
+      const clerk = await seedMember(seeded, 'clerk', ['office.invoice.general.create']);
+      const list = await request(clerk, 'GET', seeded.url);
+      expect(list.status).toBe(200);
+      const { items } = (await list.json()) as { items: { id: string }[] };
+      expect(items.map((item) => item.id)).toEqual([template.id]);
+      await expectError(
+        await request(clerk, 'GET', `${seeded.url}/${template.id}`),
+        403,
+        'FORBIDDEN',
+      );
+    });
+
     it('lets one of two racing saves, publishes and creates win', async () => {
       const seeded = await seed();
       const created = await createTemplate(seeded, 'INV');

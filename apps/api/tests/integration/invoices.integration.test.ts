@@ -367,6 +367,33 @@ describe('draft invoices API', () => {
   });
 
   describe('edge cases', () => {
+    it('skips a draft number that a changed code or reset period prints again', async () => {
+      const world = await seed();
+      const first = await create(world);
+      expect(first.draftNumber).toBe('DRAFT-INV-0001');
+
+      const change = (templateId: string, set: Partial<typeof invoiceTemplates.$inferInsert>) =>
+        db().update(invoiceTemplates).set(set).where(eq(invoiceTemplates.id, templateId));
+
+      /* Another template takes over the code; its own counter starts at 1. */
+      await change(world.templateId, { code: 'OLD' });
+      await change(world.draftTemplateId, { code: 'INV', latestVersionNo: 1 });
+      await world.publish(world.draftTemplateId, 1, templateDocument());
+      const reused = await create(world, { templateId: world.draftTemplateId });
+      expect(reused.draftNumber).toBe('DRAFT-INV-0002');
+
+      /* The same format under a new reset period starts a new counter. */
+      const draft = { format: 'D-{YYYY}-{SEQ:4}', resetPeriod: 'never' as const };
+      const { issued } = DEFAULT_INVOICE_NUMBERING;
+      await change(world.templateId, { numbering: { draft, issued } });
+      const before = [(await create(world)).draftNumber, (await create(world)).draftNumber];
+      await change(world.templateId, {
+        numbering: { draft: { ...draft, resetPeriod: 'yearly' }, issued },
+      });
+      const after = [(await create(world)).draftNumber, (await create(world)).draftNumber];
+      expect(new Set([...before, ...after]).size).toBe(4);
+    });
+
     it('reads the live client, saves formula errors, and keeps totals when rows move', async () => {
       const world = await seed();
       const draft = await create(world, { clientId: world.clientId });

@@ -1,4 +1,4 @@
-import type { ListInvoicesQuery } from '@qrew/contracts';
+import type { InvoiceNumbering, ListInvoicesQuery } from '@qrew/contracts';
 import { and, asc, count, desc, eq, getTableColumns, gte, lte, type SQL, sql } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
@@ -92,6 +92,21 @@ export class DrizzleInvoiceRepository implements InvoiceRepositoryPort {
     }
     const [row] = await this.select(tx).where(where);
     return (row as InvoiceRecord | undefined) ?? null;
+  }
+
+  async isNumberUsed(
+    office: InvoiceOfficeRef,
+    series: keyof InvoiceNumbering,
+    number: string,
+    tx: TransactionContext,
+  ): Promise<boolean> {
+    const column = series === 'draft' ? invoices.draftNumber : invoices.issuedNumber;
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select({ id: invoices.id })
+      .from(invoices)
+      .where(and(scoped(office), eq(column, number)))
+      .limit(1);
+    return row !== undefined;
   }
 
   async insertInvoice(input: NewInvoice, tx: TransactionContext): Promise<InvoiceRecord> {

@@ -31,7 +31,7 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 - Drafts compute on read, so `client` header cells show the live client; only `input` header values are stored.
 - An upgrade takes the new version's document, keeps the invoice's values by row and column id (locked rows take the template's) and keeps every row the invoice added. A result over the document limits answers `409 INVOICE_UPGRADE_INVALID`.
 - **Templates:**
-  - Routes authorize the permission, then `requireModule('invoice_templates')`. A draft save needs one permission per changed part: header table `header_fields`; rows, charges and every formula (column, subtotal, grand total) `rows`; reserved rows `reserved_items`; columns, sections, constants and total label `layout`. Removing a column is `layout` only.
+  - Routes authorize the permission, then `requireModule('invoice_templates')`. The list (no documents) also opens with `office.invoice.general.create`, so invoice staff can pick a template. A draft save needs one permission per changed part: header table `header_fields`; rows, charges and every formula (column, subtotal, grand total) `rows`; reserved rows `reserved_items`; columns, sections, constants and total label `layout`. Removing a column is `layout` only.
   - Template writes take one advisory lock per office, so the code, default and number checks cannot race. Each write and its audit log share that transaction. Do not query on another connection inside it (the draft permissions are checked before): the pool can run dry.
   - A draft may hold formula errors (`problems` in the response); publish answers `422` with all of them, and `409 NOTHING_TO_PUBLISH` when the draft equals the latest version.
   - Counters are `invoice_template:<id>:draft` and `:issued`, `{PREFIX}` is the code. Creating, changing a code or saving numbering answers `409 INVOICE_NUMBER_FORMAT_CONFLICT` if another template of the office (archived too) could print the same draft or issued number. The check ignores case.
@@ -48,7 +48,7 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 
 ## Why
 
-- **The overlap check compares formats, not issued numbers:** it cannot see numbers a format printed before it was changed, so issuing an invoice must still handle a unique violation.
+- **The overlap check compares formats, not used numbers:** it cannot see numbers printed before a code, format or reset period changed. So always take a number through `takeInvoiceNumber` ([application/invoice-numbers.ts](application/invoice-numbers.ts)), which skips used ones. A unique violation would roll the counter back and fail on the same number forever.
 - **Documents as JSON:** a template is read and frozen as a whole, and an issued invoice must not change when its template does.
 - **Snapshots:** `computed_snapshot` keeps what was printed, whatever later changes to the client, template or engine.
 - **A library, no browser:** the API has 512 MB; 500 rows render in about 0.5 s (about 1 s with 20 columns).

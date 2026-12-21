@@ -52,6 +52,7 @@ import type {
   PublishedVersionRecord,
 } from '../domain/invoices.js';
 import { describeDifferences, upgradeDocument } from '../domain/upgrade.js';
+import { takeInvoiceNumber } from './invoice-numbers.js';
 
 export type InvoiceOfficeDecision = AuthorizationDecision<{
   readonly kind: 'office';
@@ -291,7 +292,7 @@ export class CreateInvoiceUseCase {
     readonly request: CreateInvoiceRequest;
   }): Promise<InvoiceDto> {
     const { decision, request } = input;
-    const { templates, numbering, officeSettings, invoices, unitOfWork } = this.deps;
+    const { templates, officeSettings, invoices, unitOfWork } = this.deps;
     return unitOfWork.execute(async (tx) => {
       const template = await templates.findTemplate(decision.scope, request.templateId, tx);
       if (!template) {
@@ -319,16 +320,7 @@ export class CreateInvoiceUseCase {
       });
       const currency =
         (await officeSettings.findCurrency(decision.scope as OfficeRef, tx)) ?? DEFAULT_CURRENCY;
-      const { number } = await numbering.take(
-        decision.scope,
-        {
-          scope: `invoice_template:${template.id}:draft`,
-          format: template.numbering.draft.format,
-          resetPeriod: template.numbering.draft.resetPeriod,
-          prefix: template.code,
-        },
-        tx,
-      );
+      const number = await takeInvoiceNumber(this.deps, decision.scope, template, 'draft', tx);
 
       /* A copy of the version's document: rows are the template's, the catalog is `reserved`. */
       const document: InvoiceDocument = {
