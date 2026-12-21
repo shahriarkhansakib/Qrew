@@ -24,6 +24,10 @@ export type {
   LedgerRepositoryPort,
   NewLedgerEntry,
 } from './domain/ledger.js';
+export {
+  createPlatformPaymentMethodRouter,
+  type PlatformPaymentMethodRouterDeps,
+} from './http/platform-payment-method-routes.js';
 export { createFinancesRouter } from './http/routes.js';
 export { DrizzleLedgerRepository } from './infrastructure/ledger-repository.js';
 export { DrizzlePaymentMethodRepository } from './infrastructure/payment-method-repository.js';

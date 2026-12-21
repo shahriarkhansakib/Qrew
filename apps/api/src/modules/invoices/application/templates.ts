@@ -47,6 +47,15 @@ export type InvoiceOfficeDecision = AuthorizationDecision<{
   readonly officeId: OfficeId;
 }>;
 
+export type InvoiceTemplateActor =
+  | InvoiceOfficeDecision
+  | {
+      readonly scopeType: 'platform';
+      readonly actorUserId: string;
+      readonly actorMembershipId: null;
+      readonly scope: { readonly tenantId: TenantId; readonly officeId: OfficeId };
+    };
+
 /** Rejects (`403`) unless the caller holds the permission in this office. */
 export type RequirePermission = (permission: Permission) => Promise<unknown>;
 
@@ -145,17 +154,17 @@ function officeLockKey(officeId: string): number {
 export class InvoiceTemplatesService {
   constructor(private readonly deps: InvoiceTemplatesUseCaseDeps) {}
 
-  async list(decision: InvoiceOfficeDecision): Promise<InvoiceTemplateListDto> {
+  async list(decision: InvoiceTemplateActor): Promise<InvoiceTemplateListDto> {
     const templates = await this.deps.templates.listTemplates(decision.scope);
     return { items: templates.map(toListItemDto) };
   }
 
-  async get(decision: InvoiceOfficeDecision, templateId: string): Promise<InvoiceTemplateDto> {
+  async get(decision: InvoiceTemplateActor, templateId: string): Promise<InvoiceTemplateDto> {
     return toTemplateDto(await this.require(decision, templateId));
   }
 
   async listVersions(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     templateId: string,
   ): Promise<InvoiceTemplateVersionListDto> {
     await this.require(decision, templateId);
@@ -164,7 +173,7 @@ export class InvoiceTemplatesService {
   }
 
   async getVersion(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     templateId: string,
     versionNo: number,
   ): Promise<InvoiceTemplateVersionDto> {
@@ -177,7 +186,7 @@ export class InvoiceTemplatesService {
 
   /** The next numbers as they would print. Nothing is consumed. */
   async previewNumbers(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     templateId: string,
   ): Promise<InvoiceNumberPreviewDto> {
     const template = await this.require(decision, templateId);
@@ -195,7 +204,7 @@ export class InvoiceTemplatesService {
   }
 
   async create(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     request: CreateInvoiceTemplateRequest,
   ): Promise<InvoiceTemplateDto> {
     if (!(AVAILABLE_INVOICE_KINDS as readonly InvoiceKind[]).includes(request.kind)) {
@@ -242,7 +251,7 @@ export class InvoiceTemplatesService {
    * save changes the document, and it bumps `lockVersion`, so the diff still holds inside.
    */
   async saveDraft(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     templateId: string,
     request: UpdateInvoiceTemplateDraftRequest,
     requirePermission: RequirePermission,
@@ -276,7 +285,7 @@ export class InvoiceTemplatesService {
   }
 
   async updateDetails(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     templateId: string,
     request: UpdateInvoiceTemplateRequest,
   ): Promise<InvoiceTemplateDto> {
@@ -327,7 +336,7 @@ export class InvoiceTemplatesService {
   }
 
   async publish(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     templateId: string,
     request: PublishInvoiceTemplateRequest,
   ): Promise<InvoiceTemplateVersionDto> {
@@ -385,7 +394,7 @@ export class InvoiceTemplatesService {
   }
 
   async saveNumbering(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     templateId: string,
     numbering: InvoiceNumbering,
   ): Promise<InvoiceTemplateDto> {
@@ -412,7 +421,7 @@ export class InvoiceTemplatesService {
 
   /** Archiving also clears the default. Repeating either call changes nothing. */
   async setStatus(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     templateId: string,
     status: InvoiceTemplateRecord['status'],
   ): Promise<InvoiceTemplateDto> {
@@ -434,7 +443,7 @@ export class InvoiceTemplatesService {
   }
 
   private write<T>(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     work: (tx: TransactionContext) => Promise<T>,
   ): Promise<T> {
     return this.deps.unitOfWork.executeWithAdvisoryLock(
@@ -444,7 +453,7 @@ export class InvoiceTemplatesService {
   }
 
   private async require(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     templateId: string,
     tx?: TransactionContext,
   ): Promise<InvoiceTemplateRecord> {
@@ -456,7 +465,7 @@ export class InvoiceTemplatesService {
   }
 
   private async update(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     templateId: string,
     patch: InvoiceTemplatePatch,
     tx: TransactionContext,
@@ -469,7 +478,7 @@ export class InvoiceTemplatesService {
   }
 
   private async findDefault(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     kind: InvoiceKind,
     tx: TransactionContext,
   ): Promise<InvoiceTemplateRecord | undefined> {
@@ -479,7 +488,7 @@ export class InvoiceTemplatesService {
 
   /** Numbers are unique per office, so no other template, archived or not, may print the same. */
   private async assertCodeAndNumbersFree(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     candidate: { id: string | null; code: string; numbering: InvoiceNumbering },
     tx: TransactionContext,
   ): Promise<void> {
@@ -498,24 +507,31 @@ export class InvoiceTemplatesService {
   }
 
   private async audit(
-    decision: InvoiceOfficeDecision,
+    decision: InvoiceTemplateActor,
     action: string,
     templateId: string,
     tx: TransactionContext,
     metadata: Record<string, unknown>,
   ): Promise<void> {
+    const scopeType = 'scopeType' in decision ? decision.scopeType : 'office';
+    const actorMeta =
+      'scopeType' in decision
+        ? {}
+        : {
+            actorKind: decision.actorKind,
+            actorMembershipId: decision.actorMembershipId,
+          };
     await this.deps.auditLog.record(
       {
         actorUserId: decision.actorUserId,
         tenantId: decision.scope.tenantId,
         officeId: decision.scope.officeId,
-        scopeType: 'office',
+        scopeType,
         action: `office.invoice_template.${action}`,
         targetType: 'invoice_template',
         targetId: templateId,
         metadata: {
-          actorKind: decision.actorKind,
-          actorMembershipId: decision.actorMembershipId,
+          ...actorMeta,
           ...metadata,
         },
       },

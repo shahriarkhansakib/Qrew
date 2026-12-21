@@ -11,7 +11,7 @@ import {
   type PaymentMethodRecord,
   type PaymentMethodRepositoryPort,
 } from '../domain/ledger.js';
-import type { OfficeDecision } from './decision.js';
+import type { PaymentMethodActor } from './decision.js';
 import { auditChange } from './ledger.js';
 
 export interface PaymentMethodUseCaseDeps {
@@ -27,7 +27,9 @@ export class ListPaymentMethodsUseCase {
   constructor(private readonly deps: PaymentMethodUseCaseDeps) {}
 
   /** Every method, archived ones too, so old payments can name theirs. */
-  execute(input: { readonly decision: OfficeDecision }): Promise<readonly PaymentMethodRecord[]> {
+  execute(input: {
+    readonly decision: PaymentMethodActor;
+  }): Promise<readonly PaymentMethodRecord[]> {
     return this.deps.unitOfWork.execute((tx) => this.deps.methods.list(input.decision.scope, tx));
   }
 }
@@ -36,7 +38,7 @@ export class CreatePaymentMethodUseCase {
   constructor(private readonly deps: PaymentMethodUseCaseDeps) {}
 
   execute(input: {
-    readonly decision: OfficeDecision;
+    readonly decision: PaymentMethodActor;
     readonly method: CreatePaymentMethodRequest;
   }): Promise<PaymentMethodRecord> {
     const { decision, method } = input;
@@ -63,7 +65,7 @@ export class RenamePaymentMethodUseCase {
   constructor(private readonly deps: PaymentMethodUseCaseDeps) {}
 
   execute(input: {
-    readonly decision: OfficeDecision;
+    readonly decision: PaymentMethodActor;
     readonly methodId: string;
     readonly rename: RenamePaymentMethodRequest;
   }): Promise<PaymentMethodRecord> {
@@ -93,7 +95,7 @@ export class ArchivePaymentMethodUseCase {
 
   /** Archiving twice succeeds and changes nothing. Payments already made keep the method. */
   execute(input: {
-    readonly decision: OfficeDecision;
+    readonly decision: PaymentMethodActor;
     readonly methodId: string;
   }): Promise<PaymentMethodRecord> {
     const { decision, methodId } = input;
@@ -123,7 +125,7 @@ export class ReorderPaymentMethodsUseCase {
   constructor(private readonly deps: PaymentMethodUseCaseDeps) {}
 
   execute(input: {
-    readonly decision: OfficeDecision;
+    readonly decision: PaymentMethodActor;
     readonly order: ReorderPaymentMethodsRequest;
   }): Promise<readonly PaymentMethodRecord[]> {
     const { decision, order } = input;

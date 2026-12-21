@@ -16,7 +16,7 @@ import {
   expenseNotFound,
 } from '../domain/expenses.js';
 import type { WalletRepositoryPort } from '../domain/wallets.js';
-import type { OfficeDecision } from './decision.js';
+import type { ExpenseCategoryActor, OfficeDecision } from './decision.js';
 import { type NumberDeps, takeNumber } from './numbers.js';
 import type { WalletLedger } from './wallet-ledger.js';
 import { ensureOwnWallet } from './wallets.js';
@@ -32,23 +32,27 @@ export interface ExpenseUseCaseDeps extends NumberDeps {
 
 function audit(
   deps: ExpenseUseCaseDeps,
-  decision: OfficeDecision,
+  decision: ExpenseCategoryActor,
   action: string,
   targetType: 'expense' | 'expense_category',
   targetId: string,
   metadata: Record<string, unknown>,
   tx: Parameters<AuditLogPort['record']>[1],
 ) {
+  const scopeType = 'scopeType' in decision ? decision.scopeType : 'office';
   return deps.auditLog.record(
     {
       actorUserId: decision.actorUserId,
       tenantId: decision.scope.tenantId,
       officeId: decision.scope.officeId,
-      scopeType: 'office',
+      scopeType,
       action,
       targetType,
       targetId,
-      metadata: { actorMembershipId: decision.actorMembershipId, ...metadata },
+      metadata: {
+        ...(decision.actorMembershipId ? { actorMembershipId: decision.actorMembershipId } : {}),
+        ...metadata,
+      },
     },
     tx,
   );
@@ -57,7 +61,7 @@ function audit(
 export class CreateExpenseCategoryUseCase {
   constructor(private readonly deps: ExpenseUseCaseDeps) {}
 
-  execute(input: { decision: OfficeDecision; request: CreateExpenseCategoryRequest }) {
+  execute(input: { decision: ExpenseCategoryActor; request: CreateExpenseCategoryRequest }) {
     const { decision, request } = input;
     return this.deps.unitOfWork.execute(async (tx) => {
       const category = await this.deps.expenses.insertCategory(decision.scope, request, tx);
@@ -83,7 +87,7 @@ export class CreateExpenseCategoryUseCase {
 export class ListExpenseCategoriesUseCase {
   constructor(private readonly deps: ExpenseUseCaseDeps) {}
 
-  execute(input: { decision: OfficeDecision }) {
+  execute(input: { decision: ExpenseCategoryActor }) {
     return this.deps.expenses.listCategories(input.decision.scope);
   }
 }
@@ -92,7 +96,7 @@ export class UpdateExpenseCategoryUseCase {
   constructor(private readonly deps: ExpenseUseCaseDeps) {}
 
   execute(input: {
-    decision: OfficeDecision;
+    decision: ExpenseCategoryActor;
     categoryId: string;
     request: UpdateExpenseCategoryRequest;
   }) {
@@ -132,7 +136,7 @@ export class UpdateExpenseCategoryUseCase {
 export class ArchiveExpenseCategoryUseCase {
   constructor(private readonly deps: ExpenseUseCaseDeps) {}
 
-  execute(input: { decision: OfficeDecision; categoryId: string }) {
+  execute(input: { decision: ExpenseCategoryActor; categoryId: string }) {
     const { decision, categoryId } = input;
     return this.deps.unitOfWork.execute(async (tx) => {
       const current = await this.deps.expenses.findCategory(decision.scope, categoryId, tx);

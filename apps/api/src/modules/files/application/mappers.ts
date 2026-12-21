@@ -20,11 +20,27 @@ export type FilesOfficeDecision = AuthorizationDecision<{
   readonly officeId: OfficeId;
 }>;
 
+export type FileStagesActor =
+  | FilesOfficeDecision
+  | {
+      readonly scopeType: 'platform';
+      readonly actorUserId: string;
+      readonly actorMembershipId: null;
+      readonly scope: { readonly tenantId: TenantId; readonly officeId: OfficeId };
+    };
+
+export function actorScopeType(decision: FileStagesActor): 'office' | 'platform' {
+  return 'scopeType' in decision ? decision.scopeType : 'office';
+}
+
 export function actorMembershipId(decision: FilesOfficeDecision): string | null {
   return decision.actorMembershipId;
 }
 
-export function actorAuditMetadata(decision: FilesOfficeDecision): Record<string, unknown> {
+export function actorAuditMetadata(decision: FileStagesActor): Record<string, unknown> {
+  if ('scopeType' in decision) {
+    return {};
+  }
   return {
     actorKind: decision.actorKind,
     actorMembershipId: decision.actorMembershipId,
