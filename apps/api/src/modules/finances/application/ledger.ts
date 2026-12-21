@@ -22,7 +22,7 @@ import {
   paymentNotFound,
   type StatementQuery,
 } from '../domain/ledger.js';
-import type { OfficeDecision } from './decision.js';
+import type { OfficeDecision, PaymentMethodActor } from './decision.js';
 import type { LedgerService } from './ledger-service.js';
 import { type NumberDeps, takePaymentNumber } from './numbers.js';
 
@@ -52,7 +52,7 @@ function today(deps: LedgerUseCaseDeps): string {
 
 export function auditChange(
   deps: { readonly auditLog: AuditLogPort },
-  decision: OfficeDecision,
+  decision: PaymentMethodActor,
   event: {
     readonly action: string;
     readonly targetType: string;
@@ -61,16 +61,20 @@ export function auditChange(
   },
   tx: TransactionContext,
 ): Promise<void> {
+  const scopeType = 'scopeType' in decision ? decision.scopeType : 'office';
   return deps.auditLog.record(
     {
       actorUserId: decision.actorUserId,
       tenantId: decision.scope.tenantId,
       officeId: decision.scope.officeId,
-      scopeType: 'office',
+      scopeType,
       action: event.action,
       targetType: event.targetType,
       targetId: event.targetId,
-      metadata: { actorMembershipId: decision.actorMembershipId, ...event.metadata },
+      metadata: {
+        ...(decision.actorMembershipId ? { actorMembershipId: decision.actorMembershipId } : {}),
+        ...event.metadata,
+      },
     },
     tx,
   );

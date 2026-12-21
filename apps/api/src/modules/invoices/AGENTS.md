@@ -4,7 +4,7 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 
 ## What
 
-- Templates API under `/api/v1/tenants/{tenantId}/offices/{officeId}/invoice-templates` ([http/template-routes.ts](http/template-routes.ts)): list, get, versions, create or duplicate, save the draft, patch, publish, numbering and its preview, archive, restore. No delete.
+- Templates API under `/api/v1/tenants/{tenantId}/offices/{officeId}/invoice-templates` ([http/template-routes.ts](http/template-routes.ts)) and platform setup mirror under `/api/v1/platform/tenants/{tenantId}/offices/{officeId}/invoice-templates` ([http/platform-template-routes.ts](http/platform-template-routes.ts), `PLATFORM_OFFICE_MODULE_READ`/`UPDATE` + `requireGrantedModule('invoice_templates')`): list, get, versions, create or duplicate, save the draft, patch, publish, numbering and its preview, archive, restore. No delete.
 - [application/templates.ts](application/templates.ts): `InvoiceTemplatesService`. [domain/](domain/): the draft diff, blank and copied documents, the number-format overlap check.
 - [infrastructure/schema.ts](infrastructure/schema.ts):
   - `invoice_templates`: kind, `code` (unique per office ignoring case), the working-draft `document` with `lock_version`, `latest_version_no`, `numbering`, default terms and due days, at most one `is_default` per office and kind.
