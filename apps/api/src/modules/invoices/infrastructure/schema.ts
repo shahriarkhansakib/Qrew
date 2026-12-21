@@ -61,6 +61,9 @@ export const invoiceTemplates = pgTable(
       foreignColumns: [offices.tenantId, offices.id],
     }).onDelete('cascade'),
     unique('invoice_templates_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
+    unique('invoice_templates_id_kind_uq').on(t.tenantId, t.officeId, t.id, t.kind),
+    check('invoice_templates_kind_check', sql`${t.kind} IN ('general', 'file', 'order')`),
+    check('invoice_templates_status_check', sql`${t.status} IN ('active', 'archived')`),
     uniqueIndex('invoice_templates_office_code_uq').on(t.officeId, sql`lower(${t.code})`),
     uniqueIndex('invoice_templates_office_kind_default_uq')
       .on(t.officeId, t.kind)
@@ -141,6 +144,17 @@ export const invoices = pgTable(
       columns: [t.tenantId, t.officeId],
       foreignColumns: [offices.tenantId, offices.id],
     }).onDelete('cascade'),
+    /** An invoice is of its template's kind. */
+    foreignKey({
+      name: 'invoices_template_kind_fk',
+      columns: [t.tenantId, t.officeId, t.templateId, t.kind],
+      foreignColumns: [
+        invoiceTemplates.tenantId,
+        invoiceTemplates.officeId,
+        invoiceTemplates.id,
+        invoiceTemplates.kind,
+      ],
+    }),
     foreignKey({
       name: 'invoices_template_version_fk',
       columns: [t.tenantId, t.officeId, t.templateId, t.templateVersionId],
@@ -161,6 +175,8 @@ export const invoices = pgTable(
     uniqueIndex('invoices_office_issued_number_uq').on(t.officeId, t.issuedNumber),
     index('invoices_client_idx').on(t.officeId, t.clientId, t.id),
     index('invoices_template_idx').on(t.officeId, t.templateId, t.id),
+    check('invoices_kind_check', sql`${t.kind} IN ('general', 'file', 'order')`),
+    check('invoices_status_check', sql`${t.status} IN ('draft', 'issued', 'void')`),
     check('invoices_recipient_check', sql`${t.clientId} IS NULL OR ${t.recipientName} IS NULL`),
     check(
       'invoices_issued_check',

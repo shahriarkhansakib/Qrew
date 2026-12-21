@@ -1,5 +1,5 @@
 {
-  "id": "acadb269-0192-4c0b-a3f4-94ec234abaa5",
+  "id": "5f56e284-04c1-44be-bfb1-fa4ed142e7df",
   "prevId": "f581f5f4-8772-43ed-9da5-d38a12a6eeae",
   "version": "7",
   "dialect": "postgresql",
@@ -4841,10 +4841,29 @@
             "office_id",
             "id"
           ]
+        },
+        "invoice_templates_id_kind_uq": {
+          "name": "invoice_templates_id_kind_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "office_id",
+            "id",
+            "kind"
+          ]
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "invoice_templates_kind_check": {
+          "name": "invoice_templates_kind_check",
+          "value": "\"invoice_templates\".\"kind\" IN ('general', 'file', 'order')"
+        },
+        "invoice_templates_status_check": {
+          "name": "invoice_templates_status_check",
+          "value": "\"invoice_templates\".\"status\" IN ('active', 'archived')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.invoices": {
@@ -5135,6 +5154,25 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
+        "invoices_template_kind_fk": {
+          "name": "invoices_template_kind_fk",
+          "tableFrom": "invoices",
+          "tableTo": "invoice_templates",
+          "columnsFrom": [
+            "tenant_id",
+            "office_id",
+            "template_id",
+            "kind"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "office_id",
+            "id",
+            "kind"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "invoices_template_version_fk": {
           "name": "invoices_template_version_fk",
           "tableFrom": "invoices",
@@ -5186,6 +5224,14 @@
       },
       "policies": {},
       "checkConstraints": {
+        "invoices_kind_check": {
+          "name": "invoices_kind_check",
+          "value": "\"invoices\".\"kind\" IN ('general', 'file', 'order')"
+        },
+        "invoices_status_check": {
+          "name": "invoices_status_check",
+          "value": "\"invoices\".\"status\" IN ('draft', 'issued', 'void')"
+        },
         "invoices_recipient_check": {
           "name": "invoices_recipient_check",
           "value": "\"invoices\".\"client_id\" IS NULL OR \"invoices\".\"recipient_name\" IS NULL"

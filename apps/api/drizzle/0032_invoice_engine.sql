@@ -46,7 +46,10 @@ CREATE TABLE "invoice_templates" (
 	"default_due_days" integer,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "invoice_templates_tenant_office_id_uq" UNIQUE("tenant_id","office_id","id")
+	CONSTRAINT "invoice_templates_tenant_office_id_uq" UNIQUE("tenant_id","office_id","id"),
+	CONSTRAINT "invoice_templates_id_kind_uq" UNIQUE("tenant_id","office_id","id","kind"),
+	CONSTRAINT "invoice_templates_kind_check" CHECK ("invoice_templates"."kind" IN ('general', 'file', 'order')),
+	CONSTRAINT "invoice_templates_status_check" CHECK ("invoice_templates"."status" IN ('active', 'archived'))
 );
 --> statement-breakpoint
 CREATE TABLE "invoices" (
@@ -78,6 +81,8 @@ CREATE TABLE "invoices" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "invoices_tenant_office_id_uq" UNIQUE("tenant_id","office_id","id"),
+	CONSTRAINT "invoices_kind_check" CHECK ("invoices"."kind" IN ('general', 'file', 'order')),
+	CONSTRAINT "invoices_status_check" CHECK ("invoices"."status" IN ('draft', 'issued', 'void')),
 	CONSTRAINT "invoices_recipient_check" CHECK ("invoices"."client_id" IS NULL OR "invoices"."recipient_name" IS NULL),
 	CONSTRAINT "invoices_issued_check" CHECK ("invoices"."status" <> 'issued' OR ("invoices"."issued_number" IS NOT NULL AND "invoices"."issue_date" IS NOT NULL AND "invoices"."computed_snapshot" IS NOT NULL)),
 	CONSTRAINT "invoices_void_check" CHECK ("invoices"."status" <> 'void' OR ("invoices"."void_reason" IS NOT NULL AND "invoices"."voided_at" IS NOT NULL))
@@ -87,6 +92,7 @@ ALTER TABLE "invoice_revisions" ADD CONSTRAINT "invoice_revisions_invoice_fk" FO
 ALTER TABLE "invoice_template_versions" ADD CONSTRAINT "invoice_template_versions_template_fk" FOREIGN KEY ("tenant_id","office_id","template_id") REFERENCES "public"."invoice_templates"("tenant_id","office_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invoice_templates" ADD CONSTRAINT "invoice_templates_tenant_office_fk" FOREIGN KEY ("tenant_id","office_id") REFERENCES "public"."offices"("tenant_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_tenant_office_fk" FOREIGN KEY ("tenant_id","office_id") REFERENCES "public"."offices"("tenant_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_template_kind_fk" FOREIGN KEY ("tenant_id","office_id","template_id","kind") REFERENCES "public"."invoice_templates"("tenant_id","office_id","id","kind") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_template_version_fk" FOREIGN KEY ("tenant_id","office_id","template_id","template_version_id") REFERENCES "public"."invoice_template_versions"("tenant_id","office_id","template_id","id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invoices" ADD CONSTRAINT "invoices_client_fk" FOREIGN KEY ("tenant_id","office_id","client_id") REFERENCES "public"."customers"("tenant_id","office_id","id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "invoice_revisions_invoice_no_uq" ON "invoice_revisions" USING btree ("invoice_id","revision_no");--> statement-breakpoint

@@ -176,7 +176,22 @@ describe('invoice tables', () => {
 
     it('removes everything with the office', async () => {
       const seeded = await seed();
-      await db().insert(invoices).values(draft(seeded, 'D-1'));
+      const client = await insertClient(seeded.north);
+      const [invoice] = await db()
+        .insert(invoices)
+        .values(draft(seeded, 'D-1', { ...issued, clientId: client.id }))
+        .returning();
+      if (!invoice) throw new Error('invoice was not inserted');
+      await db()
+        .insert(invoiceRevisions)
+        .values({
+          ...seeded.north,
+          invoiceId: invoice.id,
+          revisionNo: 0,
+          document: DOCUMENT,
+          computedSnapshot: SNAPSHOT,
+          totalMinor: 0,
+        });
       await db().delete(offices).where(eq(offices.id, seeded.north.officeId));
       expect(await db().select().from(invoices)).toEqual([]);
       expect(await db().select().from(invoiceTemplateVersions)).toEqual([]);
@@ -184,6 +199,21 @@ describe('invoice tables', () => {
   });
 
   describe('error cases', () => {
+    it('refuses an unknown kind or status, or a kind other than the template', async () => {
+      const seeded = await seed();
+      const insert = (extra: Record<string, string>) =>
+        violation(
+          db()
+            .insert(invoices)
+            .values(draft(seeded, 'D-1', extra)),
+        );
+      expect(await insert({ status: 'paid' })).toBe('invoices_status_check');
+      expect(await insert({ kind: 'file' })).toBe('invoices_template_kind_fk');
+      expect(
+        await violation(insertTemplate(seeded.north, 'B', { status: 'gone' as 'active' })),
+      ).toBe('invoice_templates_status_check');
+    });
+
     it('refuses a second code ignoring case, or a second default of a kind', async () => {
       const seeded = await seed();
       expect(await violation(insertTemplate(seeded.north, 'inv'))).toBe(
@@ -213,7 +243,8 @@ describe('invoice tables', () => {
             .values(draft(seeded, 'D-1', extra)),
         );
       expect(await insert({ templateId: second.id })).toBe('invoices_template_version_fk');
-      expect(await insert({ ...seeded.south })).toBe('invoices_template_version_fk');
+      // Both template keys reject it; Postgres reports the first.
+      expect(await insert({ ...seeded.south })).toMatch(/^invoices_template_(kind|version)_fk$/);
       expect(await insert({ clientId: client.id })).toBe('invoices_client_fk');
     });
 
@@ -263,7 +294,9 @@ describe('invoice tables', () => {
       );
       expect(
         await violation(
-          db().delete(invoiceTemplates).where(eq(invoiceTemplates.id, seeded.template.id)),
+          db()
+            .delete(invoiceTemplateVersions)
+            .where(eq(invoiceTemplateVersions.id, seeded.version.id)),
         ),
       ).toBe('invoices_template_version_fk');
     });

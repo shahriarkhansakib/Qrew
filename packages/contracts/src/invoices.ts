@@ -280,6 +280,15 @@ export const ComputedInvoiceSchema = z.object({
   /** ISO 4217. */
   currency: z.string().length(3),
   minorDigits: z.number().int().min(0).max(4),
+  /*
+   * Who and when, as printed. They are part of the snapshot, so an old revision reads back with
+   * its own values and a later client rename changes nothing.
+   */
+  billedTo: z.string().nullable(),
+  issueDate: z.iso.date().nullable(),
+  dueDate: z.iso.date().nullable(),
+  paymentTerms: z.string().nullable(),
+  exchangeRate: DecimalStringSchema.nullable(),
   header: z.object({
     cols: z.number().int().min(1),
     rows: z.number().int().min(1),
@@ -320,30 +329,45 @@ export const ComputedInvoiceSchema = z.object({
           cells: z.record(TokenIdSchema, z.string()),
         }),
       ),
-      baseId: TokenIdSchema,
       base: DecimalStringSchema,
       charges: z.array(
         z.object({ id: TokenIdSchema, label: z.string(), amount: DecimalStringSchema }),
       ),
-      subtotalLabel: z.string(),
-      subtotal: DecimalStringSchema,
+      subtotal: z.object({ label: z.string(), amount: DecimalStringSchema }),
     }),
   ),
   /** Column id to total, for totaled columns. */
   columnTotals: z.record(TokenIdSchema, DecimalStringSchema),
-  grandTotal: z.object({ id: TokenIdSchema, label: z.string(), value: DecimalStringSchema }),
+  grandTotal: z.object({ label: z.string(), amount: DecimalStringSchema }),
   totalMinor: z.number().int(),
 });
 export type ComputedInvoice = z.infer<typeof ComputedInvoiceSchema>;
 
-/** A formula error and where it is. Ids are `null` when they do not apply. */
+/** Which part of the document an error is in. Mirrors `DocumentLocation` in `@qrew/formula`. */
+export const InvoiceProblemLocationSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('document') }),
+  z.object({ kind: z.literal('header'), cellId: TokenIdSchema }),
+  z.object({ kind: z.literal('constant'), constantId: TokenIdSchema }),
+  z.object({ kind: z.literal('column'), columnId: TokenIdSchema }),
+  /** `sectionId: null` is a reserved row. */
+  z.object({ kind: z.literal('row'), sectionId: TokenIdSchema.nullable(), rowId: TokenIdSchema }),
+  z.object({
+    kind: z.literal('cell'),
+    sectionId: TokenIdSchema.nullable(),
+    rowId: TokenIdSchema,
+    columnId: TokenIdSchema,
+  }),
+  z.object({ kind: z.literal('charge'), sectionId: TokenIdSchema, chargeId: TokenIdSchema }),
+  z.object({ kind: z.literal('base'), sectionId: TokenIdSchema }),
+  z.object({ kind: z.literal('subtotal'), sectionId: TokenIdSchema }),
+  z.object({ kind: z.literal('grandTotal') }),
+]);
+export type InvoiceProblemLocation = z.infer<typeof InvoiceProblemLocationSchema>;
+
 export const InvoiceProblemSchema = z.object({
   code: z.string(),
   message: z.string(),
-  sectionId: TokenIdSchema.nullable(),
-  rowId: TokenIdSchema.nullable(),
-  columnId: TokenIdSchema.nullable(),
-  chargeId: TokenIdSchema.nullable(),
+  location: InvoiceProblemLocationSchema,
 });
 export type InvoiceProblem = z.infer<typeof InvoiceProblemSchema>;
 
@@ -463,7 +487,7 @@ export const InvoiceTemplateVersionListDtoSchema = z.object({
 });
 export type InvoiceTemplateVersionListDto = z.infer<typeof InvoiceTemplateVersionListDtoSchema>;
 
-/** Blank, or a copy of `sourceTemplateId`. The server makes up what is left out. */
+/** Blank, or a copy of `sourceTemplateId`. A copy still takes its own name and code. */
 export const CreateInvoiceTemplateRequestSchema = z.strictObject({
   kind: InvoiceKindSchema.default('general'),
   name: TemplateNameSchema,
@@ -574,7 +598,7 @@ export const InvoiceRevisionListDtoSchema = z.object({
 export type InvoiceRevisionListDto = z.infer<typeof InvoiceRevisionListDtoSchema>;
 
 export const ListInvoicesQuerySchema = PaginationQuerySchema.extend({
-  /** Matches the numbers and the recipient. */
+  /** Matches the numbers, the typed recipient and the client's name. */
   search: z.string().trim().min(1).max(100).optional(),
   status: InvoiceStatusSchema.optional(),
   clientId: UuidV7Schema.optional(),
@@ -629,6 +653,13 @@ export const UpdateInvoiceRequestSchema = z
   })
   .refine(hasOneRecipient, ONE_RECIPIENT);
 export type UpdateInvoiceRequest = z.infer<typeof UpdateInvoiceRequestSchema>;
+
+/** `POST /{id}/preview`: the computed draft; nothing is saved. */
+export const InvoicePreviewDtoSchema = z.object({
+  computed: ComputedInvoiceSchema.nullable(),
+  problems: z.array(InvoiceProblemSchema),
+});
+export type InvoicePreviewDto = z.infer<typeof InvoicePreviewDtoSchema>;
 
 export const InvoiceTemplateUpgradeDtoSchema = z.object({
   versionId: UuidV7Schema,

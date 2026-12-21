@@ -26,7 +26,7 @@ Modules are atomic—one key per feature and one key per office admin-panel page
 
 - **Active feature modules (8):** `clients`, `orders`, `inventory`, `products`, `suppliers`, `channels` (storefront channels and public Storefront API), `ops_files`, `workspace_tasks`.
 - **Active admin-panel / Office Config modules (8):** `office_config` (gates the Office Configuration Center and tenant-side module toggles), `roles`, `members`, `custom_fields`, `settings`, `theme`, `invoice_templates`, `dashboard_config`.
-- **Reserved for future work (10):** `analytics`, `reviews`, `finances`, `invoices`, `expenses`, `wallets`, `delivery`, `returns`, `promotions`, `quotations`.
+- **Reserved for future work (10, since reduced: `finances`, `expenses`, `wallets` and `invoices` are active):** `analytics`, `reviews`, `finances`, `invoices`, `expenses`, `wallets`, `delivery`, `returns`, `promotions`, `quotations`.
 
 **Default for new tenants and offices:** Empty (`∅`). Nothing unlocks until a platform administrator (`platform_admin` or `super_admin`) grants it (or `onboard-shop` explicitly provisions it).
 
@@ -219,7 +219,7 @@ $$\text{Issue 1} \longrightarrow \text{Qrew \#77 (after wiring \#216)} \longrigh
 - **Active admin-panel / Office Config modules (8):** `office_config`, `roles`, `members`, `custom_fields`, `settings`, `theme`, `invoice_templates`, `dashboard_config`
 - **Reserved future modules (10):** `analytics`, `reviews`, `finances`, `invoices`, `expenses`, `wallets`, `delivery`, `returns`, `promotions`, `quotations`
 
-*(Note: `office.settings.*` / `office.profile.*` map to `settings`; `office.role.*` maps to `roles`; `office.member.*` / `office.owner.*` map to `members`; `office.custom_field.*` maps to `custom_fields`; `office.finance.invoice_template.*` maps to `invoice_templates`; `office.theme.*` maps to `theme` [and `wiring.qrew` Theme page `#222` moves from `office.settings.update` to `office.theme.update`]; `office.dashboard_config.*` maps to `dashboard_config`.)*
+*(Note: `office.settings.*` / `office.profile.*` map to `settings`; `office.role.*` maps to `roles`; `office.member.*` / `office.owner.*` map to `members`; `office.custom_field.*` maps to `custom_fields`; `office.invoice_template.*` maps to `invoice_templates`; `office.theme.*` maps to `theme` [and `wiring.qrew` Theme page `#222` moves from `office.settings.update` to `office.theme.update`]; `office.dashboard_config.*` maps to `dashboard_config`.)*
 
 ## Appendix B: Permission-to-Module Mapping
 
