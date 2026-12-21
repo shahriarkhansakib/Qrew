@@ -20,7 +20,8 @@
     "db:seed:demo": "tsx src/cli/seed-demo.ts",
     "onboard": "tsx src/cli/onboard.ts",
     "bootstrap:admin": "tsx src/cli/bootstrap-super-admin.ts",
-    "bootstrap:super-admin": "tsx src/cli/bootstrap-super-admin.ts"
+    "bootstrap:super-admin": "tsx src/cli/bootstrap-super-admin.ts",
+    "invoices:pdf-samples": "tsx src/modules/invoices/infrastructure/pdf/render-samples.ts"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "^1.7.25",
@@ -36,6 +37,7 @@
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.19",
     "nodemailer": "^10.6.0",
+    "pdfmake": "^0.3.16",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
