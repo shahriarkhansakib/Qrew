@@ -130,12 +130,27 @@ export class CreateInvitationUseCase {
         tenantId,
         tx,
       };
-      await assertActorCanDelegateTenantRole({ ...actor, targetRole: tenantRole });
+      // Re-read the roles inside the transaction so the check sees their current permissions.
+      await assertActorCanDelegateTenantRole({
+        ...actor,
+        targetRole: await resolveEligibleTenantRole({
+          authzRepo: this.authzRepo,
+          tenantId,
+          roleId: tenantRole.id,
+          tx,
+        }),
+      });
       if (input.officeId && officeRole) {
         await assertActorCanDelegateOfficeRole({
           ...actor,
           officeId: input.officeId,
-          targetRole: officeRole,
+          targetRole: await resolveEligibleOfficeRole({
+            authzRepo: this.authzRepo,
+            tenantId,
+            officeId: input.officeId,
+            roleId: officeRole.id,
+            tx,
+          }),
         });
       }
 

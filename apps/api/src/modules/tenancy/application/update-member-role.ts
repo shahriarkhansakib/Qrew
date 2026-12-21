@@ -31,23 +31,24 @@ export class UpdateMemberRoleUseCase {
     readonly roleId: string;
   }): Promise<TenantMembershipRecord & { readonly roleKey: string }> {
     const tenantId = input.decision.scope.tenantId;
-    const newRole = await resolveEligibleTenantRole({
-      authzRepo: this.authzRepo,
-      tenantId,
-      roleId: input.roleId,
-    });
-
-    if (newRole.key === 'tenant_owner' && input.decision.roleKey !== 'tenant_owner') {
-      throw new ForbiddenError(
-        'OWNER_DELEGATION_DENIED',
-        'Only a Tenant Owner can grant the Tenant Owner role',
-      );
-    }
-
     return this.unitOfWork.execute(async (tx) => {
       const tenant = await this.tenancyRepo.lockTenantForUpdate(tenantId, tx);
       if (!tenant) {
         throw new NotFoundError('TENANT_NOT_FOUND', 'Tenant not found');
+      }
+
+      const newRole = await resolveEligibleTenantRole({
+        authzRepo: this.authzRepo,
+        tenantId,
+        roleId: input.roleId,
+        tx,
+      });
+
+      if (newRole.key === 'tenant_owner' && input.decision.roleKey !== 'tenant_owner') {
+        throw new ForbiddenError(
+          'OWNER_DELEGATION_DENIED',
+          'Only a Tenant Owner can grant the Tenant Owner role',
+        );
       }
 
       await assertActorCanDelegateTenantRole({
