@@ -1229,8 +1229,10 @@ export class DrizzleTenancyRepository
   async listOfficeAssignmentsByOffice(
     tenantId: TenantId,
     officeId: OfficeId,
+    tx?: TransactionContext,
   ): Promise<readonly OfficeAssignmentRecord[]> {
-    const rows = await this.db
+    const executor = resolveDbExecutor(this.db, tx);
+    const rows = await executor
       .select()
       .from(officeAssignments)
       .where(

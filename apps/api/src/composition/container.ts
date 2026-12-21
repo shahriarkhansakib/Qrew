@@ -957,7 +957,13 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     tenancyRepo,
   );
   const getOfficeDetail = new GetOfficeDetailUseCase(tenancyRepo, authzRepo);
-  const updateOffice = new UpdateOfficeUseCase(tenancyRepo, unitOfWork, auditLog);
+  const updateOffice = new UpdateOfficeUseCase(
+    tenancyRepo,
+    authzRepo,
+    tenancyRepo,
+    unitOfWork,
+    auditLog,
+  );
   const createInvitation = new CreateInvitationUseCase(
     tenancyRepo,
     authzRepo,

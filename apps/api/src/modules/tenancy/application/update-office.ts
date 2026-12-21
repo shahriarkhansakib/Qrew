@@ -1,12 +1,21 @@
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, NotFoundError } from '../../../shared/errors.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
-import type { AuthorizationDecision, OfficeId, TenantId } from '../../authz/index.js';
+import type {
+  AuthorizationDecision,
+  AuthzRepositoryPort,
+  OfficeId,
+  TenantId,
+  TenantScopeMembershipLookupPort,
+} from '../../authz/index.js';
 import type { OfficeEntity, TenancyRepositoryPort } from '../domain/tenancy.js';
+import { assertActorCanRestoreOfficeRoles } from './role-validation.js';
 
 export class UpdateOfficeUseCase {
   constructor(
     private readonly tenancyRepo: TenancyRepositoryPort,
+    private readonly authzRepo: AuthzRepositoryPort,
+    private readonly membershipLookup: TenantScopeMembershipLookupPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
   ) {}
@@ -51,6 +60,37 @@ export class UpdateOfficeUseCase {
         },
         tx,
       );
+
+      // Un-archiving gives back every role held through the office's assignments. Checked after the
+      // update, because an archived office grants the actor no access; a refusal rolls it back.
+      if (existing.status === 'archived' && updated.status === 'active') {
+        const assignments = (
+          await this.tenancyRepo.listOfficeAssignmentsByOffice(tenantId, existing.id, tx)
+        ).filter((assignment) => assignment.status === 'active');
+        const customRoles = await this.tenancyRepo.listAdditionalRolesForOfficeAssignments(
+          tenantId,
+          assignments.map((assignment) => assignment.id),
+          tx,
+        );
+        await assertActorCanRestoreOfficeRoles({
+          authzRepo: this.authzRepo,
+          membershipLookup: this.membershipLookup,
+          actorUserId: input.decision.actorUserId,
+          actorMembershipId: input.decision.actorMembershipId,
+          actorRoleKey: input.decision.roleKey,
+          tenantId,
+          officeId: existing.id,
+          roleIds: [
+            ...new Set(
+              assignments.flatMap((assignment) => [
+                assignment.roleId,
+                ...(customRoles.get(assignment.id) ?? []),
+              ]),
+            ),
+          ],
+          tx,
+        });
+      }
 
       await this.auditLog.record(
         {

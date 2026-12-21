@@ -380,6 +380,21 @@ describe('role delegation on invitations and member role changes', () => {
       }
     });
 
+    it('refuses to un-archive an office whose assignments exceed the actor', async () => {
+      const ctx = await setup();
+      const openerRoleId = await createRole(ctx, 'opener', ['office.read', 'office.create']);
+      const opener = await join(ctx, 'opener@delegation.test', openerRoleId);
+      const target = await join(ctx, 'target@delegation.test', ctx.readerRoleId);
+      await assign(ctx, target.membershipId, ctx.officeManagerRoleId);
+      const path = `${ctx.base}/offices/${ctx.officeId}`;
+      expect((await setStatus(ctx, path, 'archived')).status).toBe(200);
+      const updatesBefore = await auditRows(ctx, 'office.updated');
+
+      await expectRefused(await setStatus(ctx, path, 'active', opener.jar));
+      expect(await auditRows(ctx, 'office.updated')).toHaveLength(updatesBefore.length);
+      expect((await setStatus(ctx, path, 'active')).status).toBe(200);
+    });
+
     it('checks the office roles a reactivated member gets back', async () => {
       const ctx = await setup();
       const removerRoleId = await createRole(ctx, 'remover', [
@@ -401,6 +416,12 @@ describe('role delegation on invitations and member role changes', () => {
       await expectRefused(
         await setStatus(ctx, memberStatus(ctx, assigned.membershipId), 'active', remover.jar),
       );
+      // A Tenant Administrator may grant any office role.
+      const admin = await join(ctx, 'admin@delegation.test', ctx.adminRoleId);
+      expect(
+        (await setStatus(ctx, memberStatus(ctx, assigned.membershipId), 'active', admin.jar))
+          .status,
+      ).toBe(200);
     });
   });
 });

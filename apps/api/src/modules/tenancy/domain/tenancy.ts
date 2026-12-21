@@ -390,6 +390,7 @@ export interface TenancyRepositoryPort {
   listOfficeAssignmentsByOffice(
     tenantId: TenantId,
     officeId: OfficeId,
+    tx?: TransactionContext,
   ): Promise<readonly OfficeAssignmentRecord[]>;
   listActiveOfficeMemberRoles(
     tenantId: TenantId,
