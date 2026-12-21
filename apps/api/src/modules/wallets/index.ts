@@ -28,4 +28,8 @@ export {
 } from './application/wallets.js';
 export type { CategoryTotal, ExpenseTotalsPort } from './domain/expenses.js';
 export { createExpenseRouter } from './http/expense-routes.js';
+export {
+  createPlatformExpenseCategoryRouter,
+  type PlatformExpenseCategoryRouterDeps,
+} from './http/platform-expense-category-routes.js';
 export { createWalletRouter } from './http/wallet-routes.js';

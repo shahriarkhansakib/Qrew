@@ -105,7 +105,10 @@ export { createOrderRouter } from './http/order-routes.js';
 export { createPlatformFieldRouter } from './http/platform-field-routes.js';
 export { createProductImageRouter } from './http/product-image-routes.js';
 export { createProductRouter } from './http/product-routes.js';
-export { createRequireModule } from './http/require-module-middleware.js';
+export {
+  createRequireGrantedModule,
+  createRequireModule,
+} from './http/require-module-middleware.js';
 export { createCommerceRouter } from './http/routes.js';
 export { createSettingsRouter } from './http/settings-routes.js';
 export { createStockRouter } from './http/stock-routes.js';

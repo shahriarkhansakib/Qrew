@@ -15,6 +15,7 @@ Staff wallets, requisitions, expense categories and expenses for the `wallets` a
 - [http/expense-routes.ts](http/expense-routes.ts) (module `expenses`):
   - `POST /expense-categories`, `PATCH /expense-categories/{id}`, `POST /expense-categories/{id}/archive` (`office.expense_category.manage`), `GET /expense-categories` (`office.expense_category.read`)
   - `POST /expenses` `{ walletId?, categoryId, amountMinor, description, fileId?, clientId?, spentOn? }` (`office.expense.create`), `GET /expenses?walletId&fileId&clientId&categoryId&status&from&to`, `GET /expenses/totals?fileId&from&to` (`office.expense.read`), `POST /expenses/{id}/void` `{ reason }` (`office.expense.void`)
+- [http/platform-expense-category-routes.ts](http/platform-expense-category-routes.ts): platform setup mirror of `/expense-categories*` under `/api/v1/platform/tenants/{tenantId}/offices/{officeId}/expense-categories`, gated by `PLATFORM_OFFICE_MODULE_READ`/`UPDATE` and `requireGrantedModule('expenses')`.
 - [index.ts](index.ts) is the only import path for other modules.
 
 ## How
