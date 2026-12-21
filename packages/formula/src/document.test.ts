@@ -27,6 +27,7 @@ const column = (id: string, type: Column['type'], extra: Partial<Column> = {}): 
   options: [],
   formula: null,
   totaled: false,
+  decimals: null,
   ...extra,
 });
 
@@ -105,6 +106,41 @@ function invoice(): InvoiceDocument {
 const rate = { invoiceFields: { exchange_rate: '0.0091' } };
 
 describe('computeDocument happy paths', () => {
+  it('rounds a column with decimals, so its total is the sum of the printed cells', () => {
+    const converted = (decimals: number | null, amounts: string[]) => {
+      const base = doc([
+        section(
+          'goods',
+          amounts.map((value, i) => row(`r${i}`, '1', value)),
+        ),
+      ]);
+      const usd = column('usd', 'number', {
+        formula: `${t('amount')} / ${t(EXCHANGE_RATE_TOKEN)}`,
+        totaled: true,
+        decimals,
+      });
+      const out = computed(
+        { ...base, columns: [...base.columns, usd] },
+        { invoiceFields: { exchange_rate: '121.5' } },
+      );
+      return {
+        cells: out.sections[0]?.rows.map((r) => r.cells.usd),
+        total: out.columnTotals.usd,
+      };
+    };
+
+    expect(converted(2, ['12500'])).toEqual({ cells: ['102.88'], total: '102.88' });
+    // Exact cells would add up to 205.76..., which would not match what is printed.
+    expect(converted(2, ['12500', '12500'])).toEqual({
+      cells: ['102.88', '102.88'],
+      total: '205.76',
+    });
+    expect(converted(0, ['12500'])).toEqual({ cells: ['103'], total: '103' });
+    expect(converted(null, ['12500']).total).toBe(
+      '102.88065843621399176954732510288065843621399176955',
+    );
+  });
+
   it('computes rows, charges, sections, a grand total and a second currency', () => {
     const out = computed(invoice(), rate);
     const [goods, work] = out.sections;

@@ -39,7 +39,8 @@ export type InvoiceTemplateStatus = z.infer<typeof InvoiceTemplateStatusSchema>;
 /** A plain decimal string: no exponent, no grouping. */
 export const DecimalStringSchema = z
   .string()
-  .max(40)
+  /* An exact quotient has 50 significant digits; the cap must never reject a computed value. */
+  .max(100)
   .regex(/^-?\d+(\.\d+)?$/, 'Expected a plain decimal number');
 export type Decimal = z.infer<typeof DecimalStringSchema>;
 
@@ -101,6 +102,11 @@ export const InvoiceColumnSchema = z.strictObject({
   /** Number columns only; a column id in it means that row's cell. */
   formula: FormulaSchema.nullable(),
   totaled: z.boolean(),
+  /**
+   * Number columns only: rounds the column's cells and total; `null` keeps them exact. Always
+   * `null` on the amount column, which follows the currency.
+   */
+  decimals: z.number().int().min(0).max(6).nullable(),
 });
 export type InvoiceColumn = z.infer<typeof InvoiceColumnSchema>;
 
@@ -234,6 +240,11 @@ function checkColumns(doc: DocumentShape, issue: Issue): void {
   doc.columns.forEach((column, i) => {
     if (column.formula !== null && column.type !== 'number') {
       issue(['columns', i, 'formula'], 'Only a number column can have a formula');
+    }
+    if (column.decimals !== null && column.type !== 'number') {
+      issue(['columns', i, 'decimals'], 'Only a number column can set decimals');
+    } else if (column.decimals !== null && column.role === 'amount') {
+      issue(['columns', i, 'decimals'], 'The amount column follows the currency');
     }
   });
 }

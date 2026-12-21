@@ -2,6 +2,7 @@ import {
   AVAILABLE_INVOICE_KINDS,
   CreateInvoiceRequestSchema,
   DEFAULT_INVOICE_NUMBERING,
+  DecimalStringSchema,
   type InvoiceDocument,
   InvoiceDocumentSchema,
   InvoiceNumberingSchema,
@@ -29,6 +30,7 @@ function column(columnId: string, role: 'description' | 'amount') {
     options: [],
     formula: null,
     totaled: false,
+    decimals: null,
   };
 }
 
@@ -84,6 +86,16 @@ describe('invoice contracts', () => {
   });
 
   describe('edge cases', () => {
+    it('parses an exact quotient and takes decimals on a plain number column', () => {
+      const exact = '102.88065843621399176954732510288065843621399176955';
+      expect(DecimalStringSchema.parse(exact)).toBe(exact);
+      expect(
+        problems((doc) => {
+          doc.columns.push({ ...column(id(40), 'amount'), role: null, decimals: 6 });
+        }),
+      ).toEqual([]);
+    });
+
     it('accepts exactly the row cap, reserved rows included', () => {
       expect(
         problems((doc) => {
@@ -101,6 +113,17 @@ describe('invoice contracts', () => {
   });
 
   describe('error cases', () => {
+    it('rejects decimals on the amount column or a text column, or above 6', () => {
+      const set = (index: number, decimals: number) =>
+        problems((doc) => {
+          const target = doc.columns[index];
+          if (target) target.decimals = decimals;
+        });
+      expect(set(1, 2)).toEqual(['The amount column follows the currency']);
+      expect(set(0, 2)).toEqual(['Only a number column can set decimals']);
+      expect(set(1, 7)).not.toEqual([]);
+    });
+
     it('rejects a duplicate id', () => {
       expect(
         problems((doc) => {
