@@ -18,7 +18,7 @@ Five module keys (ADR-0008) stay **reserved** (not grantable) until built:
 | :--- | :--- | :--- |
 | `wallets` | Staff wallets, requisitions, disbursements, settlements | — |
 | `expenses` | Expense entries and categories | `wallets` |
-| `invoices` | Invoices and invoice templates | — |
+| `invoices` | Invoices (`invoice_templates` depends on it and `office_config`) | — |
 | `finances` | Client ledger, payments, dues, aging | — |
 | `ops_files` | Client files / jobs with configurable stages | — |
 
@@ -34,7 +34,12 @@ Activating a key changes the strict active-key enum in response schemas, so it n
 - **Always editable after issue, with history.** Each post-issue edit makes a numbered revision shown on the printed copy. **Void only**, with a reason (no credit notes for now). Client and file header values are **frozen on issue**; a revision may refresh them after a preview of the differences.
 - **Due date and payment terms** live on the invoice. Paid or partial status comes only from finances.
 - **Output:** English-only PDF from a light JS PDF library behind a renderer interface (no headless browser); the print view renders from the same computed invoice. Email later.
-- **Permissions** are atomic and in their own catalog group; adding them bumps `PERMISSION_CATALOG_VERSION`. Per-invoice changes are split by kind: `office.invoice.{general|file|order}.{create,update,issue,revise.values,revise.structure,void}`, plus `office.invoice.read/export`, `office.invoice.rows.{reserved,custom,arrange}`, `office.invoice.structure.{formulas,sections,columns}` and `office.invoice_template.{read,create,archive,numbering,layout,rows,reserved_items,header_fields}`.
+- **Permissions** are atomic and in their own catalog group; adding them bumps `PERMISSION_CATALOG_VERSION`. Per-invoice changes are split by kind: `office.invoice.{general|file|order}.{create,update,issue,revise.values,revise.structure,void}`, plus `office.invoice.read/export`, `office.invoice.rows.{reserved,custom,arrange}`, `office.invoice.structure.{formulas,sections,columns}` and `office.invoice_template.{read,create,archive,publish,numbering,layout,rows,reserved_items,header_fields}`.
+- **Publishing** (2026-12-21): a template has one autosaved working draft. An explicit **Publish** (its own permission, `office.invoice_template.publish`) validates it and freezes the next version. New invoices use the latest published version.
+- **Per-invoice changes** (2026-12-21): values, reserved rows, one-off rows, arranging, formulas, sections and columns are all in Phase 1.
+- **Header** (2026-12-21): the configurable header table on each template is the invoice header. No separate letterhead, logo or office profile. A cell can hold fixed text, so an office can put its address or bank details there.
+- **PDF and Bangla** (2026-12-21): the PDF is English-only. Characters the font does not cover print as `?`, with a warning naming the fields. Issuing is never blocked for this.
+- **Module dependencies** (2026-12-21): `invoices` depends on nothing (not on `orders` or `clients`, since an invoice may be free-standing); `invoice_templates` depends on `office_config` and `invoices`.
 - **Expense sheets** come later as another document type on the same template engine.
 
 ### 3. Finances
