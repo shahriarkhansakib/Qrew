@@ -17,6 +17,9 @@ export const FORMULA_ERROR_CODES = [
   'DIVISION_BY_ZERO',
   'EXPENSE_RESOLVER_MISSING',
   'EXPENSE_TOKEN_UNRESOLVED',
+  'EXPENSE_TOKEN_NOT_ALLOWED',
+  'UNKNOWN_NAME',
+  'AMBIGUOUS_NAME',
 ] as const;
 
 export type FormulaErrorCode = (typeof FORMULA_ERROR_CODES)[number];
