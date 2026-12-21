@@ -122,6 +122,25 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
     return result.rows.length > 0;
   }
 
+  async isExpenseNumberUsed(
+    office: OfficeRef,
+    number: string,
+    tx: TransactionContext,
+  ): Promise<boolean> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select({ id: expenses.id })
+      .from(expenses)
+      .where(
+        and(
+          eq(expenses.tenantId, office.tenantId),
+          eq(expenses.officeId, office.officeId),
+          eq(expenses.number, number),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
   async insertExpense(
     office: OfficeRef,
     expense: {

@@ -46,7 +46,13 @@ export class CreateRequisitionUseCase {
       if (request.fileId) {
         await assertFileLinkValid(this.deps.files, decision.scope, { fileId: request.fileId }, tx);
       }
-      const number = await takeNumber(this.deps, 'requisition', decision.scope, tx);
+      const number = await takeNumber(
+        this.deps,
+        'requisition',
+        decision.scope,
+        (candidate) => this.deps.wallets.isRequisitionNumberUsed(decision.scope, candidate, tx),
+        tx,
+      );
       const requisition = await this.deps.wallets.insertRequisition(
         decision.scope,
         {

@@ -48,7 +48,7 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 
 ## Why
 
-- **The overlap check compares formats, not used numbers:** it cannot see numbers printed before a code, format or reset period changed. So always take a number through `takeInvoiceNumber` ([application/invoice-numbers.ts](application/invoice-numbers.ts)), which skips used ones. A unique violation would roll the counter back and fail on the same number forever.
+- **The overlap check compares formats, not used numbers:** it cannot see numbers printed before a code, format or reset period changed. So always take a number through `takeInvoiceNumber` ([application/invoice-numbers.ts](application/invoice-numbers.ts)), which skips used ones.
 - **Documents as JSON:** a template is read and frozen as a whole, and an issued invoice must not change when its template does.
 - **Snapshots:** `computed_snapshot` keeps what was printed, whatever later changes to the client, template or engine.
 - **A library, no browser:** the API has 512 MB; 500 rows render in about 0.5 s (about 1 s with 20 columns).

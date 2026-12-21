@@ -156,6 +156,25 @@ export class DrizzleWalletRepository implements WalletRepositoryPort {
     return { items, totalItems: total?.value ?? 0 };
   }
 
+  async isRequisitionNumberUsed(
+    office: OfficeRef,
+    number: string,
+    tx: TransactionContext,
+  ): Promise<boolean> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select({ id: requisitions.id })
+      .from(requisitions)
+      .where(
+        and(
+          eq(requisitions.tenantId, office.tenantId),
+          eq(requisitions.officeId, office.officeId),
+          eq(requisitions.number, number),
+        ),
+      )
+      .limit(1);
+    return row !== undefined;
+  }
+
   async insertRequisition(
     office: OfficeRef,
     requisition: {

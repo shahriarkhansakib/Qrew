@@ -23,6 +23,7 @@ export async function takeNumber(
   deps: NumberDeps,
   kind: keyof typeof KINDS,
   office: OfficeDecision['scope'],
+  isUsed: (number: string) => Promise<boolean>,
   tx: TransactionContext,
 ): Promise<string> {
   const { moduleKey, scope, format } = KINDS[kind];
@@ -38,6 +39,7 @@ export async function takeNumber(
       format: numbering?.format ?? format,
       resetPeriod: numbering?.resetPeriod,
       prefix: numbering?.prefix,
+      isUsed,
     },
     tx,
   );

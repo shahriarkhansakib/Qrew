@@ -172,7 +172,12 @@ export class RecordPaymentUseCase {
           tx,
         );
       }
-      const number = await takePaymentNumber(deps, scope, tx);
+      const number = await takePaymentNumber(
+        deps,
+        scope,
+        (candidate) => deps.ledger.isPaymentNumberUsed(scope, candidate, tx),
+        tx,
+      );
       const payment = await deps.ledger.insertPayment(
         scope,
         {
