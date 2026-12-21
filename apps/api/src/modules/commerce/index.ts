@@ -93,6 +93,7 @@ export {
   validateCustomFields,
 } from './domain/custom-fields.js';
 export type { CustomerRecord, CustomerRepositoryPort } from './domain/customers.js';
+export { DEFAULT_CURRENCY } from './domain/orders.js';
 export type {
   StoreDirectoryPort,
   StorefrontChannelRecord,

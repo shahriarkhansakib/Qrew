@@ -1,6 +1,6 @@
 # `modules/invoices` — Agent Guide
 
-The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices.md) §2). Invoice templates have their API and there is a PDF renderer; invoices so far have only tables, contracts and permissions.
+The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices.md) §2). So far: invoice templates and draft invoices have their API, and there is a PDF renderer. Issuing, revising, voiding and the PDF route do not exist yet.
 
 ## What
 
@@ -12,20 +12,31 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
   - `invoices`: pinned template version, status `draft | issued | void`, `draft_number` / `issued_number` (each unique per office), client or typed recipient, `document`, `header_values`, `computed_snapshot`, totals and dates.
   - `invoice_revisions`: append-only; `0` is the invoice as issued, later ones need a reason.
 - Contracts: `packages/contracts/src/invoices.ts` (`InvoiceDocumentSchema`, `ComputedInvoiceSchema`, DTOs and requests).
-- Tests: `domain/*.test.ts`, `invoice-tables.integration.test.ts`, `invoice-templates.integration.test.ts`.
+- [domain/changes.ts](domain/changes.ts): `normalizeDocument` (server-set `origin` and `locked`, stored catalog), `classifyInvoiceChanges` and `findLockedRowChange`. Revisions reuse these.
+- [domain/compute.ts](domain/compute.ts): header values and `computeDocument`; [domain/upgrade.ts](domain/upgrade.ts): carry-over and differences of a template upgrade.
+- [application/invoices.ts](application/invoices.ts): one use case per route. [infrastructure/published-template-reader.ts](infrastructure/published-template-reader.ts) is the read side of templates.
+- [http/routes.ts](http/routes.ts), under `/api/v1/tenants/{tenantId}/offices/{officeId}/invoices`, office scope then `requireModule('invoices')`: `GET /`, `GET /{id}` (`office.invoice.read`), `POST /` (`general.create`), `PUT /{id}` (`general.update` plus the keys below), `POST /{id}/preview` (`office.invoice.read`), `GET` and `POST /{id}/template-upgrade` (`general.update`).
 - Permissions: the `Invoices` catalog group (`office.invoice.*`, `office.invoice_template.*`). `tenant_owner` and `tenant_admin` hold all; `office_manager` the three read/export keys; `office_member` none. The `office.invoice_template.*` keys also need the `office_config` module.
+- [domain/document-contract.test.ts](domain/document-contract.test.ts), [domain/changes.test.ts](domain/changes.test.ts) and the `invoice*.integration.test.ts` files.
 - PDF: the [`InvoiceRendererPort`](domain/invoice-renderer.ts) and its `pdfmake` adapter in [infrastructure/pdf/](infrastructure/pdf/), with Roboto Regular and Medium (as bold) and their `OFL.txt`. `unsupportedTextFields` names the fields that print `?`. Sample PDFs: `pnpm --filter @qrew/api invoices:pdf-samples`.
 - Module keys: `invoices` (no dependencies) and `invoice_templates` (depends on `office_config` and `invoices`).
 
 ## How
 
-- Routes authorize the permission, then `requireModule('invoice_templates')`. A draft save needs one permission per changed part: header table `header_fields`; rows, charges and every formula (column, subtotal, grand total) `rows`; reserved rows `reserved_items`; columns, sections, constants and total label `layout`. Removing a column is `layout` only.
-- Template writes take one advisory lock per office, so the code, default and number checks cannot race. Each write and its audit log share that transaction. Do not query on another connection inside it (the draft permissions are checked before): the pool can run dry.
-- A draft may hold formula errors (`problems` in the response); publish answers `422` with all of them, and `409 NOTHING_TO_PUBLISH` when the draft equals the latest version.
-- Counters are `invoice_template:<id>:draft` and `:issued`, `{PREFIX}` is the code. Creating, changing a code or saving numbering answers `409 INVOICE_NUMBER_FORMAT_CONFLICT` if another template of the office (archived too) could print the same draft or issued number. The check ignores case.
-- Publishing makes a template the default when its kind has none. Archiving clears the default; an archived template refuses draft saves, publishing and becoming default, but its name, code and numbering stay editable.
-- A duplicate copies the document under new ids, the description and default terms; it gets the default numbering.
-- `InvoiceDocumentSchema` checks structure only (caps, unique ids, header grid, one `amount` column, cells naming real columns). Formulas are checked and computed by `@qrew/formula`; totals are computed on the server.
+- `InvoiceDocumentSchema` checks structure only (caps, unique ids, header grid, one `amount` column, cells naming real columns). Formulas are checked and computed by `@qrew/formula`; totals are computed on the server. A draft with formula errors saves with `computed: null`, `problems` and a total of `0`.
+- **Keys per change** (on top of `general.update`): a catalog row inserted or removed `rows.reserved`; any other row added or removed, and edits of a one-off row, `rows.custom`; moves `rows.arrange`; formulas and constants `structure.formulas`; sections, charges, header table and total label `structure.sections`; columns `structure.columns`. Cell values and invoice fields need no other key.
+- A new row is `reserved` when a catalog row has its formula and description (a locked one: every cell); else `custom`. A locked row's values cannot change (including by replacing its column or moving the amount role), and a locked template row cannot be removed (`422 INVOICE_ROW_LOCKED`).
+- `PUT` checks permissions before the transaction and compares `lockVersion` again under `FOR UPDATE`.
+- Preview needs only the read key, except another client (`general.update`) or a new client field in the header (`structure.sections`).
+- Drafts compute on read, so `client` header cells show the live client; only `input` header values are stored.
+- An upgrade takes the new version's document, keeps the invoice's values by row and column id (locked rows take the template's) and keeps every row the invoice added. A result over the document limits answers `409 INVOICE_UPGRADE_INVALID`.
+- **Templates:**
+  - Routes authorize the permission, then `requireModule('invoice_templates')`. A draft save needs one permission per changed part: header table `header_fields`; rows, charges and every formula (column, subtotal, grand total) `rows`; reserved rows `reserved_items`; columns, sections, constants and total label `layout`. Removing a column is `layout` only.
+  - Template writes take one advisory lock per office, so the code, default and number checks cannot race. Each write and its audit log share that transaction. Do not query on another connection inside it (the draft permissions are checked before): the pool can run dry.
+  - A draft may hold formula errors (`problems` in the response); publish answers `422` with all of them, and `409 NOTHING_TO_PUBLISH` when the draft equals the latest version.
+  - Counters are `invoice_template:<id>:draft` and `:issued`, `{PREFIX}` is the code. Creating, changing a code or saving numbering answers `409 INVOICE_NUMBER_FORMAT_CONFLICT` if another template of the office (archived too) could print the same draft or issued number. The check ignores case.
+  - Publishing makes a template the default when its kind has none. Archiving clears the default; an archived template refuses draft saves, publishing and becoming default, but its name, code and numbering stay editable.
+  - A duplicate copies the document under new ids, the description and default terms; it gets the default numbering.
 - Database checks: an issued invoice has a number, issue date and snapshot; a void one has a reason and time; never both a client and a recipient name.
 - Composite `(tenant_id, office_id, ...)` foreign keys. `(template_id, template_version_id)` is one key, so an invoice cannot pin another template's version. Clients and used versions are `RESTRICT`.
 - Every repository method takes tenant and office; writes and their audit log share one `UnitOfWork`.
@@ -33,6 +44,7 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 - PDF input is a `ComputedInvoice` plus `InvoiceRenderMeta`; the renderer computes and rounds nothing. Every printed string goes through `toPrintable`, so add new printed fields there.
 - PDF layout: one table for all sections (headings repeat); rows that must share a page get a row span in a zero-width first column. Numbers are `noWrap`, so widths come from font metrics: portrait, then landscape, then a smaller font. A stored column `width` is a relative weight (none stored: by content).
 - Only `office.invoice.general.*` keys exist; `file` and `order` keys and kinds come in Phase 2 (`AVAILABLE_INVOICE_KINDS`).
+- `pdfWarnings` is always empty until the export route fills it from `unsupportedTextFields`.
 
 ## Why
 
@@ -42,3 +54,4 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 - **A library, no browser:** the API has 512 MB; 500 rows render in about 0.5 s (about 1 s with 20 columns).
 - **No ligatures in the PDF:** a ligature glyph loses letters on copy and search. The switch is set only on strings with `ff`, `fi` or `fl`, because pdfkit skips its layout cache for runs with font features (13 s instead of 1 s on a full table).
 - **One migration for the whole engine:** the API, PDF and editor work can proceed in parallel.
+- **Server-set origin:** the key a change needs depends on where a row came from, so the client's claim cannot be trusted.

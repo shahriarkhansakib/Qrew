@@ -23,6 +23,13 @@ class EvalFailure extends Error {
 
 type Value = Dec | boolean;
 
+/*
+ * A value prints every digit, so its magnitude is bounded: repeated multiplication would otherwise
+ * build strings of millions of characters. Within these bounds it fits 100 characters.
+ */
+const MAX_EXPONENT = 30;
+const MIN_EXPONENT = -40;
+
 function num(v: Value): Dec {
   return v as Dec;
 }
@@ -169,6 +176,15 @@ export function evaluate(
       }
       if (node.minorDigits !== undefined) {
         value = value.toDecimalPlaces(node.minorDigits, D.ROUND_HALF_UP);
+      }
+      const printable =
+        value.isZero() || (value.isFinite() && value.e <= MAX_EXPONENT && value.e >= MIN_EXPONENT);
+      if (!printable) {
+        throw new EvalFailure({
+          code: 'INVALID_NUMBER',
+          message: `The value of '${id}' is out of range`,
+          nodeId: id,
+        });
       }
       values.set(id, value);
     }

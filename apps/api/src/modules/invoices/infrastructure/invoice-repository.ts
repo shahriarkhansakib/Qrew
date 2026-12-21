@@ -1,0 +1,121 @@
+import type { ListInvoicesQuery } from '@qrew/contracts';
+import { and, asc, count, desc, eq, getTableColumns, gte, lte, type SQL, sql } from 'drizzle-orm';
+import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
+import type { TransactionContext } from '../../../shared/unit-of-work.js';
+import type {
+  InvoiceChanges,
+  InvoiceOfficeRef,
+  InvoiceRecord,
+  InvoiceRepositoryPort,
+  NewInvoice,
+} from '../domain/invoices.js';
+import { invoices, invoiceTemplateVersions } from './schema.js';
+
+function scoped(office: InvoiceOfficeRef): SQL | undefined {
+  return and(eq(invoices.tenantId, office.tenantId), eq(invoices.officeId, office.officeId));
+}
+
+/** Matches the numbers, the typed recipient and the client's name. */
+function matching(office: InvoiceOfficeRef, search: string): SQL {
+  const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+  return sql`(${invoices.draftNumber} ILIKE ${pattern}
+    OR ${invoices.issuedNumber} ILIKE ${pattern}
+    OR ${invoices.recipientName} ILIKE ${pattern}
+    OR EXISTS (SELECT 1 FROM customers c WHERE c.tenant_id = ${office.tenantId}
+      AND c.office_id = ${office.officeId} AND c.id = ${invoices.clientId}
+      AND c.name ILIKE ${pattern}))`;
+}
+
+const SORTS = {
+  created: invoices.createdAt,
+  issueDate: invoices.issueDate,
+  dueDate: invoices.dueDate,
+  number: sql`coalesce(${invoices.issuedNumber}, ${invoices.draftNumber})`,
+  total: invoices.totalMinor,
+} as const;
+
+export class DrizzleInvoiceRepository implements InvoiceRepositoryPort {
+  constructor(private readonly db: AppDatabase) {}
+
+  private select(tx?: TransactionContext) {
+    return resolveDbExecutor(this.db, tx)
+      .select({
+        ...getTableColumns(invoices),
+        templateVersionNo: invoiceTemplateVersions.versionNo,
+      })
+      .from(invoices)
+      .innerJoin(
+        invoiceTemplateVersions,
+        eq(invoiceTemplateVersions.id, invoices.templateVersionId),
+      );
+  }
+
+  async listInvoices(office: InvoiceOfficeRef, query: ListInvoicesQuery) {
+    const { search, status, clientId, templateId, from, to, page, pageSize } = query;
+    const where = and(
+      scoped(office),
+      status ? eq(invoices.status, status) : undefined,
+      clientId ? eq(invoices.clientId, clientId) : undefined,
+      templateId ? eq(invoices.templateId, templateId) : undefined,
+      from ? gte(invoices.issueDate, from) : undefined,
+      to ? lte(invoices.issueDate, to) : undefined,
+      search ? matching(office, search) : undefined,
+    );
+    const direction = query.order === 'asc' ? asc : desc;
+    const [items, [total]] = await Promise.all([
+      this.select()
+        .where(where)
+        .orderBy(sql`${direction(SORTS[query.sort])} NULLS LAST`, direction(invoices.id))
+        .limit(pageSize)
+        .offset((page - 1) * pageSize),
+      this.db.select({ value: count() }).from(invoices).where(where),
+    ]);
+    return { items: items as InvoiceRecord[], totalItems: total?.value ?? 0 };
+  }
+
+  async findInvoice(
+    office: InvoiceOfficeRef,
+    id: string,
+    tx?: TransactionContext,
+  ): Promise<InvoiceRecord | null> {
+    const where = and(scoped(office), eq(invoices.id, id));
+    /*
+     * The row is locked on its own: locking through the join would lose it when the other
+     * transaction moved it to another template version.
+     */
+    if (tx) {
+      await resolveDbExecutor(this.db, tx)
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(where)
+        .for('update');
+    }
+    const [row] = await this.select(tx).where(where);
+    return (row as InvoiceRecord | undefined) ?? null;
+  }
+
+  async insertInvoice(input: NewInvoice, tx: TransactionContext): Promise<InvoiceRecord> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .insert(invoices)
+      .values(input)
+      .returning({ id: invoices.id });
+    const created = row && (await this.findInvoice(input, row.id, tx));
+    if (!created) throw new Error('Failed to insert invoice');
+    return created;
+  }
+
+  async updateInvoice(
+    office: InvoiceOfficeRef,
+    id: string,
+    changes: InvoiceChanges,
+    tx: TransactionContext,
+  ): Promise<InvoiceRecord> {
+    await resolveDbExecutor(this.db, tx)
+      .update(invoices)
+      .set({ ...changes, lockVersion: sql`${invoices.lockVersion} + 1`, updatedAt: new Date() })
+      .where(and(scoped(office), eq(invoices.id, id)));
+    const updated = await this.findInvoice(office, id, tx);
+    if (!updated) throw new Error('Failed to update invoice');
+    return updated;
+  }
+}

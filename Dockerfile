@@ -1,4 +1,4 @@
-# API image. Runs the TypeScript sources with tsx: `@qrew/contracts` ships no build output.
+# API image. Runs the TypeScript sources with tsx: the workspace packages ship no build output.
 FROM node:22-alpine
 WORKDIR /app
 RUN npm install --global pnpm@12.6.0
