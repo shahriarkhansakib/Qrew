@@ -17,6 +17,7 @@ The shared invoice formula engine ([ADR-0010](../../docs/adr/0010-finance-and-in
 
 - **Purity is enforced** by `pnpm lint:arch` (Boundary Rule 2b): no imports from `apps/*`, `@qrew/*`, Hono, Drizzle, `pg`, Zod or Node built-ins, and no Node/DOM globals. Only `decimal.js` is a runtime dependency. Use extensionless relative imports and no path aliases, so wiring can copy `src/` verbatim and hash-lock it.
 - Rounding happens only on a node with `minorDigits` (half-up, ties away from zero): the amount column and money totals follow the currency, another number column follows its `decimals`, and `null` stays exact. Dependents read the rounded value. Everything else stays exact. Money values are strings, never numbers.
+- A node whose value is 10^31 or more, or closer to zero than 10^-40, is `INVALID_NUMBER`: printing it would cost memory without limit.
 - Formulas store stable token ids. `label` is display-only and ignored by the engine.
 - `EXP_<TOKEN>` ids are the reserved expense-category kind: they are not graph nodes and resolve through `resolveExpenseCategory`; without it, evaluation fails with `EXPENSE_RESOLVER_MISSING`.
 - In a document, a column id in a row or column formula means that row's cell; a row formula sets the amount cell and wins over the column formula. A row id is its amount, `baseId` the rows of a section, the section id its subtotal. Serial numbers run across sections. Reserved rows are validated but not computed.

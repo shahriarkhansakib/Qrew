@@ -502,6 +502,37 @@ describe('draft invoices API', () => {
       await expectError(await preview(world.typist, exposed), 403, 'FORBIDDEN');
     });
 
+    it('lets one of two parallel writes win and refuses an oversized upgrade', async () => {
+      const world = await seed();
+      const draft = await create(world);
+      const path = `${world.url}/${draft.id}`;
+      const statuses = async (send: () => Response | Promise<Response>) =>
+        (await Promise.all([send(), send()])).map((res) => res.status).sort();
+
+      await world.publish(world.templateId, 2, templateDocument());
+      const upgrade = () =>
+        request(world.editor, 'POST', `${path}/template-upgrade`, { lockVersion: 0 });
+      expect(await statuses(upgrade)).toEqual([200, 409]);
+
+      const body = { ...bodyOf(draft), lockVersion: 1 };
+      rowsOf(body.document).push(row(ONE_OFF, 'Porter', '1', '25'));
+      expect(await statuses(() => request(world.editor, 'PUT', path, body))).toEqual([200, 409]);
+
+      const full = templateDocument();
+      rowsOf(full).push(
+        ...Array.from({ length: 497 }, (_, i) => row(id(1000 + i), 'Line', '', '')),
+      );
+      await world.publish(world.templateId, 3, full);
+      await expectError(
+        await request(world.editor, 'GET', `${path}/template-upgrade`),
+        409,
+        'INVOICE_UPGRADE_INVALID',
+      );
+
+      const elsewhere = path.replace(/tenants\/[^/]+/, `tenants/${id(999)}`);
+      expect([401, 403, 404]).toContain((await request(world.editor, 'GET', elsewhere)).status);
+    });
+
     it('names the missing key, guards locked rows, stale saves and non-drafts', async () => {
       const world = await seed();
       const draft = await create(world);

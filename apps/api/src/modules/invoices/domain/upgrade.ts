@@ -23,13 +23,18 @@ function place(rows: InvoiceRow[], row: InvoiceRow, preceding: readonly InvoiceR
 export function upgradeDocument(current: InvoiceDocument, next: InvoiceDocument): InvoiceDocument {
   const columnIds = new Set(next.columns.map((column) => column.id));
   const old = rowsById(current);
+  /* A blank cell is a value too, in every column the invoice already had. */
+  const carried = current.columns.map((column) => column.id).filter((id) => columnIds.has(id));
   const sections: InvoiceSection[] = next.sections.map((section) => ({
     ...section,
     rows: section.rows.map((row) => {
       const before = old.get(row.id);
       const cells =
         before && !row.locked
-          ? { ...row.cells, ...pickCells(before.row.cells, columnIds) }
+          ? {
+              ...row.cells,
+              ...Object.fromEntries(carried.map((id) => [id, cellOf(before.row.cells, id)])),
+            }
           : row.cells;
       return { ...row, origin: 'template' as const, cells };
     }),
@@ -123,10 +128,14 @@ function rowItems({ document, computed }: UpgradeSide): Item[] {
       const cells = { ...row.cells, ...results.get(row.id) };
       const columns = document.columns.filter((column) => column.type !== 'serial');
       const shown = columns.filter((column) => cellOf(cells, column.id) !== '');
-      const text = shown.map((column) => `${column.label}: ${cellOf(cells, column.id)}`).join('; ');
+      const values = shown
+        .map((column) => `${column.label}: ${cellOf(cells, column.id)}`)
+        .join('; ');
       const named = shown.find((column) => column.role === 'description') ?? shown[0];
       const label = named ? cellOf(cells, named.id) : '';
-      return { id: row.id, label, text, value: [text, row.formula] };
+      const formula = row.formula === null ? '' : `; Formula: ${row.formula}`;
+      const text = `Section: ${section.title}; ${values}${formula}`;
+      return { id: row.id, label, text, value: [values, row.formula, section.id] };
     }),
   );
 }

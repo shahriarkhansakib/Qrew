@@ -21,11 +21,11 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 
 - `InvoiceDocumentSchema` checks structure only (caps, unique ids, header grid, one `amount` column, cells naming real columns). Formulas are checked and computed by `@qrew/formula`; totals are computed on the server. A draft with formula errors saves with `computed: null`, `problems` and a total of `0`.
 - **Keys per change** (on top of `general.update`): a catalog row inserted or removed `rows.reserved`; any other row added or removed, and edits of a one-off row, `rows.custom`; moves `rows.arrange`; formulas and constants `structure.formulas`; sections, charges, header table and total label `structure.sections`; columns `structure.columns`. Cell values and invoice fields need no other key.
-- A new row is `reserved` when a catalog row has its formula and description (a locked one: every cell); else `custom`. A locked row's values cannot change, and a locked template row cannot be removed (`422 INVOICE_ROW_LOCKED`).
+- A new row is `reserved` when a catalog row has its formula and description (a locked one: every cell); else `custom`. A locked row's values cannot change (including by replacing its column or moving the amount role), and a locked template row cannot be removed (`422 INVOICE_ROW_LOCKED`).
 - `PUT` checks permissions before the transaction and compares `lockVersion` again under `FOR UPDATE`.
 - Preview needs only the read key, except another client (`general.update`) or a new client field in the header (`structure.sections`).
 - Drafts compute on read, so `client` header cells show the live client; only `input` header values are stored.
-- An upgrade takes the new version's document, keeps the invoice's values by row and column id (locked rows take the template's) and keeps every row the invoice added.
+- An upgrade takes the new version's document, keeps the invoice's values by row and column id (locked rows take the template's) and keeps every row the invoice added. A result over the document limits answers `409 INVOICE_UPGRADE_INVALID`.
 - Database checks: an issued invoice has a number, issue date and snapshot; a void one has a reason and time; never both a client and a recipient name.
 - Composite `(tenant_id, office_id, ...)` foreign keys. `(template_id, template_version_id)` is one key, so an invoice cannot pin another template's version. Clients and used versions are `RESTRICT`.
 - Every repository method takes tenant and office; writes and their audit log share one `UnitOfWork`.

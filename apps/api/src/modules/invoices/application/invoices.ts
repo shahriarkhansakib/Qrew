@@ -1,6 +1,7 @@
 /** Draft invoices: list, read, create, edit, preview and move to a newer template version. */
 import {
   type ApplyInvoiceTemplateUpgradeRequest,
+  AVAILABLE_INVOICE_KINDS,
   type CreateInvoiceRequest,
   type InvoiceDocument,
   InvoiceDocumentSchema,
@@ -302,6 +303,9 @@ export class CreateInvoiceUseCase {
       if (template.status === 'archived') {
         throw new ConflictError('INVOICE_TEMPLATE_ARCHIVED', 'The template is archived');
       }
+      if (!(AVAILABLE_INVOICE_KINDS as readonly string[]).includes(template.kind)) {
+        throw new ValidationError(`Invoices of kind ${template.kind} are not available yet`);
+      }
       const version = await templates.findLatestVersion(decision.scope, template.id, tx);
       if (!version) {
         throw new ConflictError(
@@ -510,6 +514,12 @@ function buildUpgrade(
   /* Nothing newer: the invoice stays as it is, edits of its structure included. */
   const newer = version.versionNo > invoice.templateVersionNo;
   const document = newer ? upgradeDocument(invoice.document, version.document) : invoice.document;
+  if (!InvoiceDocumentSchema.safeParse(document).success) {
+    throw new ConflictError(
+      'INVOICE_UPGRADE_INVALID',
+      'The upgraded invoice would exceed the document limits; remove some rows first',
+    );
+  }
   const next = {
     ...invoice,
     document,

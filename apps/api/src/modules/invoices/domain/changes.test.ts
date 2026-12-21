@@ -177,6 +177,20 @@ describe('invoice change classifier', () => {
       expect(result.locked).toBe(DUTY);
     });
 
+    it('refuses to swap out the column of a locked value or to move the amount role', () => {
+      const swapped = edit((doc) => {
+        (doc.columns[1] as { id: string }).id = OTHER;
+        for (const current of rows(doc)) current.cells = { [DESCRIPTION]: 'x', [OTHER]: '1' };
+      });
+      expect(swapped.locked).toBe(DUTY);
+
+      const moved = edit((doc) => {
+        (doc.columns[1] as { role: string | null }).role = 'amount';
+        (doc.columns[2] as { role: string | null }).role = null;
+      });
+      expect(moved.locked).toBe(DUTY);
+    });
+
     it('refuses removing a locked template row', () => {
       const result = edit((doc) => {
         rows(doc).pop();

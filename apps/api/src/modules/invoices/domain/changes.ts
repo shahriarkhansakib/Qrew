@@ -77,18 +77,27 @@ function sharedColumns(a: InvoiceDocument, b: InvoiceDocument): string[] {
 }
 
 /**
- * The first locked row whose values the edit would change. A locked template row may not be removed
- * either, or deleting and retyping it would change its values.
+ * The first locked row whose values the edit would change. Every column of either side counts, so a
+ * value cannot be swapped out by replacing its column, and the amount role cannot move while a row is
+ * locked. A locked template row may not be removed either, or deleting and retyping it would change
+ * its values.
  */
 export function findLockedRowChange(stored: InvoiceDocument, next: InvoiceDocument): string | null {
   const after = rowsById(next);
-  const columnIds = sharedColumns(stored, next);
+  const columnIds = [...new Set([...stored.columns, ...next.columns].map((column) => column.id))];
+  const amount = (document: InvoiceDocument) =>
+    document.columns.find((column) => column.role === 'amount')?.id;
+  const amountMoved = amount(stored) !== amount(next);
   for (const [id, { row }] of rowsById(stored)) {
     if (!row.locked) continue;
     const changed = after.get(id)?.row;
     if (!changed) {
       if (row.origin === 'template') return id;
-    } else if (changed.formula !== row.formula || cellsDiffer(row, changed, columnIds)) {
+    } else if (
+      amountMoved ||
+      changed.formula !== row.formula ||
+      cellsDiffer(row, changed, columnIds)
+    ) {
       return id;
     }
   }
@@ -152,6 +161,10 @@ function classifyColumns(
   const before = new Map(stored.columns.map((column) => [column.id, column]));
   const ids = (document: InvoiceDocument) => document.columns.map((column) => column.id);
   if (!isDeepStrictEqual(ids(stored), ids(next))) found.add('structure.columns');
+  const kept = new Set(ids(next));
+  if (stored.columns.some((column) => column.formula !== null && !kept.has(column.id))) {
+    found.add('structure.formulas');
+  }
   for (const { formula, ...column } of next.columns) {
     const old = before.get(column.id);
     if (!old) {

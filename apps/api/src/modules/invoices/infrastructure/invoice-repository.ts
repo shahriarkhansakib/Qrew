@@ -78,8 +78,19 @@ export class DrizzleInvoiceRepository implements InvoiceRepositoryPort {
     id: string,
     tx?: TransactionContext,
   ): Promise<InvoiceRecord | null> {
-    const query = this.select(tx).where(and(scoped(office), eq(invoices.id, id)));
-    const [row] = tx ? await query.for('update', { of: invoices }) : await query;
+    const where = and(scoped(office), eq(invoices.id, id));
+    /*
+     * The row is locked on its own: locking through the join would lose it when the other
+     * transaction moved it to another template version.
+     */
+    if (tx) {
+      await resolveDbExecutor(this.db, tx)
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(where)
+        .for('update');
+    }
+    const [row] = await this.select(tx).where(where);
     return (row as InvoiceRecord | undefined) ?? null;
   }
 

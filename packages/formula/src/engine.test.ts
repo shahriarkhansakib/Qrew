@@ -294,3 +294,17 @@ describe('error cases', () => {
     expect(!deep.ok && deep.error.code).toBe('FORMULA_TOO_DEEP');
   });
 });
+
+describe('value bounds', () => {
+  const square = (from: string) => `{{$tok:${from}}}*{{$tok:${from}}}`;
+
+  it('refuses a value too large or too small to print', () => {
+    for (const value of [`1${'0'.repeat(20)}`, `0.${'0'.repeat(24)}1`]) {
+      const result = evaluate([
+        { id: 'a', kind: 'constant', value },
+        { id: 'b', kind: 'row', formula: square('a') },
+      ]);
+      expect(result).toMatchObject({ ok: false, error: { code: 'INVALID_NUMBER', nodeId: 'b' } });
+    }
+  });
+});
