@@ -164,6 +164,8 @@ export class DrizzleInvoiceRepository implements InvoiceRepositoryPort {
     invoiceId: string,
     revisionNo: number,
   ): Promise<InvoiceRevisionRecord | null> {
+    /* Past the column's range Postgres raises an error instead of finding nothing. */
+    if (revisionNo > 2_147_483_647) return null;
     const [row] = await this.db
       .select()
       .from(invoiceRevisions)

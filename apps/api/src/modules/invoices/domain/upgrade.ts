@@ -182,6 +182,72 @@ const totalItems = ({ document, computed }: UpgradeSide): Item[] => {
   return [{ id, label, text: amount, value: [amount, label, formula] }];
 };
 
+/** The items both sides have whose place among those items changed. */
+function moved(
+  target: InvoiceDifference['target'],
+  before: readonly { readonly id: string; readonly label: string }[],
+  after: readonly { readonly id: string; readonly label: string }[],
+): InvoiceDifference[] {
+  const kept = new Set(after.map((item) => item.id));
+  const old = before.filter((item) => kept.has(item.id)).map((item) => item.id);
+  const was = new Map(old.map((id, index) => [id, index]));
+  return after
+    .filter((item) => was.has(item.id))
+    .flatMap(({ id, label }, index) => {
+      const from = was.get(id) as number;
+      return from === index
+        ? []
+        : [
+            {
+              kind: 'changed' as const,
+              target,
+              id,
+              label,
+              before: `Position ${from + 1}`,
+              after: `Position ${index + 1}`,
+            },
+          ];
+    });
+}
+
+/** New orders and a new header grid, which `describeDifferences` does not see: it matches by id. */
+export function describeMoves(before: UpgradeSide, after: UpgradeSide): InvoiceDifference[] {
+  const titled = (items: readonly { id: string; title: string }[]) =>
+    items.map(({ id, title }) => ({ id, label: title }));
+  const beforeRows = rowItems(before);
+  const afterRows = rowItems(after);
+  /* Rows and charges are placed within their section; one that changed section is listed already. */
+  const within = after.document.sections.flatMap((section) => {
+    const old = before.document.sections.find((candidate) => candidate.id === section.id);
+    if (!old) return [];
+    const inSection = (items: Item[], rows: readonly { id: string }[]) =>
+      rows.flatMap((row) => items.find((item) => item.id === row.id) ?? []);
+    return [
+      ...moved('row', inSection(beforeRows, old.rows), inSection(afterRows, section.rows)),
+      ...moved('charge', old.charges, section.charges),
+    ];
+  });
+  const grid = ({ document }: UpgradeSide) =>
+    `${document.header.cols} columns, ${document.header.rows} rows`;
+  return [
+    ...(grid(before) === grid(after)
+      ? []
+      : [
+          {
+            kind: 'changed' as const,
+            target: 'header' as const,
+            id: null,
+            label: 'Header grid',
+            before: grid(before),
+            after: grid(after),
+          },
+        ]),
+    ...moved('column', before.document.columns, after.document.columns),
+    ...moved('section', titled(before.document.sections), titled(after.document.sections)),
+    ...within,
+  ];
+}
+
 export function describeDifferences(before: UpgradeSide, after: UpgradeSide): InvoiceDifference[] {
   const sections = [
     ['header', headerItems],
@@ -192,5 +258,11 @@ export function describeDifferences(before: UpgradeSide, after: UpgradeSide): In
     ['charge', chargeItems],
     ['total', totalItems],
   ] as const;
-  return sections.flatMap(([target, items]) => compare(target, items(before), items(after)));
+  /* Printed header values are compared only when both sides have them. */
+  const both = before.computed !== null && after.computed !== null;
+  const sideOf = (side: UpgradeSide, target: InvoiceDifference['target']) =>
+    target === 'header' && !both ? { ...side, computed: null } : side;
+  return sections.flatMap(([target, items]) =>
+    compare(target, items(sideOf(before, target)), items(sideOf(after, target))),
+  );
 }

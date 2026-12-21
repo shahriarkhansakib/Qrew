@@ -260,6 +260,17 @@ describe('issuing, revising and voiding invoices', () => {
         'office.invoice.read',
         'office.invoice.general.revise.values',
       ]),
+      rowsOnly: await member('rows-only', [
+        'office.invoice.read',
+        'office.invoice.general.revise.values',
+        'office.invoice.rows.custom',
+      ]),
+      arranger: await member('arranger', [
+        'office.invoice.read',
+        'office.invoice.general.revise.values',
+        'office.invoice.general.revise.structure',
+        'office.invoice.rows.arrange',
+      ]),
       url: base(north),
       southUrl: base(south),
       clientId: client?.id as string,
@@ -548,6 +559,71 @@ describe('issuing, revising and voiding invoices', () => {
       ]);
     });
 
+    it('posts once when the same draft is issued, or the same revision saved, twice', async () => {
+      const world = await seed();
+      const created = await draft(world);
+      const lock = { lockVersion: created.lockVersion };
+      const issues = await Promise.all([
+        post(world, created.id, 'issue', lock),
+        post(world, created.id, 'issue', lock),
+      ]);
+      expect(issues.map((res) => res.status).sort()).toEqual([200, 409]);
+
+      const body = withQty(await get(world, created.id), '2');
+      const revisions = await Promise.all([
+        post(world, created.id, 'revisions', body),
+        post(world, created.id, 'revisions', body),
+      ]);
+      expect(revisions.map((res) => res.status).sort()).toEqual([201, 409]);
+      expect((await ledger()).entries).toEqual([
+        ['charge', 11_000],
+        ['charge_reversal', -11_000],
+        ['charge', 22_000],
+      ]);
+    });
+
+    it('never computes a draft that was voided with formula errors', async () => {
+      const world = await seed();
+      const broken = await draftWithCharge(world, `{{$tok:${MISSING}}}`);
+      const voided = await voidIt(world, broken);
+      expect(voided).toMatchObject({ computed: null, problems: [], billedTo: null });
+      const list = InvoiceListDtoSchema.parse(
+        await (await request(world.editor, 'GET', world.url)).json(),
+      );
+      expect(list.items[0]?.billedTo).toBeNull();
+      await expectError(await pdf(world, voided.id), 409, 'INVOICE_NOT_PRINTABLE');
+    });
+
+    it('lists a reordered row in the revision preview', async () => {
+      const world = await seed();
+      const issued = await issue(world, await draft(world));
+      const added = revisionOf(issued);
+      rowsOf(added.document).push(row(PICKED, 'Porter', '1', '25'));
+      const two = await revise(world, issued.id, added);
+      const swapped = revisionOf(two);
+      rowsOf(swapped.document).reverse();
+      /* Moving rows needs a key the editor of this test does not hold. */
+      await expectError(
+        await post(world, issued.id, 'revisions/preview', swapped),
+        403,
+        'FORBIDDEN',
+      );
+      const preview = InvoiceRevisionPreviewDtoSchema.parse(
+        await (
+          await request(
+            world.arranger,
+            'POST',
+            `${world.url}/${issued.id}/revisions/preview`,
+            swapped,
+          )
+        ).json(),
+      );
+      expect(preview.differences.map((d) => [d.target, d.label, d.before, d.after])).toEqual([
+        ['row', 'Porter', 'Position 2', 'Position 1'],
+        ['row', 'Freight', 'Position 1', 'Position 2'],
+      ]);
+    });
+
     it('posts nothing for a free-standing or zero invoice, or for voiding a draft', async () => {
       const world = await seed();
       await issue(world, await draft(world, { recipientName: 'Walk-in' }));
@@ -648,6 +724,11 @@ describe('issuing, revising and voiding invoices', () => {
         );
         await expectError(res, 403, 'FORBIDDEN');
       }
+      /* `revise.structure` alone is not enough without the row key, nor the reverse. */
+      for (const cookie of [world.arranger, world.rowsOnly]) {
+        const res = await request(cookie, 'POST', `${world.url}/${issued.id}/revisions`, added);
+        await expectError(res, 403, 'FORBIDDEN');
+      }
       const valuesRes = await request(
         world.reviser,
         'POST',
@@ -674,6 +755,7 @@ describe('issuing, revising and voiding invoices', () => {
         ['POST', 'issue', { lockVersion: issued.lockVersion }],
         ['POST', 'void', lock],
         ['POST', 'revisions', revisionOf(issued)],
+        ['POST', 'revisions/preview', revisionOf(issued)],
         ['GET', 'revisions', undefined],
         ['GET', 'revisions/0', undefined],
         ['GET', 'pdf', undefined],

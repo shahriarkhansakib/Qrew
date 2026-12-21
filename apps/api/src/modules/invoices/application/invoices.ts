@@ -174,7 +174,9 @@ function toListItem(invoice: InvoiceRecord, clientName: string | null): InvoiceL
     issuedNumber: invoice.issuedNumber,
     clientId: invoice.clientId,
     recipientName: invoice.recipientName,
-    billedTo: snapshot ? snapshot.billedTo : (clientName ?? invoice.recipientName),
+    billedTo: snapshot
+      ? snapshot.billedTo
+      : ((invoice.status === 'void' ? null : clientName) ?? invoice.recipientName),
     totalMinor: invoice.totalMinor,
     currency: invoice.currency,
     issueDate: invoice.issueDate,
@@ -209,11 +211,14 @@ export function compute(invoice: Computable, client: CustomerRecord | null, froz
   });
 }
 
-/** The stored snapshot when there is one; only an invoice without it is computed. */
+/**
+ * A draft is computed; an issued or void invoice says only what was stored. A draft voided with
+ * formula errors has no snapshot, and is not computed afterwards.
+ */
 export function printedOrComputed(invoice: InvoiceRecord, client: CustomerRecord | null) {
-  return invoice.computedSnapshot
-    ? { computed: invoice.computedSnapshot, problems: [] }
-    : compute(invoice, client);
+  return invoice.status === 'draft'
+    ? compute(invoice, client)
+    : { computed: invoice.computedSnapshot, problems: [] };
 }
 
 /** The names a PDF prints beside the computed invoice; read live. */

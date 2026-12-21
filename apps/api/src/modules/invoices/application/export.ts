@@ -1,8 +1,9 @@
 /** The PDF of an invoice: its snapshot, or for a draft what it computes to now. */
+import { AppError } from '../../../shared/errors.js';
 import {
+  compute,
   type InvoiceOfficeDecision,
   type InvoiceUseCaseDeps,
-  printedOrComputed,
   readClient,
   readInvoice,
   renderMeta,
@@ -39,8 +40,16 @@ export class ExportInvoicePdfUseCase {
       computed = revision.computedSnapshot;
       revisionNo = revision.revisionNo;
     } else if (!computed) {
+      if (invoice.status === 'void') {
+        throw new AppError({
+          code: 'INVOICE_NOT_PRINTABLE',
+          message: 'This draft was voided with formula errors, so there is nothing to print',
+          statusCode: 409,
+          exposeMessage: true,
+        });
+      }
       const client = await readClient(deps, decision, invoice.clientId, { choosing: false });
-      computed = requireComputed(printedOrComputed(invoice, client));
+      computed = requireComputed(compute(invoice, client));
     }
 
     const meta = await renderMeta(deps, decision, invoice, computed, revisionNo);

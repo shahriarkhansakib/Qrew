@@ -17,7 +17,7 @@ import type { CustomerRecord } from '../../commerce/index.js';
 import { classifyInvoiceChanges } from '../domain/changes.js';
 import { frozenClient } from '../domain/compute.js';
 import type { InvoiceRecord, InvoiceRevisionRecord } from '../domain/invoices.js';
-import { describeDifferences } from '../domain/upgrade.js';
+import { describeDifferences, describeMoves } from '../domain/upgrade.js';
 import {
   applyRequest,
   assertVersion,
@@ -151,17 +151,23 @@ export class PreviewInvoiceRevisionUseCase {
     await authorizeRevision(stored, request, input.requirePermission);
     const client = await readClient(this.deps, decision, stored.clientId, { choosing: false });
     const { next, result } = computeRevision(stored, request, client);
-    const differences = describeDifferences(
-      {
-        document: stored.document,
-        headerValues: stored.headerValues,
-        computed: printedOf(stored),
-      },
-      { document: next.document, headerValues: next.headerValues, computed: result.computed },
-    );
+    const before = {
+      document: stored.document,
+      headerValues: stored.headerValues,
+      computed: printedOf(stored),
+    };
+    const after = {
+      document: next.document,
+      headerValues: next.headerValues,
+      computed: result.computed,
+    };
     return {
       ...result,
-      differences: [...differences, ...fieldDifferences(stored, next, result.computed)],
+      differences: [
+        ...describeDifferences(before, after),
+        ...describeMoves(before, after),
+        ...fieldDifferences(stored, next, result.computed),
+      ],
     };
   }
 }
