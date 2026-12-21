@@ -21,7 +21,7 @@ The owner settled the points below on 2026-12-22. Points marked **(default)** we
 - A tenant owner or admin has no access inside an office until they are a member of that office.
 - One person may hold a tenant role and office roles. The client shows a switch between the tenant interface and the office workspace for them.
 - A tenant role is optional: a person invited by an office has no tenant role and cannot open the tenant interface.
-- The tenant interface shows no office business numbers: only the office list, status and owner. **(default)**
+- For now the tenant interface shows no office business numbers: only the office list, status and owner. Company-wide reports (all-office financials, status, logs) come in a later phase, as read-only totals behind their own tenant keys, never by reusing office keys. **(default)**
 
 ### 2. Roles
 
@@ -43,7 +43,8 @@ The owner settled the points below on 2026-12-22. Points marked **(default)** we
 ### 4. Joining an office
 
 - An office can invite a person directly. That person joins only that office, with an office role and no tenant role.
-- The tenant side assigns office owners only; other office members are added by the office. **(default)**
+- The tenant side assigns office owners, and can also add any person of the tenant (the actor included) to any office with one of that office's roles. This needs the tenant key `tenant.office.member.assign`, which custom tenant roles may hold; the Tenant Owner has it as part of every tenant key. It never makes anyone Office Owner, and every addition is audited with who added whom. **(default for the role limit: any office role except Office Owner)**
+- Because a tenant role holds no office keys, the delegation limit cannot apply to this key: whoever holds it can reach any office's strongest custom role. Give it only to roles trusted that far.
 
 ### 5. Module stages
 
@@ -79,6 +80,13 @@ The owner settled the points below on 2026-12-22. Points marked **(default)** we
 ### 8. Release
 
 Production holds test data only. The owner wipes the database and re-creates the test tenant with the onboarding script. No backfill is written.
+
+## Amendment (2026-12-22, PR for ADR-0012)
+
+- Section 1: the "no office numbers" rule is for now, not permanent.
+- Section 4: the tenant side may add members to offices through `tenant.office.member.assign` (owner decision, replacing the earlier default).
+- `tenant.domain.read`, `add`, `verify` and `remove` become inactive: only the platform team manages domains (ADR-0012), so the Tenant Owner and the role editor never get them.
+- Office invitations depend on the invitation rate limit of Qrew #118.
 
 ## What this replaces
 
