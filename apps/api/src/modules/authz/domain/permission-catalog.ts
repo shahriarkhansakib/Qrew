@@ -7,10 +7,11 @@ export interface PermissionCatalogEntry {
   readonly moduleKey: string;
   readonly description: string;
   readonly isActive: boolean;
+  readonly ownerOnly: boolean;
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '4.0.0';
+export const PERMISSION_CATALOG_VERSION = '4.1.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -19,6 +20,7 @@ type RawCatalogTuple = readonly [
   moduleKey: string,
   description: string,
   isActive?: boolean,
+  ownerOnly?: boolean,
 ];
 
 const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
@@ -63,6 +65,8 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'tenant',
     'Tenancy',
     'Delete an office belonging to the current tenant.',
+    true,
+    true,
   ],
   [
     'PER_000007',
@@ -621,21 +625,21 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
   [
     'PER_000086',
     'office.module.read',
-    'tenant',
+    'office',
     'Office features',
     'View modules available and enabled for an office.',
   ],
   [
     'PER_000087',
     'office.module.enable',
-    'tenant',
+    'office',
     'Office features',
     'Enable a subscribed module for an office.',
   ],
   [
     'PER_000088',
     'office.module.disable',
-    'tenant',
+    'office',
     'Office features',
     'Disable a module for an office.',
   ],
@@ -1681,6 +1685,8 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'tenant',
     'Tenancy',
     'Transfer tenant ownership to an eligible member through the ownership workflow.',
+    true,
+    true,
   ],
   [
     'PER_000281',
@@ -1688,6 +1694,8 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'office',
     'Access control',
     'Transfer office ownership to an eligible member of this office.',
+    true,
+    true,
   ],
   ['PER_000282', 'office.record.view', 'office', 'Office feature example', 'View office records.'],
   [
@@ -2273,17 +2281,47 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'Invoices',
     'Edit the header table of a template.',
   ],
+  [
+    'PER_000379',
+    'tenant.owner.manage',
+    'tenant',
+    'Tenancy',
+    'Suspend, remove, or change a tenant owner.',
+    true,
+    true,
+  ],
+  [
+    'PER_000380',
+    'tenant.office.assign_owner',
+    'tenant',
+    'Tenancy',
+    'Assign or change an office owner.',
+    true,
+    true,
+  ],
+  [
+    'PER_000381',
+    'office.owner.manage',
+    'office',
+    'Tenancy',
+    'Suspend, remove, or change an office owner.',
+    true,
+    true,
+  ],
 ];
 
 export const PERMISSION_CATALOG: readonly PermissionCatalogEntry[] = [
-  ...PLAN_CATALOG_TUPLES.map(([catalogCode, key, scopeType, moduleKey, description, isActive]) => ({
-    catalogCode,
-    key,
-    scopeType,
-    moduleKey,
-    description,
-    isActive: isActive ?? true,
-  })),
+  ...PLAN_CATALOG_TUPLES.map(
+    ([catalogCode, key, scopeType, moduleKey, description, isActive, ownerOnly]) => ({
+      catalogCode,
+      key,
+      scopeType,
+      moduleKey,
+      description,
+      isActive: isActive ?? true,
+      ownerOnly: ownerOnly ?? false,
+    }),
+  ),
 ];
 
 export const PERMISSION_CATALOG_BY_KEY: ReadonlyMap<string, PermissionCatalogEntry> = new Map(
@@ -2293,25 +2331,36 @@ export const PERMISSION_CATALOG_BY_KEY: ReadonlyMap<string, PermissionCatalogEnt
 const ELIGIBLE_SCOPES_BY_ROLE_SCOPE: Readonly<
   Record<'tenant' | 'office', ReadonlySet<CatalogScopeType>>
 > = {
-  tenant: new Set(['tenant', 'office', 'shared']),
+  tenant: new Set(['tenant', 'shared']),
   office: new Set(['office', 'shared']),
 };
 
 /**
  * Checks whether a permission key exists, is active (not on legacy hold),
- * and is eligible to be granted to a custom role of the given scopeType.
+ * is not owner-only, and is eligible to be granted to a custom role of the given scopeType.
  */
 export function isPermissionEligibleForCustomRole(
   permissionKey: string,
   roleScopeType: 'tenant' | 'office',
 ): boolean {
   const entry = PERMISSION_CATALOG_BY_KEY.get(permissionKey);
-  if (!entry?.isActive) {
-    return false;
-  }
-  // Owner-transfer permission is reserved for system owner semantics unless explicitly held.
-  if (permissionKey === 'tenant.owner.transfer') {
+  if (!entry?.isActive || entry.ownerOnly) {
     return false;
   }
   return ELIGIBLE_SCOPES_BY_ROLE_SCOPE[roleScopeType].has(entry.scopeType);
+}
+
+/**
+ * Derives the full permission list for a built-in owner role (`tenant_owner` or `office_owner`)
+ * directly from the active catalog entries of that scope (plus `shared`).
+ */
+export function deriveSystemRolePermissions(
+  scopeType: 'tenant' | 'office',
+  catalog: readonly PermissionCatalogEntry[] = PERMISSION_CATALOG,
+): readonly string[] {
+  return catalog
+    .filter(
+      (entry) => entry.isActive && (entry.scopeType === scopeType || entry.scopeType === 'shared'),
+    )
+    .map((entry) => entry.key);
 }

@@ -130,12 +130,20 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
     }
 
     const roleIds = [
-      ...new Set(bindings.flatMap((b) => [b.tenantRoleId, ...(b.tenantAdditionalRoleIds ?? [])])),
+      ...new Set(
+        bindings.flatMap((b) => [
+          ...(b.tenantRoleId ? [b.tenantRoleId] : []),
+          ...(b.tenantAdditionalRoleIds ?? []),
+        ]),
+      ),
     ];
     const rolesById = await this.authzRepo.findRolesWithPermissionsByIds(roleIds);
 
     const tenantLevelBinding = bindings.find((binding) => {
-      const allRoleIds = [binding.tenantRoleId, ...(binding.tenantAdditionalRoleIds ?? [])];
+      const allRoleIds = [
+        ...(binding.tenantRoleId ? [binding.tenantRoleId] : []),
+        ...(binding.tenantAdditionalRoleIds ?? []),
+      ];
       const combinedPerms = allRoleIds.flatMap((id) => rolesById.get(id)?.permissions ?? []);
       return hasTenantLevelWorkspaceAccess(combinedPerms);
     });
@@ -250,7 +258,10 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
           throw new ForbiddenError('FORBIDDEN', 'You do not have active access to this tenant');
         }
         const matchedRole = await this.findGrantingRole(
-          [membership.roleId, ...(membership.additionalRoleIds ?? [])],
+          [
+            ...(membership.roleId ? [membership.roleId] : []),
+            ...(membership.additionalRoleIds ?? []),
+          ],
           permission,
         );
         if (!matchedRole) {
@@ -279,8 +290,6 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
       }
 
       const officeRoleIds = [
-        officeAccess.tenantRoleId,
-        ...(officeAccess.tenantAdditionalRoleIds ?? []),
         ...(officeAccess.officeRoleId ? [officeAccess.officeRoleId] : []),
         ...(officeAccess.officeAdditionalRoleIds ?? []),
       ];
@@ -356,7 +365,10 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
       }
 
       const matchedRole = await this.findGrantingRole(
-        [membership.roleId, ...(membership.additionalRoleIds ?? [])],
+        [
+          ...(membership.roleId ? [membership.roleId] : []),
+          ...(membership.additionalRoleIds ?? []),
+        ],
         permission,
       );
       if (!matchedRole) {
@@ -387,8 +399,6 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
     }
 
     const officeRoleIds = [
-      officeAccess.tenantRoleId,
-      ...(officeAccess.tenantAdditionalRoleIds ?? []),
       ...(officeAccess.officeRoleId ? [officeAccess.officeRoleId] : []),
       ...(officeAccess.officeAdditionalRoleIds ?? []),
     ];

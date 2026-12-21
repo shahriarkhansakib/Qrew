@@ -28,8 +28,8 @@ export class UpdateMemberRoleUseCase {
       readonly tenantId: TenantId;
     }>;
     readonly membershipId: string;
-    readonly roleId: string;
-  }): Promise<TenantMembershipRecord & { readonly roleKey: string }> {
+    readonly roleId: string | null;
+  }): Promise<TenantMembershipRecord & { readonly roleKey: string | null }> {
     const tenantId = input.decision.scope.tenantId;
     return this.unitOfWork.execute(async (tx) => {
       const tenant = await this.tenancyRepo.lockTenantForUpdate(tenantId, tx);
@@ -37,30 +37,34 @@ export class UpdateMemberRoleUseCase {
         throw new NotFoundError('TENANT_NOT_FOUND', 'Tenant not found');
       }
 
-      const newRole = await resolveEligibleTenantRole({
-        authzRepo: this.authzRepo,
-        tenantId,
-        roleId: input.roleId,
-        tx,
-      });
+      const newRole = input.roleId
+        ? await resolveEligibleTenantRole({
+            authzRepo: this.authzRepo,
+            tenantId,
+            roleId: input.roleId,
+            tx,
+          })
+        : null;
 
-      if (newRole.key === 'tenant_owner' && input.decision.roleKey !== 'tenant_owner') {
+      if (newRole?.key === 'tenant_owner' && input.decision.roleKey !== 'tenant_owner') {
         throw new ForbiddenError(
           'OWNER_DELEGATION_DENIED',
           'Only a Tenant Owner can grant the Tenant Owner role',
         );
       }
 
-      await assertActorCanDelegateTenantRole({
-        authzRepo: this.authzRepo,
-        membershipLookup: this.membershipLookup,
-        actorUserId: input.decision.actorUserId,
-        actorMembershipId: input.decision.actorMembershipId,
-        actorRoleKey: input.decision.roleKey,
-        tenantId,
-        targetRole: newRole,
-        tx,
-      });
+      if (newRole) {
+        await assertActorCanDelegateTenantRole({
+          authzRepo: this.authzRepo,
+          membershipLookup: this.membershipLookup,
+          actorUserId: input.decision.actorUserId,
+          actorMembershipId: input.decision.actorMembershipId,
+          actorRoleKey: input.decision.roleKey,
+          tenantId,
+          targetRole: newRole,
+          tx,
+        });
+      }
 
       const systemRoles = await this.authzRepo.ensureSystemRolesSeeded(tx);
       const membership = await this.tenancyRepo.findMembershipById(
@@ -72,11 +76,13 @@ export class UpdateMemberRoleUseCase {
         throw new NotFoundError('MEMBERSHIP_NOT_FOUND', 'Tenant membership not found');
       }
 
-      const previousRole = await this.authzRepo.findRoleById(membership.roleId, tx);
+      const previousRole = membership.roleId
+        ? await this.authzRepo.findRoleById(membership.roleId, tx)
+        : null;
 
       if (
         membership.roleId === systemRoles.tenant_owner &&
-        newRole.id !== systemRoles.tenant_owner
+        newRole?.id !== systemRoles.tenant_owner
       ) {
         if (input.decision.roleKey !== 'tenant_owner') {
           throw new ForbiddenError(
@@ -100,7 +106,7 @@ export class UpdateMemberRoleUseCase {
       }
 
       let promotedToUniversalUser = false;
-      if (newRole.id === systemRoles.tenant_owner) {
+      if (newRole && newRole.id === systemRoles.tenant_owner) {
         const promotion = await ensureUniversalUserForOwnerPromotion({
           tenant,
           targetMembership: membership,
@@ -113,7 +119,7 @@ export class UpdateMemberRoleUseCase {
       }
 
       const updated = await this.tenancyRepo.updateMembershipRole(
-        { tenantId, membershipId: membership.id, roleId: newRole.id },
+        { tenantId, membershipId: membership.id, roleId: newRole?.id ?? null },
         tx,
       );
 
@@ -135,14 +141,14 @@ export class UpdateMemberRoleUseCase {
             promotedToUniversalUser,
             previousRoleId: membership.roleId,
             previousRoleKey: previousRole?.key ?? null,
-            newRoleId: newRole.id,
-            newRoleKey: newRole.key,
+            newRoleId: newRole?.id ?? null,
+            newRoleKey: newRole?.key ?? null,
           },
         },
         tx,
       );
 
-      return { ...updated, roleKey: newRole.key };
+      return { ...updated, roleKey: newRole?.key ?? null };
     });
   }
 }

@@ -44,9 +44,9 @@ function createFakeAuthzRepo(
           ],
         };
       }
-      if (roleId === 'role-office-manager') {
+      if (roleId === 'role-office-owner') {
         return {
-          key: 'office_manager',
+          key: 'office_owner',
           permissions: [PERMISSIONS.OFFICE_PROFILE_READ, PERMISSIONS.OFFICE_PROFILE_UPDATE],
         };
       }
@@ -126,9 +126,7 @@ function createFakeAuthzRepo(
     async ensureSystemRolesSeeded() {
       return {
         tenant_owner: 'role-owner',
-        tenant_admin: 'role-admin',
-        office_manager: 'role-office-manager',
-        office_member: 'role-office-member',
+        office_owner: 'role-office-owner',
       };
     },
     async findActivePlatformAssignment() {
@@ -346,8 +344,7 @@ describe('AuthorizationEngine', () => {
       async findActiveOfficeAccess() {
         return {
           membershipId: 'm1',
-          tenantRoleId: 'role-none',
-          officeRoleId: 'role-office-manager',
+          officeRoleId: 'role-office-owner',
         };
       },
       async listUserScopeBindings() {
@@ -370,7 +367,7 @@ describe('AuthorizationEngine', () => {
       permission: PERMISSIONS.OFFICE_PROFILE_UPDATE,
     });
 
-    expect(decision.roleKey).toBe('office_manager');
+    expect(decision.roleKey).toBe('office_owner');
     expect(decision.membershipId).toBe('m1');
   });
 
@@ -397,7 +394,7 @@ describe('AuthorizationEngine', () => {
           return { membershipId: 'm1', roleId: 'role-owner' };
         },
         async findActiveOfficeAccess() {
-          return { membershipId: 'm1', tenantRoleId: 'role-owner', officeRoleId: null };
+          return null;
         },
         async listUserScopeBindings() {
           return [
@@ -405,7 +402,7 @@ describe('AuthorizationEngine', () => {
               tenantId,
               membershipId: 'm1',
               tenantRoleId: 'role-owner',
-              activeOfficeIds: [officeId],
+              activeOfficeIds: [],
             },
           ];
         },
@@ -431,8 +428,7 @@ describe('AuthorizationEngine', () => {
         async findActiveOfficeAccess() {
           return {
             membershipId: 'm2',
-            tenantRoleId: 'role-minimal',
-            officeRoleId: 'role-office-manager',
+            officeRoleId: 'role-office-owner',
           };
         },
         async listUserScopeBindings() {
@@ -474,8 +470,7 @@ describe('AuthorizationEngine', () => {
           ) {
             return {
               membershipId: 'm-local-1',
-              tenantRoleId: 'role-minimal',
-              officeRoleId: 'role-office-manager',
+              officeRoleId: 'role-office-owner',
             };
           }
           return null;
@@ -511,7 +506,7 @@ describe('AuthorizationEngine', () => {
       scope: { kind: 'office', tenantId, officeId },
       permission: PERMISSIONS.OFFICE_PROFILE_UPDATE,
     });
-    expect(officeDecision.roleKey).toBe('office_manager');
+    expect(officeDecision.roleKey).toBe('office_owner');
 
     await expect(
       engine.authorize({
@@ -547,9 +542,7 @@ describe('AuthorizationEngine', () => {
         async findActiveOfficeAccessByMembership() {
           return {
             membershipId: 'm-extra-1',
-            tenantRoleId: 'role-minimal',
-            tenantAdditionalRoleIds: ['role-extra-tenant'],
-            officeRoleId: 'role-office-manager',
+            officeRoleId: 'role-office-owner',
             officeAdditionalRoleIds: ['role-extra-office'],
           };
         },
@@ -605,7 +598,6 @@ describe('AuthorizationEngine', () => {
         async findActiveOfficeAccessByMembership() {
           return {
             membershipId: 'm-office-config',
-            tenantRoleId: 'role-minimal',
             officeRoleId: 'role-extra-office',
             officeAdditionalRoleIds: includeSettingsUpdate
               ? ['role-office-role-writer', 'role-office-settings-admin']

@@ -73,12 +73,18 @@ describe('Platform module grants & dependency checks (#82)', () => {
       slug: 'main',
     });
     const owner = await signInUser(`owner@${slug}.test`, 'Owner', false);
-    await tenancyRepo.insertMembership({
+    const membership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
       userId: asUserId(owner.userId),
       email: `owner@${slug}.test`,
       name: 'Owner',
       roleId: roles.tenant_owner,
+    });
+    await tenancyRepo.insertOfficeAssignment({
+      tenantId: tenant.id,
+      officeId: office.id,
+      membershipId: membership.id,
+      roleId: roles.office_owner,
     });
     return { roles, tenant, office, ownerCookie: owner.cookie };
   }
@@ -186,22 +192,21 @@ describe('Platform module grants & dependency checks (#82)', () => {
       expect(enableInv.status).toBe(200);
     });
 
-    it('grants office.theme.* and office.dashboard_config.* to system roles that hold office.settings.*', async () => {
+    it('grants office.theme.* and office.dashboard_config.* to office_owner and not tenant_owner', async () => {
       const { roles } = await seedShop('roles');
       const { authzRepo } = harness.container;
 
-      for (const roleId of [roles.tenant_owner, roles.tenant_admin, roles.office_manager]) {
-        const perms = (await authzRepo.findRoleWithPermissions(roleId))?.permissions ?? [];
-        expect(perms).toContain(PERMISSIONS.OFFICE_THEME_READ);
-        expect(perms).toContain(PERMISSIONS.OFFICE_THEME_UPDATE);
-        expect(perms).toContain(PERMISSIONS.OFFICE_DASHBOARD_CONFIG_READ);
-        expect(perms).toContain(PERMISSIONS.OFFICE_DASHBOARD_CONFIG_UPDATE);
-      }
+      const officeOwnerPerms =
+        (await authzRepo.findRoleWithPermissions(roles.office_owner))?.permissions ?? [];
+      expect(officeOwnerPerms).toContain(PERMISSIONS.OFFICE_THEME_READ);
+      expect(officeOwnerPerms).toContain(PERMISSIONS.OFFICE_THEME_UPDATE);
+      expect(officeOwnerPerms).toContain(PERMISSIONS.OFFICE_DASHBOARD_CONFIG_READ);
+      expect(officeOwnerPerms).toContain(PERMISSIONS.OFFICE_DASHBOARD_CONFIG_UPDATE);
 
-      const memberPerms =
-        (await authzRepo.findRoleWithPermissions(roles.office_member))?.permissions ?? [];
-      expect(memberPerms).not.toContain(PERMISSIONS.OFFICE_THEME_READ);
-      expect(memberPerms).not.toContain(PERMISSIONS.OFFICE_DASHBOARD_CONFIG_READ);
+      const tenantOwnerPerms =
+        (await authzRepo.findRoleWithPermissions(roles.tenant_owner))?.permissions ?? [];
+      expect(tenantOwnerPerms).not.toContain(PERMISSIONS.OFFICE_THEME_READ);
+      expect(tenantOwnerPerms).not.toContain(PERMISSIONS.OFFICE_DASHBOARD_CONFIG_READ);
     });
   });
 

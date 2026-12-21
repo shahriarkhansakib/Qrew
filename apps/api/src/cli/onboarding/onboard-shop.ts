@@ -131,7 +131,7 @@ export class OnboardShopUseCase {
       ? await tenancy.findMembershipByTenantAndUser(tenantId, user.id, tx)
       : null;
     // Read only, so a dry run writes nothing.
-    const role = membership ? await authz.findRoleById(membership.roleId, tx) : null;
+    const role = membership?.roleId ? await authz.findRoleById(membership.roleId, tx) : null;
     if (role?.key !== 'tenant_owner') {
       throw new ConflictError(
         'TENANT_SLUG_TAKEN',
@@ -196,6 +196,15 @@ export class OnboardShopUseCase {
       tx,
     );
     const officeId = asOfficeId(office.id);
+    await tenancy.insertOfficeAssignment(
+      {
+        tenantId,
+        officeId,
+        membershipId: membership.id,
+        roleId: systemRoles.office_owner,
+      },
+      tx,
+    );
     const scope = { tenantId, officeId };
     await officeSettings.insert({ ...scope, currency: shop.currency }, tx);
     await this.audit(tenantId, officeId, 'office.created', 'office', officeId, tx, {

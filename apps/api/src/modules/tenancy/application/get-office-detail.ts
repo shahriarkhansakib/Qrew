@@ -35,10 +35,11 @@ export class GetOfficeDetailUseCase {
       throw new NotFoundError('OFFICE_NOT_FOUND', 'Active office not found in this tenant');
     }
 
-    const [assignment, tenantAdditionalMap] = await Promise.all([
-      this.tenancyRepo.findOfficeAssignmentByOfficeAndMembership(tenantId, officeId, membership.id),
-      this.tenancyRepo.listAdditionalRolesForMemberships(tenantId, [membership.id]),
-    ]);
+    const assignment = await this.tenancyRepo.findOfficeAssignmentByOfficeAndMembership(
+      tenantId,
+      officeId,
+      membership.id,
+    );
 
     const officeAdditionalMap =
       assignment && assignment.status === 'active'
@@ -48,19 +49,11 @@ export class GetOfficeDetailUseCase {
     const allRoles = await this.authzRepo.listRolesForTenant(tenantId, officeId);
     const rolesById = new Map(allRoles.map((r) => [r.id, r]));
 
-    const tenantRole = rolesById.get(membership.roleId);
     const officeRole =
-      assignment && assignment.status === 'active'
+      assignment && assignment.status === 'active' && assignment.roleId
         ? (rolesById.get(assignment.roleId) ?? null)
         : null;
 
-    if (!tenantRole) {
-      throw new NotFoundError('ROLE_NOT_FOUND', 'Tenant role not found');
-    }
-
-    const tenantAdditionalRoles = (tenantAdditionalMap.get(membership.id) ?? [])
-      .map((id) => rolesById.get(id))
-      .filter((r): r is NonNullable<typeof r> => Boolean(r));
     const officeAdditionalRoles =
       assignment && assignment.status === 'active'
         ? (officeAdditionalMap.get(assignment.id) ?? [])
@@ -71,8 +64,6 @@ export class GetOfficeDetailUseCase {
     return buildOfficeWithRole({
       tenant,
       office,
-      tenantRole,
-      tenantAdditionalRoles,
       assignment,
       officeRole,
       officeAdditionalRoles,

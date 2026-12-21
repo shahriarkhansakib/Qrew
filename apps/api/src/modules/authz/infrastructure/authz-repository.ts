@@ -468,6 +468,7 @@ export class DrizzleAuthzRepository implements AuthzRepositoryPort {
 
       roleIds[key] = roleId;
 
+      await executor.delete(rolePermissions).where(eq(rolePermissions.roleId, roleId));
       if (def.permissions.length > 0) {
         await executor
           .insert(rolePermissions)

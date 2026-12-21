@@ -117,6 +117,14 @@ describe('Office modules and custom field definitions', () => {
       name: 'Owner',
       roleId: seeded.roles.tenant_owner,
     });
+    for (const officeItem of [seeded.north, seeded.south]) {
+      await harness.container.tenancyRepo.insertOfficeAssignment({
+        tenantId: seeded.tenant.id,
+        officeId: officeItem.id,
+        membershipId: membership.id,
+        roleId: seeded.roles.office_owner,
+      });
+    }
     return { ...seeded, cookie: user.cookie, membershipId: membership.id };
   }
 
@@ -139,11 +147,19 @@ describe('Office modules and custom field definitions', () => {
       name: 'Staff',
       roleId: emptyRole.id,
     });
+    const officeReaderRole = await authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantId),
+      officeId: asOfficeId(seeded.north.id),
+      scopeType: 'office',
+      key: 'office-field-reader',
+      name: 'Office Field Reader',
+      permissions: ['office.profile.read', 'office.custom_field.read'],
+    });
     await tenancyRepo.insertOfficeAssignment({
       tenantId,
       officeId: seeded.north.id,
       membershipId: membership.id,
-      roleId: seeded.roles.office_member,
+      roleId: officeReaderRole.id,
     });
     const token = `token-${membership.id}`;
     await tenancyRepo.insertMemberSession({
@@ -538,7 +554,13 @@ describe('Office modules and custom field definitions', () => {
         userId: null,
         email: 'admin@acme.test',
         name: 'Portal Admin',
-        roleId: roles.tenant_admin,
+        roleId: roles.tenant_owner,
+      });
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: north.id,
+        membershipId: membership.id,
+        roleId: roles.office_owner,
       });
       await tenancyRepo.insertMemberSession({
         tenantId: tenant.id,

@@ -173,13 +173,13 @@ describe('Access snapshot (GET /api/v1/me/access)', () => {
   }
 
   describe('happy paths', () => {
-    it.each(['tenant_owner', 'tenant_admin', 'office_manager', 'office_member'] as const)(
+    it.each(['tenant_owner', 'office_owner'] as const)(
       'agrees with AuthorizationEngine for the seeded %s role',
       async (roleKey) => {
         const { roles, tenant, north, south } = await seedTenant('alpha');
         const other = await seedTenant('beta');
         const user = await createUser('user@alpha.test');
-        const isTenantRole = roleKey === 'tenant_owner' || roleKey === 'tenant_admin';
+        const isTenantRole = roleKey === 'tenant_owner';
         const membershipId = await addMember({
           tenantId: tenant.id,
           email: 'user@alpha.test',
@@ -225,14 +225,33 @@ describe('Access snapshot (GET /api/v1/me/access)', () => {
       },
     );
 
-    it('gives a tenant owner a tenant grant and one grant per office', async () => {
+    it('gives a tenant owner without office assignments only a tenant grant, and adds office grants only when assigned', async () => {
       const { roles, tenant, north, south } = await seedTenant('alpha');
       const owner = await createUser('owner@alpha.test');
-      await addMember({
+      const membershipId = await addMember({
         tenantId: tenant.id,
         email: 'owner@alpha.test',
         userId: owner.userId,
         roleId: roles.tenant_owner,
+      });
+
+      const unassignedSnapshot = await fetchSnapshot(owner.cookie);
+      expect(unassignedSnapshot.grants.map((g) => g.scope)).toEqual([
+        { type: 'tenant', tenantId: tenant.id },
+      ]);
+      expect(unassignedSnapshot.entitlements).toHaveLength(0);
+
+      await harness.container.tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: north.id,
+        membershipId,
+        roleId: roles.office_owner,
+      });
+      await harness.container.tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: south.id,
+        membershipId,
+        roleId: roles.office_owner,
       });
 
       const snapshot = await fetchSnapshot(owner.cookie);
@@ -360,6 +379,18 @@ describe('Access snapshot (GET /api/v1/me/access)', () => {
       });
       const cookie = await memberCookie(tenant.id, membershipId);
       const { tenancyRepo } = harness.container;
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: north.id,
+        membershipId,
+        roleId: roles.office_owner,
+      });
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: south.id,
+        membershipId,
+        roleId: roles.office_owner,
+      });
       const portal = '/api/v1/t/alpha/me/access';
 
       await tenancyRepo.updateOffice({
@@ -429,7 +460,7 @@ describe('Access snapshot (GET /api/v1/me/access)', () => {
       const membershipId = await addMember({
         tenantId: tenant.id,
         email: 'member@alpha.test',
-        roleId: roles.tenant_admin,
+        roleId: roles.tenant_owner,
       });
       const cookie = await memberCookie(tenant.id, membershipId);
       const request = async (path: string, headers: Record<string, string> = {}) => {
@@ -455,7 +486,7 @@ describe('Access snapshot (GET /api/v1/me/access)', () => {
       const membershipId = await addMember({
         tenantId: tenant.id,
         email: 'member@alpha.test',
-        roleId: roles.tenant_admin,
+        roleId: roles.tenant_owner,
       });
       const cookie = await memberCookie(tenant.id, membershipId);
       const lookup = vi.spyOn(harness.container.tenancyRepo, 'findTenantBySlug');

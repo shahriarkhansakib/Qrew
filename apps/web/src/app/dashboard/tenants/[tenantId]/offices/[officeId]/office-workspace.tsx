@@ -566,7 +566,7 @@ export function OfficeWorkspace({
     return (
       member.userName.toLowerCase().includes(q) ||
       member.userEmail.toLowerCase().includes(q) ||
-      member.roleKey.toLowerCase().includes(q)
+      (member.roleKey ?? '').toLowerCase().includes(q)
     );
   });
 
@@ -1108,7 +1108,7 @@ export function OfficeWorkspace({
                             {canUpdateMember && canAssignMemberRole ? (
                               <select
                                 aria-label={`Office role for ${member.userEmail}`}
-                                value={member.roleId}
+                                value={member.roleId ?? ''}
                                 onChange={(e) =>
                                   handleUpdateAssignment(member.id, { roleId: e.target.value })
                                 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  deriveSystemRolePermissions,
   isPermissionEligibleForCustomRole,
   PERMISSION_CATALOG,
   PERMISSION_CATALOG_BY_KEY,
@@ -123,17 +124,8 @@ const PRIOR_SYSTEM_COLON_GRANTS: Readonly<
     'platform:tenants:manage',
   ],
   platform_admin: ['platform:status:read', 'platform:tenants:read', 'platform:tenants:manage'],
-  tenant_owner: [
-    'tenant:read',
-    'tenant:manage',
-    'office:create',
-    'office:list',
-    'office:read',
-    'office:manage',
-  ],
-  tenant_admin: ['tenant:read', 'office:create', 'office:list', 'office:read', 'office:manage'],
-  office_manager: ['office:read', 'office:manage'],
-  office_member: ['office:read'],
+  tenant_owner: ['tenant:read', 'tenant:manage', 'office:create', 'office:list'],
+  office_owner: ['office:read', 'office:manage'],
 };
 
 function getSystemRolePermissions(
@@ -147,8 +139,8 @@ function getSystemRolePermissions(
 
 describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
   describe('happy paths', () => {
-    it('bumps PERMISSION_CATALOG_VERSION as a major version (4.0.0)', () => {
-      expect(PERMISSION_CATALOG_VERSION).toBe('4.0.0');
+    it('bumps PERMISSION_CATALOG_VERSION as a minor version (4.1.0)', () => {
+      expect(PERMISSION_CATALOG_VERSION).toBe('4.1.0');
     });
 
     it('includes all Table A and Table B dot keys in PERMISSION_CATALOG and PERMISSIONS with unique codes/keys', () => {
@@ -226,28 +218,37 @@ describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
           expect(granted.has(key), `${roleKey} -> ${key}`).toBe(hasOfficeManage);
         }
         for (const key of TABLE_B_UNGRANTED_KEYS) {
-          expect(granted.has(key), `${roleKey} should not hold ${key}`).toBe(false);
+          expect(granted.has(key), `${roleKey} -> ${key}`).toBe(roleKey === 'office_owner');
         }
       }
     });
 
-    it('grants every invoice key to tenant roles, the three reads to managers, none to members', () => {
-      const managerKeys = [
-        'office.invoice.read',
-        'office.invoice.export',
-        'office.invoice_template.read',
-      ];
+    it('grants every invoice key to office_owner and none to tenant_owner', () => {
       for (const key of INVOICE_KEYS) {
         expect(PERMISSION_CATALOG_BY_KEY.get(key)?.moduleKey, key).toBe('Invoices');
-        expect(getSystemRolePermissions('tenant_owner').has(key), key).toBe(true);
-        expect(getSystemRolePermissions('tenant_admin').has(key), key).toBe(true);
-        expect(getSystemRolePermissions('office_manager').has(key), key).toBe(
-          managerKeys.includes(key),
-        );
-        expect(getSystemRolePermissions('office_member').has(key), key).toBe(false);
+        expect(getSystemRolePermissions('office_owner').has(key), key).toBe(true);
+        expect(getSystemRolePermissions('tenant_owner').has(key), key).toBe(false);
       }
       const invoiceEntries = PERMISSION_CATALOG.filter((e) => e.moduleKey === 'Invoices');
       expect(invoiceEntries.map((e) => e.key).sort()).toEqual([...INVOICE_KEYS].sort());
+    });
+
+    it('derives new catalog keys automatically into office_owner without editing a hardcoded list', () => {
+      const syntheticKey = 'office.analytics.dashboard.read';
+      const extendedCatalog = [
+        ...PERMISSION_CATALOG,
+        {
+          catalogCode: 'PER_099999',
+          key: syntheticKey,
+          scopeType: 'office' as const,
+          moduleKey: 'Analytics',
+          description: 'Synthetic test permission',
+          isActive: true,
+          ownerOnly: false,
+        },
+      ];
+      expect(deriveSystemRolePermissions('office', extendedCatalog)).toContain(syntheticKey);
+      expect(deriveSystemRolePermissions('tenant', extendedCatalog)).not.toContain(syntheticKey);
     });
 
     it('keeps no retired office.finance.invoice* key', () => {
@@ -257,13 +258,25 @@ describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
   });
 
   describe('edge cases', () => {
-    it('allows new office-scope Table B keys for tenant and office custom roles, rejects platform keys and retired colon keys', () => {
+    it('enforces single-scope custom role eligibility, allows shared keys in both, and rejects ownerOnly/platform/colon keys', () => {
       expect(isPermissionEligibleForCustomRole('office.settings.read', 'office')).toBe(true);
-      expect(isPermissionEligibleForCustomRole('office.settings.read', 'tenant')).toBe(true);
+      expect(isPermissionEligibleForCustomRole('office.settings.read', 'tenant')).toBe(false);
+      expect(isPermissionEligibleForCustomRole('office.module.read', 'office')).toBe(true);
+      expect(isPermissionEligibleForCustomRole('office.module.read', 'tenant')).toBe(false);
+      expect(isPermissionEligibleForCustomRole('tenant.read', 'tenant')).toBe(true);
+      expect(isPermissionEligibleForCustomRole('tenant.read', 'office')).toBe(false);
+      expect(isPermissionEligibleForCustomRole('shared.audit.event.read', 'tenant')).toBe(true);
+      expect(isPermissionEligibleForCustomRole('shared.audit.event.read', 'office')).toBe(true);
       expect(isPermissionEligibleForCustomRole('office.ops.file.advance_stage', 'office')).toBe(
         true,
       );
       expect(isPermissionEligibleForCustomRole('office.workspace.read', 'office')).toBe(true);
+      expect(isPermissionEligibleForCustomRole('tenant.owner.transfer', 'tenant')).toBe(false);
+      expect(isPermissionEligibleForCustomRole('tenant.owner.manage', 'tenant')).toBe(false);
+      expect(isPermissionEligibleForCustomRole('tenant.office.assign_owner', 'tenant')).toBe(false);
+      expect(isPermissionEligibleForCustomRole('office.delete', 'tenant')).toBe(false);
+      expect(isPermissionEligibleForCustomRole('office.owner.transfer', 'office')).toBe(false);
+      expect(isPermissionEligibleForCustomRole('office.owner.manage', 'office')).toBe(false);
       expect(isPermissionEligibleForCustomRole('platform.office.manage', 'tenant')).toBe(false);
       expect(isPermissionEligibleForCustomRole('platform.office.manage', 'office')).toBe(false);
       expect(isPermissionEligibleForCustomRole('office:read', 'office')).toBe(false);

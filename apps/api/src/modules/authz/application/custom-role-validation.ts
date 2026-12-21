@@ -35,6 +35,12 @@ export async function validateAndResolveCustomRolePermissions(input: {
         `Permission '${permission}' is currently disabled and cannot be granted`,
       );
     }
+    if (entry.ownerOnly) {
+      throw new ForbiddenError(
+        'PERMISSION_OWNER_ONLY',
+        `Permission '${permission}' is owner-only and cannot be granted to a custom role`,
+      );
+    }
     if (!isPermissionEligibleForCustomRole(permission, input.roleScopeType)) {
       throw new ForbiddenError(
         'PERMISSION_SCOPE_INELIGIBLE',
@@ -43,10 +49,12 @@ export async function validateAndResolveCustomRolePermissions(input: {
     }
   }
 
-  // Tenant Owner holds root authority within their tenant across all eligible catalog permissions.
-  // Other roles are bounded by their own active permissions (including active office role when scoped to an office)
-  // to prevent privilege escalation.
-  if (input.actorRoleKey !== 'tenant_owner') {
+  // Owner holds root authority within their own scope only; other roles are bounded by
+  // their active permissions in that same scope to prevent privilege escalation.
+  if (input.roleScopeType === 'tenant') {
+    if (input.actorRoleKey === 'tenant_owner') {
+      return uniquePermissions;
+    }
     const membership = input.actorMembershipId
       ? await input.membershipLookup.findActiveTenantMembershipById(
           input.actorMembershipId,
@@ -55,47 +63,20 @@ export async function validateAndResolveCustomRolePermissions(input: {
       : input.actorUserId
         ? await input.membershipLookup.findActiveTenantMembership(input.actorUserId, input.tenantId)
         : null;
-
-    const officeAccess = input.officeId
-      ? input.actorMembershipId
-        ? await input.membershipLookup.findActiveOfficeAccessByMembership(
-            input.actorMembershipId,
-            input.tenantId,
-            input.officeId,
-          )
-        : input.actorUserId
-          ? await input.membershipLookup.findActiveOfficeAccess(
-              input.actorUserId,
-              input.tenantId,
-              input.officeId,
-            )
-          : null
-      : null;
-
     const actorRoleIds = [
-      ...(membership ? [membership.roleId, ...(membership.additionalRoleIds ?? [])] : []),
-      ...(officeAccess
-        ? [
-            ...(officeAccess.officeRoleId ? [officeAccess.officeRoleId] : []),
-            ...(officeAccess.officeAdditionalRoleIds ?? []),
-          ]
-        : []),
+      ...(membership?.roleId ? [membership.roleId] : []),
+      ...(membership?.additionalRoleIds ?? []),
     ];
     const rolesById = await input.authzRepo.findRolesWithPermissionsByIds(actorRoleIds);
-    const isTenantOwnerByRole = actorRoleIds.some(
-      (id) => rolesById.get(id)?.key === 'tenant_owner',
-    );
-    if (isTenantOwnerByRole) {
+    if (actorRoleIds.some((id) => rolesById.get(id)?.key === 'tenant_owner')) {
       return uniquePermissions;
     }
-
     const actorPermissions = new Set<string>();
     for (const id of actorRoleIds) {
       for (const perm of rolesById.get(id)?.permissions ?? []) {
         actorPermissions.add(perm);
       }
     }
-
     for (const permission of uniquePermissions) {
       if (!actorPermissions.has(permission)) {
         throw new ForbiddenError(
@@ -103,6 +84,48 @@ export async function validateAndResolveCustomRolePermissions(input: {
           `Cannot grant permission '${permission}' because your role does not hold it`,
         );
       }
+    }
+    return uniquePermissions;
+  }
+
+  if (input.actorRoleKey === 'office_owner') {
+    return uniquePermissions;
+  }
+  const officeAccess = input.officeId
+    ? input.actorMembershipId
+      ? await input.membershipLookup.findActiveOfficeAccessByMembership(
+          input.actorMembershipId,
+          input.tenantId,
+          input.officeId,
+        )
+      : input.actorUserId
+        ? await input.membershipLookup.findActiveOfficeAccess(
+            input.actorUserId,
+            input.tenantId,
+            input.officeId,
+          )
+        : null
+    : null;
+  const actorRoleIds = [
+    ...(officeAccess?.officeRoleId ? [officeAccess.officeRoleId] : []),
+    ...(officeAccess?.officeAdditionalRoleIds ?? []),
+  ];
+  const rolesById = await input.authzRepo.findRolesWithPermissionsByIds(actorRoleIds);
+  if (actorRoleIds.some((id) => rolesById.get(id)?.key === 'office_owner')) {
+    return uniquePermissions;
+  }
+  const actorPermissions = new Set<string>();
+  for (const id of actorRoleIds) {
+    for (const perm of rolesById.get(id)?.permissions ?? []) {
+      actorPermissions.add(perm);
+    }
+  }
+  for (const permission of uniquePermissions) {
+    if (!actorPermissions.has(permission)) {
+      throw new ForbiddenError(
+        'DELEGATION_LIMIT_EXCEEDED',
+        `Cannot grant permission '${permission}' because your role does not hold it`,
+      );
     }
   }
 

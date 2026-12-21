@@ -34,7 +34,7 @@ export class TransferTenantOwnershipUseCase {
   }): Promise<{
     readonly promotedMembershipId: string;
     readonly downgradedMembershipId: string;
-    readonly downgradeRoleKey: string;
+    readonly downgradeRoleKey: string | null;
     readonly promotedToUniversalUser: boolean;
   }> {
     const tenantId = input.decision.scope.tenantId;
@@ -84,8 +84,8 @@ export class TransferTenantOwnershipUseCase {
         throw new ValidationError('Cannot transfer ownership to your own membership');
       }
 
-      let downgradeRoleId = systemRoles.tenant_admin;
-      let downgradeRoleKey = 'tenant_admin';
+      let downgradeRoleId: string | null = null;
+      let downgradeRoleKey: string | null = null;
       if (input.downgradeSelfToRoleId) {
         const downgradeRole = await resolveEligibleTenantRole({
           authzRepo: this.authzRepo,
@@ -102,7 +102,9 @@ export class TransferTenantOwnershipUseCase {
         downgradeRoleKey = downgradeRole.key;
       }
 
-      const targetPreviousRole = await this.authzRepo.findRoleById(targetMembership.roleId, tx);
+      const targetPreviousRole = targetMembership.roleId
+        ? await this.authzRepo.findRoleById(targetMembership.roleId, tx)
+        : null;
 
       const promotion = await ensureUniversalUserForOwnerPromotion({
         tenant,

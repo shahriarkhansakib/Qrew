@@ -33,7 +33,7 @@ export class AssignOfficeMemberUseCase {
     }>;
     readonly membershipId?: string;
     readonly email?: string;
-    readonly roleId: string;
+    readonly roleId?: string | null;
   }): Promise<OfficeAssignmentSummary> {
     const { tenantId, officeId } = input.decision.scope;
     const hasMembershipId = Boolean(input.membershipId);
@@ -43,23 +43,27 @@ export class AssignOfficeMemberUseCase {
     }
 
     await this.authzRepo.ensureSystemRolesSeeded();
-    const officeRole = await resolveEligibleOfficeRole({
-      authzRepo: this.authzRepo,
-      tenantId,
-      officeId,
-      roleId: input.roleId,
-    });
+    const officeRole = input.roleId
+      ? await resolveEligibleOfficeRole({
+          authzRepo: this.authzRepo,
+          tenantId,
+          officeId,
+          roleId: input.roleId,
+        })
+      : null;
 
-    await assertActorCanDelegateOfficeRole({
-      authzRepo: this.authzRepo,
-      membershipLookup: this.membershipLookup,
-      actorUserId: input.decision.actorUserId,
-      actorMembershipId: input.decision.actorMembershipId,
-      actorRoleKey: input.decision.roleKey,
-      tenantId,
-      officeId,
-      targetRole: officeRole,
-    });
+    if (officeRole) {
+      await assertActorCanDelegateOfficeRole({
+        authzRepo: this.authzRepo,
+        membershipLookup: this.membershipLookup,
+        actorUserId: input.decision.actorUserId,
+        actorMembershipId: input.decision.actorMembershipId,
+        actorRoleKey: input.decision.roleKey,
+        tenantId,
+        officeId,
+        targetRole: officeRole,
+      });
+    }
 
     const normalizedEmail = input.email ? input.email.trim().toLowerCase() : null;
 
@@ -121,7 +125,7 @@ export class AssignOfficeMemberUseCase {
           tenantId,
           officeId,
           membershipId: membership.id,
-          roleId: officeRole.id,
+          roleId: officeRole?.id ?? null,
         },
         tx,
       );
@@ -143,8 +147,8 @@ export class AssignOfficeMemberUseCase {
             membershipId: membership.id,
             targetUserId: membership.userId,
             targetEmail: membership.email,
-            roleId: officeRole.id,
-            roleKey: officeRole.key,
+            roleId: officeRole?.id ?? null,
+            roleKey: officeRole?.key ?? null,
           },
         },
         tx,
@@ -180,8 +184,8 @@ export class AssignOfficeMemberUseCase {
       userName: assignment.membership.name,
       userEmail: assignment.membership.email,
       roleId: assignment.created.roleId,
-      roleKey: officeRole.key,
-      roleName: officeRole.name,
+      roleKey: officeRole?.key ?? null,
+      roleName: officeRole?.name ?? null,
       customRoles,
       status: assignment.created.status,
       createdAt: assignment.created.createdAt,

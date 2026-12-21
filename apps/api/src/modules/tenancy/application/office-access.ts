@@ -20,42 +20,23 @@ function toAttachedRole(role: RoleWithPermissionsRecord): AttachedRoleRecord {
 export function buildOfficeWithRole(input: {
   readonly tenant: TenantEntity;
   readonly office: OfficeEntity;
-  readonly tenantRole: RoleWithPermissionsRecord;
-  readonly tenantAdditionalRoles?: readonly RoleWithPermissionsRecord[];
   readonly assignment: OfficeAssignmentRecord | null;
   readonly officeRole: RoleWithPermissionsRecord | null;
   readonly officeAdditionalRoles?: readonly RoleWithPermissionsRecord[];
 }): OfficeWithRole {
-  const {
-    tenant,
-    office,
-    tenantRole,
-    tenantAdditionalRoles = [],
-    assignment,
-    officeRole,
-    officeAdditionalRoles = [],
-  } = input;
+  const { tenant, office, assignment, officeRole, officeAdditionalRoles = [] } = input;
   const activeAssignment = assignment?.status === 'active' ? assignment : null;
   const activeOfficeRole = activeAssignment && officeRole ? officeRole : null;
   const activeOfficeAdditionalRoles = activeAssignment ? officeAdditionalRoles : [];
 
-  const preferTenantRole =
-    tenantRole.key === 'tenant_owner' || tenantRole.key === 'tenant_admin' || !activeOfficeRole;
-
-  const effectiveRole = preferTenantRole ? tenantRole : activeOfficeRole;
   const permissions = [
     ...new Set([
-      ...tenantRole.permissions,
-      ...tenantAdditionalRoles.flatMap((r) => r.permissions),
       ...(activeOfficeRole?.permissions ?? []),
       ...activeOfficeAdditionalRoles.flatMap((r) => r.permissions),
     ]),
   ].sort();
 
-  const customRoles = [
-    ...tenantAdditionalRoles.map(toAttachedRole),
-    ...activeOfficeAdditionalRoles.map(toAttachedRole),
-  ];
+  const customRoles = activeOfficeAdditionalRoles.map(toAttachedRole);
 
   return {
     id: office.id,
@@ -66,8 +47,8 @@ export function buildOfficeWithRole(input: {
     slug: office.slug,
     status: office.status,
     createdAt: office.createdAt,
-    effectiveRoleKey: effectiveRole.key,
-    effectiveRoleName: effectiveRole.name,
+    effectiveRoleKey: activeOfficeRole?.key ?? null,
+    effectiveRoleName: activeOfficeRole?.name ?? null,
     officeRoleKey: activeOfficeRole?.key ?? null,
     assignmentId: activeAssignment?.id ?? null,
     assignmentStatus: activeAssignment?.status ?? null,

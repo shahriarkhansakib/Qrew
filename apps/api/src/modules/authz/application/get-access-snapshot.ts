@@ -163,8 +163,6 @@ export class GetAccessSnapshotUseCase {
         return this.toGrant(
           { type: 'office', tenantId, officeId },
           [
-            access.tenantRoleId,
-            ...(access.tenantAdditionalRoleIds ?? []),
             ...(access.officeRoleId ? [access.officeRoleId] : []),
             ...(access.officeAdditionalRoleIds ?? []),
           ],
@@ -174,7 +172,7 @@ export class GetAccessSnapshotUseCase {
       }),
     );
     const tenantGrant = await this.toGrant({ type: 'tenant', tenantId }, [
-      membership.roleId,
+      ...(membership.roleId ? [membership.roleId] : []),
       ...(membership.additionalRoleIds ?? []),
     ]);
 

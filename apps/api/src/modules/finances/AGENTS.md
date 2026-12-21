@@ -21,7 +21,7 @@ The client ledger: an append-only list of entries per client with a running bala
   - `POST /clients/{clientId}/adjustments` `{ amountMinor, reason, occurredOn? }` (`ledger.adjust`), `201` entry.
   - `POST /payment-methods` `{ name }`, `PATCH /payment-methods/{methodId}` `{ name }`, `POST /payment-methods/reorder` `{ ids }` (every method once), `POST /payment-methods/{methodId}/archive` (`office.finance.payment_methods.manage`). There is no delete.
 - Errors: `404 CLIENT_NOT_FOUND` / `PAYMENT_NOT_FOUND` / `PAYMENT_METHOD_NOT_FOUND` (also for another office's id), `409 PAYMENT_ALREADY_VOIDED`, `409 PAYMENT_METHOD_ARCHIVED`, `409 PAYMENT_METHOD_NAME_TAKEN`, `422` for a zero or negative payment, a zero adjustment, an adjustment dated in the future, a reversed date range or a partial reorder.
-- Grants: `tenant_owner` and `tenant_admin` hold all five `office.finance.*` keys of this module (`ledger.read`, `.record_payment`, `.void_payment`, `.adjust`, `payment_methods.manage`); `office_manager` only `ledger.read`; `office_member` none.
+- Grants: `office_owner` holds all five `office.finance.*` keys of this module (`ledger.read`, `.record_payment`, `.void_payment`, `.adjust`, `payment_methods.manage`), derived from `PERMISSION_CATALOG`; custom office roles may hold any subset.
 - Activates module key `finances` (depends on `clients`). Turning it on needs a wiring re-sync merged at the same time.
 
 ## How

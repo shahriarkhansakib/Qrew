@@ -86,7 +86,10 @@ export class UpdateMemberStatusUseCase {
           [membership.id],
           tx,
         );
-        for (const roleId of [membership.roleId, ...(customRoles.get(membership.id) ?? [])]) {
+        for (const roleId of [
+          ...(membership.roleId ? [membership.roleId] : []),
+          ...(customRoles.get(membership.id) ?? []),
+        ]) {
           const targetRole = await this.authzRepo.findRoleById(roleId, tx);
           if (targetRole) {
             await assertActorCanDelegateTenantRole({ ...actor, targetRole });
@@ -102,7 +105,10 @@ export class UpdateMemberStatusUseCase {
           await assertActorCanRestoreOfficeRoles({
             ...actor,
             officeId: assignment.officeId,
-            roleIds: [assignment.roleId, ...assignment.additionalRoleIds],
+            roleIds: [
+              ...(assignment.roleId ? [assignment.roleId] : []),
+              ...assignment.additionalRoleIds,
+            ],
           });
         }
       }

@@ -88,7 +88,7 @@ function createUseCase(world: FakeWorld) {
       return Object.entries(world.memberships ?? {}).map(([tenantId, record]) => ({
         tenantId: tenantId as TenantId,
         membershipId: record?.membershipId ?? '',
-        tenantRoleId: record?.roleId ?? '',
+        tenantRoleId: record?.roleId ?? null,
         activeOfficeIds: [],
       }));
     },
@@ -159,8 +159,6 @@ function memberActor(tenantId: TenantId): ActorPrincipal {
 
 const officeOnly = (roleId: string, extra: readonly string[] = []): ActiveOfficeAccessRecord => ({
   membershipId: 'membership-1',
-  tenantRoleId: 'none',
-  tenantAdditionalRoleIds: [],
   officeRoleId: roleId,
   officeAdditionalRoleIds: extra,
 });
@@ -177,18 +175,13 @@ const platformAssignment = (
 
 describe('GetAccessSnapshotUseCase', () => {
   describe('happy paths', () => {
-    it('gives a tenant owner a tenant grant plus a grant and entitlement per office', async () => {
+    it('gives a tenant owner without office assignments only the tenant grant and no office grants', async () => {
       const owner = { membershipId: 'membership-1', roleId: 'owner' };
-      const ownerOffice: ActiveOfficeAccessRecord = {
-        membershipId: 'membership-1',
-        tenantRoleId: 'owner',
-        officeRoleId: null,
-      };
       const { useCase } = createUseCase({
         modules: { [OFFICE_A2]: ['products'] },
         memberships: { [TENANT_A]: owner },
         offices: { [TENANT_A]: [OFFICE_A1, OFFICE_A2] },
-        officeAccess: { [OFFICE_A1]: ownerOffice, [OFFICE_A2]: ownerOffice },
+        officeAccess: {},
       });
 
       const snapshot = await useCase.forUniversalUser(makeIdentity());
@@ -196,13 +189,8 @@ describe('GetAccessSnapshotUseCase', () => {
       const sorted = ['office.profile.read', 'office.profile.update', 'tenant.read'];
       expect(snapshot.grants).toEqual([
         { scope: { type: 'tenant', tenantId: TENANT_A }, permissions: sorted },
-        { scope: { type: 'office', tenantId: TENANT_A, officeId: OFFICE_A1 }, permissions: sorted },
-        { scope: { type: 'office', tenantId: TENANT_A, officeId: OFFICE_A2 }, permissions: sorted },
       ]);
-      expect(snapshot.entitlements).toEqual([
-        { tenantId: TENANT_A, officeId: OFFICE_A1, modules: [] },
-        { tenantId: TENANT_A, officeId: OFFICE_A2, modules: ['products'] },
-      ]);
+      expect(snapshot.entitlements).toEqual([]);
       expect(snapshot.catalogVersion).toBe(PERMISSION_CATALOG_VERSION);
       expect(snapshot.subject).toEqual({
         userId: makeIdentity().userId,
@@ -381,13 +369,11 @@ describe('GetAccessSnapshotUseCase', () => {
         officeAccess: {
           [OFFICE_A1]: {
             membershipId: 'membership-1',
-            tenantRoleId: 'configAdmin',
-            officeRoleId: null,
+            officeRoleId: 'configAdmin',
           },
           [OFFICE_A2]: {
             membershipId: 'membership-1',
-            tenantRoleId: 'configAdmin',
-            officeRoleId: null,
+            officeRoleId: 'configAdmin',
           },
         },
         modules: {
@@ -424,8 +410,7 @@ describe('GetAccessSnapshotUseCase', () => {
         officeAccess: {
           [OFFICE_A1]: {
             membershipId: 'membership-1',
-            tenantRoleId: 'configAdmin',
-            officeRoleId: null,
+            officeRoleId: 'configAdmin',
           },
         },
         modules: {

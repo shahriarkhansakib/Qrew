@@ -63,7 +63,7 @@ export async function assertActorCanDelegateOfficeRole(input: {
   readonly targetRole: RoleWithPermissionsRecord;
   readonly tx?: TransactionContext;
 }): Promise<void> {
-  if (input.actorRoleKey === 'tenant_owner' || input.actorRoleKey === 'tenant_admin') {
+  if (input.actorRoleKey === 'office_owner') {
     return;
   }
 
@@ -87,14 +87,14 @@ export async function assertActorCanDelegateOfficeRole(input: {
   }
 
   const roleIds = [
-    officeAccess.tenantRoleId,
-    ...(officeAccess.tenantAdditionalRoleIds ?? []),
     ...(officeAccess.officeRoleId ? [officeAccess.officeRoleId] : []),
     ...(officeAccess.officeAdditionalRoleIds ?? []),
   ];
   const rolesById = await input.authzRepo.findRolesWithPermissionsByIds(roleIds, input.tx);
-  const tenantPrimaryKey = rolesById.get(officeAccess.tenantRoleId)?.key;
-  if (tenantPrimaryKey === 'tenant_owner' || tenantPrimaryKey === 'tenant_admin') {
+  if (
+    officeAccess.officeRoleId &&
+    rolesById.get(officeAccess.officeRoleId)?.key === 'office_owner'
+  ) {
     return;
   }
 
@@ -150,9 +150,12 @@ export async function assertActorCanDelegateTenantRole(input: {
     throw new ForbiddenError('FORBIDDEN', 'You do not have active access to this tenant');
   }
 
-  const roleIds = [membership.roleId, ...(membership.additionalRoleIds ?? [])];
+  const roleIds = [
+    ...(membership.roleId ? [membership.roleId] : []),
+    ...(membership.additionalRoleIds ?? []),
+  ];
   const rolesById = await input.authzRepo.findRolesWithPermissionsByIds(roleIds, input.tx);
-  if (rolesById.get(membership.roleId)?.key === 'tenant_owner') {
+  if (membership.roleId && rolesById.get(membership.roleId)?.key === 'tenant_owner') {
     return;
   }
 
