@@ -33,6 +33,7 @@ import {
 } from './modules/commerce/index.js';
 import { createFilesRouter } from './modules/files/index.js';
 import { createFinancesRouter } from './modules/finances/index.js';
+import { createInvoicesRouter } from './modules/invoices/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import {
   createOfficeConfigRouter,
@@ -532,6 +533,15 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       receiveStock: container.receiveStock,
       listStockMovements: container.listStockMovements,
       listLowStock: container.listLowStock,
+    }),
+  );
+  app.route(
+    '/',
+    createInvoicesRouter({
+      actorSessionResolver: container.actorSessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      ...container.invoices,
     }),
   );
   const walletGuardDeps = {

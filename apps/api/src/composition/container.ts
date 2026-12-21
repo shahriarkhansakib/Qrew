@@ -136,6 +136,18 @@ import {
   ReorderPaymentMethodsUseCase,
   VoidPaymentUseCase,
 } from '../modules/finances/index.js';
+import {
+  ApplyTemplateUpgradeUseCase,
+  CreateInvoiceUseCase,
+  DrizzleInvoiceRepository,
+  DrizzlePublishedTemplateReader,
+  GetInvoiceUseCase,
+  GetTemplateUpgradeUseCase,
+  type InvoicesRouterDeps,
+  ListInvoicesUseCase,
+  PreviewInvoiceUseCase,
+  UpdateInvoiceUseCase,
+} from '../modules/invoices/index.js';
 import { DrizzleNumberingCounterRepository, NumberingService } from '../modules/numbering/index.js';
 import {
   BootstrapSuperAdminUseCase,
@@ -405,6 +417,10 @@ export interface AppContainer {
   readonly cancelFile: CancelFileUseCase;
   readonly archiveFile: ArchiveFileUseCase;
   readonly listFileHistory: ListFileHistoryUseCase;
+  readonly invoices: Omit<
+    InvoicesRouterDeps,
+    'actorSessionResolver' | 'authorizationEngine' | 'officeModuleRepo'
+  >;
   readonly wallets: {
     readonly createWallet: CreateWalletUseCase;
     readonly listWallets: ListWalletsUseCase;
@@ -720,6 +736,24 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   };
   const orderRepo = new DrizzleOrderRepository(db);
   const customerRepo = new DrizzleCustomerRepository(db);
+  const invoiceDeps = {
+    invoices: new DrizzleInvoiceRepository(db),
+    templates: new DrizzlePublishedTemplateReader(db),
+    customers: customerRepo,
+    officeSettings: officeSettingsRepo,
+    numbering: numberingService,
+    unitOfWork,
+    auditLog,
+  };
+  const invoiceUseCases = {
+    listInvoices: new ListInvoicesUseCase(invoiceDeps),
+    getInvoice: new GetInvoiceUseCase(invoiceDeps),
+    createInvoice: new CreateInvoiceUseCase(invoiceDeps),
+    updateInvoice: new UpdateInvoiceUseCase(invoiceDeps),
+    previewInvoice: new PreviewInvoiceUseCase(invoiceDeps),
+    getTemplateUpgrade: new GetTemplateUpgradeUseCase(invoiceDeps),
+    applyTemplateUpgrade: new ApplyTemplateUpgradeUseCase(invoiceDeps),
+  };
   const clientDirectory: ClientDirectoryPort = {
     lockClient: async (office, clientId, tx) =>
       customerRepo.findCustomer(
@@ -1244,6 +1278,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     getStorefrontProduct,
     storefrontCheckout,
     manageStorefrontChannels,
+    invoices: invoiceUseCases,
     wallets: walletUseCases,
     expenses: expenseUseCases,
     close: async () => {
