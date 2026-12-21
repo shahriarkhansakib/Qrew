@@ -51,11 +51,12 @@ describe('Invoice templates', () => {
     return error;
   }
 
-  async function seed(options: { enableTemplates?: boolean } = {}) {
+  async function seed(options: { enableTemplates?: boolean; slug?: string } = {}) {
+    const slug = options.slug ?? 'acme';
     const { authzRepo, tenancyRepo, userDirectory, passwordHasher, officeModuleRepo } =
       harness.container;
     const roles = await authzRepo.ensureSystemRolesSeeded();
-    const tenant = await tenancyRepo.insertTenant({ name: 'acme', slug: 'acme' });
+    const tenant = await tenancyRepo.insertTenant({ name: slug, slug });
     const [north, south] = await Promise.all(
       ['north', 'south'].map((office) =>
         tenancyRepo.insertOffice({ tenantId: tenant.id, name: office, slug: office }),
@@ -63,7 +64,7 @@ describe('Invoice templates', () => {
     );
     if (!north || !south) throw new Error('offices were not seeded');
 
-    const email = 'owner@acme.test';
+    const email = `owner@${slug}.test`;
     const user = await userDirectory.provisionVerifiedCredentialUser({
       email,
       name: 'Owner',
@@ -379,6 +380,39 @@ describe('Invoice templates', () => {
     });
   });
 
+  describe('concurrency', () => {
+    const statuses = async (requests: Promise<Response>[]) =>
+      (await Promise.all(requests)).map((r) => r.status).sort();
+
+    it('lets one of two racing saves, publishes and creates win', async () => {
+      const seeded = await seed();
+      const created = await createTemplate(seeded, 'INV');
+      expect(
+        await statuses(['1', '2'].map((q) => saveDraft(seeded, created, withRow(created, q)))),
+      ).toEqual([200, 409]);
+
+      const saved = await templateFrom(
+        await request(seeded.cookie, 'GET', `${seeded.url}/${created.id}`),
+      );
+      expect(await statuses([publish(seeded, saved), publish(seeded, saved)])).toEqual([201, 409]);
+
+      const create = () =>
+        request(seeded.cookie, 'POST', seeded.url, { name: 'Twin', code: 'TWIN' });
+      expect(await statuses([create(), create()])).toEqual([201, 409]);
+    });
+
+    it('saves more drafts at once than the pool has connections', async () => {
+      const seeded = await seed();
+      const templates: Template[] = [];
+      for (let i = 0; i < 14; i += 1) {
+        templates.push(await createTemplate(seeded, `T${i}`));
+      }
+      expect(await statuses(templates.map((t) => saveDraft(seeded, t, withRow(t, '1'))))).toEqual(
+        templates.map(() => 200),
+      );
+    });
+  });
+
   describe('errors', () => {
     it('refuses a stale lock version', async () => {
       const seeded = await seed();
@@ -439,6 +473,27 @@ describe('Invoice templates', () => {
       );
       await expectError(await request(seeded.cookie, 'POST', `${other}/publish`, lock), 404, code);
       await expectError(await request(seeded.cookie, 'POST', `${other}/archive`), 404, code);
+      await expectError(await request(seeded.cookie, 'POST', `${other}/restore`), 404, code);
+      await expectError(
+        await request(seeded.cookie, 'PATCH', other, { name: 'Stolen' }),
+        404,
+        code,
+      );
+      await expectError(
+        await request(seeded.cookie, 'PUT', `${other}/numbering`, created.numbering),
+        404,
+        code,
+      );
+      await expectError(
+        await request(seeded.cookie, 'GET', `${other}/numbering/preview`),
+        404,
+        code,
+      );
+      await expectError(
+        await request(seeded.cookie, 'GET', `${other}/versions/1`),
+        404,
+        'INVOICE_TEMPLATE_VERSION_NOT_FOUND',
+      );
       await expectError(
         await request(seeded.cookie, 'POST', seeded.southUrl, {
           name: 'Stolen',
@@ -448,6 +503,47 @@ describe('Invoice templates', () => {
         404,
         code,
       );
+    });
+
+    it('keeps tenants apart', async () => {
+      const seeded = await seed();
+      const created = await createTemplate(seeded, 'INV');
+      const rival = await seed({ slug: 'rival' });
+
+      await expectError(
+        await request(rival.cookie, 'GET', `${seeded.url}/${created.id}`),
+        403,
+        'FORBIDDEN',
+      );
+      await expectError(
+        await request(rival.cookie, 'GET', `${rival.url}/${created.id}`),
+        404,
+        'INVOICE_TEMPLATE_NOT_FOUND',
+      );
+    });
+
+    it('asks each route for its own permission', async () => {
+      const seeded = await seed();
+      const created = await createTemplate(seeded, 'INV');
+      const one = `${seeded.url}/${created.id}`;
+      const reader = await seedMember(seeded, 'reader', ['office.invoice_template.read']);
+      const routes: [string, Method, string, unknown][] = [
+        ['create', 'POST', seeded.url, { name: 'New', code: 'NEW' }],
+        ['layout', 'PATCH', one, { name: 'Renamed' }],
+        ['publish', 'POST', `${one}/publish`, { lockVersion: 0 }],
+        ['numbering', 'PUT', `${one}/numbering`, created.numbering],
+        ['numbering', 'GET', `${one}/numbering/preview`, undefined],
+        ['archive', 'POST', `${one}/archive`, undefined],
+        ['archive', 'POST', `${one}/restore`, undefined],
+      ];
+      for (const [index, [key, method, path, body]] of routes.entries()) {
+        await expectError(await request(reader, method, path, body), 403, 'FORBIDDEN');
+        const holder = await seedMember(seeded, `holder_${index}`, [
+          `office.invoice_template.${key}`,
+        ]);
+        const allowed = await request(holder, method, path, body);
+        expect([method, path, allowed.ok]).toEqual([method, path, true]);
+      }
     });
 
     it('refuses other kinds, and everything when the module is off', async () => {

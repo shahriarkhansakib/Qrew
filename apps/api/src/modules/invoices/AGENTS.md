@@ -19,7 +19,7 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 ## How
 
 - Routes authorize the permission, then `requireModule('invoice_templates')`. A draft save needs one permission per changed part: header table `header_fields`; rows, charges and every formula (column, subtotal, grand total) `rows`; reserved rows `reserved_items`; columns, sections, constants and total label `layout`. Removing a column is `layout` only.
-- Template writes take one advisory lock per office, so the code, default and number checks cannot race. Each write and its audit log share that transaction.
+- Template writes take one advisory lock per office, so the code, default and number checks cannot race. Each write and its audit log share that transaction. Do not query on another connection inside it (the draft permissions are checked before): the pool can run dry.
 - A draft may hold formula errors (`problems` in the response); publish answers `422` with all of them, and `409 NOTHING_TO_PUBLISH` when the draft equals the latest version.
 - Counters are `invoice_template:<id>:draft` and `:issued`, `{PREFIX}` is the code. Creating, changing a code or saving numbering answers `409 INVOICE_NUMBER_FORMAT_CONFLICT` if another template of the office (archived too) could print the same draft or issued number. The check ignores case.
 - Publishing makes a template the default when its kind has none. Archiving clears the default; an archived template refuses draft saves, publishing and becoming default, but its name, code and numbering stay editable.

@@ -75,5 +75,11 @@ export function changedDraftParts(before: InvoiceDocument, after: InvoiceDocumen
   if (!isDeepStrictEqual(layoutOf(before), layoutOf(after))) {
     parts.push('layout');
   }
+  // Only empty cells were added or dropped: the list they are in decides.
+  if (parts.length === 0 && !isDeepStrictEqual(before, after)) {
+    parts.push(
+      isDeepStrictEqual(before.reservedRows, after.reservedRows) ? 'rows' : 'reserved_items',
+    );
+  }
   return parts;
 }

@@ -166,6 +166,34 @@ describe('changedDraftParts', () => {
       expect(changedDraftParts(doc, removed)).toEqual(['layout']);
     });
 
+    it('claims an empty cell added to a list for that list', () => {
+      const blankCell = (row: { cells: Record<string, string> } | undefined) => {
+        if (row) row.cells[doc.columns[1]?.id ?? ''] = '';
+      };
+      const inSection = edited(doc, (d) => blankCell(d.sections[0]?.rows[0]));
+      const inReserved = edited(doc, (d) => blankCell(d.reservedRows[0]));
+      expect(changedDraftParts(doc, inSection)).toEqual(['rows']);
+      expect(changedDraftParts(doc, inReserved)).toEqual(['reserved_items']);
+    });
+
+    it('sees a row moved into the reserved rows, and an empty section as layout', () => {
+      const moved = edited(doc, (d) => {
+        d.reservedRows.push(...(d.sections[0]?.rows.splice(0, 1) ?? []));
+      });
+      const added = edited(doc, (d) => {
+        d.sections.push({
+          id: generateId(),
+          title: 'More',
+          rows: [],
+          charges: [],
+          baseId: generateId(),
+          subtotal: { label: 'Subtotal', formula: null },
+        });
+      });
+      expect(changedDraftParts(doc, moved)).toEqual(['rows', 'reserved_items']);
+      expect(changedDraftParts(doc, added)).toEqual(['layout']);
+    });
+
     it('needs rows as well as layout to remove a section that has rows', () => {
       const removed = edited(doc, (d) => {
         d.sections = [];

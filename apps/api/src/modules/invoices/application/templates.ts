@@ -236,23 +236,30 @@ export class InvoiceTemplatesService {
     });
   }
 
+  /**
+   * Permissions are checked before the locked transaction: the authorization engine reads on its
+   * own connection, and waiting for one while holding the lock can exhaust the pool. Only a draft
+   * save changes the document, and it bumps `lockVersion`, so the diff still holds inside.
+   */
   async saveDraft(
     decision: InvoiceOfficeDecision,
     templateId: string,
     request: UpdateInvoiceTemplateDraftRequest,
     requirePermission: RequirePermission,
   ): Promise<InvoiceTemplateDto> {
+    const seen = await this.require(decision, templateId);
+    assertActive(seen);
+    assertLockVersion(seen, request.lockVersion);
+    const parts = changedDraftParts(seen.document, request.document);
+    for (const part of parts) {
+      await requirePermission(DRAFT_PART_PERMISSIONS[part]);
+    }
     return this.write(decision, async (tx) => {
       const existing = await this.require(decision, templateId, tx);
       assertActive(existing);
       assertLockVersion(existing, request.lockVersion);
       if (isDeepStrictEqual(existing.document, request.document)) {
         return toTemplateDto(existing);
-      }
-      const parts = changedDraftParts(existing.document, request.document);
-      // A difference no part claims (an empty cell added or dropped) still needs a permission.
-      for (const part of parts.length > 0 ? parts : (['rows'] as const)) {
-        await requirePermission(DRAFT_PART_PERMISSIONS[part]);
       }
       const saved = await this.update(
         decision,
