@@ -1,21 +1,29 @@
 # `modules/invoices` — Agent Guide
 
-The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices.md) §2). So far only the shared foundation exists: tables, contracts, permissions and module keys. There are no routes and no business logic yet.
+The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices.md) §2). Invoice templates have their API; invoices so far have only tables, contracts and permissions.
 
 ## What
 
+- Templates API under `/api/v1/tenants/{tenantId}/offices/{officeId}/invoice-templates` ([http/template-routes.ts](http/template-routes.ts)): list, get, versions, create or duplicate, save the draft, patch, publish, numbering and its preview, archive, restore. No delete.
+- [application/templates.ts](application/templates.ts): `InvoiceTemplatesService`. [domain/](domain/): the draft diff, blank and copied documents, the number-format overlap check.
 - [infrastructure/schema.ts](infrastructure/schema.ts):
   - `invoice_templates`: kind, `code` (unique per office ignoring case), the working-draft `document` with `lock_version`, `latest_version_no`, `numbering`, default terms and due days, at most one `is_default` per office and kind.
   - `invoice_template_versions`: published documents, numbered per template. Never updated.
   - `invoices`: pinned template version, status `draft | issued | void`, `draft_number` / `issued_number` (each unique per office), client or typed recipient, `document`, `header_values`, `computed_snapshot`, totals and dates.
   - `invoice_revisions`: append-only; `0` is the invoice as issued, later ones need a reason.
 - Contracts: `packages/contracts/src/invoices.ts` (`InvoiceDocumentSchema`, `ComputedInvoiceSchema`, DTOs and requests).
-- [domain/document-contract.test.ts](domain/document-contract.test.ts) and `invoice-tables.integration.test.ts`.
+- Tests: `domain/*.test.ts`, `invoice-tables.integration.test.ts`, `invoice-templates.integration.test.ts`.
 - Permissions: the `Invoices` catalog group (`office.invoice.*`, `office.invoice_template.*`). `tenant_owner` and `tenant_admin` hold all; `office_manager` the three read/export keys; `office_member` none. The `office.invoice_template.*` keys also need the `office_config` module.
 - Module keys: `invoices` (no dependencies) and `invoice_templates` (depends on `office_config` and `invoices`).
 
 ## How
 
+- Routes authorize the permission, then `requireModule('invoice_templates')`. A draft save needs one permission per changed part: header table `header_fields`; rows, charges and every formula (column, subtotal, grand total) `rows`; reserved rows `reserved_items`; columns, sections, constants and total label `layout`. Removing a column is `layout` only.
+- Template writes take one advisory lock per office, so the code, default and number checks cannot race. Each write and its audit log share that transaction.
+- A draft may hold formula errors (`problems` in the response); publish answers `422` with all of them, and `409 NOTHING_TO_PUBLISH` when the draft equals the latest version.
+- Counters are `invoice_template:<id>:draft` and `:issued`, `{PREFIX}` is the code. Creating, changing a code or saving numbering answers `409 INVOICE_NUMBER_FORMAT_CONFLICT` if another template of the office (archived too) could print the same draft or issued number. The check ignores case.
+- Publishing makes a template the default when its kind has none. Archiving clears the default; an archived template refuses draft saves, publishing and becoming default, but its name, code and numbering stay editable.
+- A duplicate copies the document under new ids, the description and default terms; it gets the default numbering.
 - `InvoiceDocumentSchema` checks structure only (caps, unique ids, header grid, one `amount` column, cells naming real columns). Formulas are checked and computed by `@qrew/formula`; totals are computed on the server.
 - Database checks: an issued invoice has a number, issue date and snapshot; a void one has a reason and time; never both a client and a recipient name.
 - Composite `(tenant_id, office_id, ...)` foreign keys. `(template_id, template_version_id)` is one key, so an invoice cannot pin another template's version. Clients and used versions are `RESTRICT`.
@@ -25,6 +33,7 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 
 ## Why
 
+- **The overlap check compares formats, not issued numbers:** it cannot see numbers a format printed before it was changed, so issuing an invoice must still handle a unique violation.
 - **Documents as JSON:** a template is read and frozen as a whole, and an issued invoice must not change when its template does.
 - **Snapshots:** `computed_snapshot` keeps what was printed, whatever later changes to the client, template or engine.
 - **One migration for the whole engine:** the API, PDF and editor work can proceed in parallel.

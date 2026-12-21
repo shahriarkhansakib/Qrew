@@ -1,0 +1,86 @@
+import { type InvoiceNumbering, type NumberFormatPart, parseNumberFormat } from '@qrew/contracts';
+
+/** One character of a number: any of `chars`; a `repeats` one may occur again. */
+interface Atom {
+  readonly chars: string;
+  readonly repeats: boolean;
+}
+
+const DIGITS = '0123456789';
+const one = (chars: string): Atom => ({ chars, repeats: false });
+
+const literal = (text: string): Atom[] => [...text.toLowerCase()].map(one);
+const digits = (count: number): Atom[] => Array.from({ length: count }, () => one(DIGITS));
+
+function partAtoms(part: NumberFormatPart, prefix: string): Atom[] {
+  switch (part.kind) {
+    case 'literal':
+      return literal(part.text);
+    case 'prefix':
+      return literal(prefix);
+    case 'year':
+      return digits(part.digits);
+    case 'month':
+      return [one('01'), one(DIGITS)];
+    case 'seq':
+      return [...digits(part.padding - 1), { chars: DIGITS, repeats: true }];
+    case 'fileNo':
+      return [{ chars: DIGITS, repeats: true }];
+  }
+}
+
+/** Every number a format can print, as a sequence of characters. Case is ignored. */
+function atomsOf(format: string, prefix: string): Atom[] {
+  const parsed = parseNumberFormat(format);
+  if (!parsed.ok) {
+    throw new Error(parsed.error);
+  }
+  return parsed.parts.flatMap((part) => partAtoms(part, prefix));
+}
+
+/** Where a number can go after `at` atoms, and by which characters. */
+function steps(atoms: readonly Atom[], at: number): { next: number; chars: string }[] {
+  const moves: { next: number; chars: string }[] = [];
+  const last = atoms[at - 1];
+  if (last?.repeats) moves.push({ next: at, chars: last.chars });
+  const atom = atoms[at];
+  if (atom) moves.push({ next: at + 1, chars: atom.chars });
+  return moves;
+}
+
+/** Whether some text matches both: a walk over the pairs of positions. */
+function overlap(a: readonly Atom[], b: readonly Atom[]): boolean {
+  const seen = new Set<string>();
+  const queue: [number, number][] = [[0, 0]];
+  for (const [i, j] of queue) {
+    if (i === a.length && j === b.length) return true;
+    for (const left of steps(a, i)) {
+      for (const right of steps(b, j)) {
+        const key = `${left.next}:${right.next}`;
+        if (!seen.has(key) && [...left.chars].some((c) => right.chars.includes(c))) {
+          seen.add(key);
+          queue.push([left.next, right.next]);
+        }
+      }
+    }
+  }
+  return false;
+}
+
+export interface NumberedTemplate {
+  readonly code: string;
+  readonly numbering: InvoiceNumbering;
+}
+
+/**
+ * Whether two templates could ever print the same number. Draft references and issued numbers
+ * are unique separately, so each series is compared with its own kind.
+ */
+export function numberingsConflict(a: NumberedTemplate, b: NumberedTemplate): boolean {
+  return (['draft', 'issued'] as const).some((series) =>
+    overlap(
+      atomsOf(a.numbering[series].format, a.code),
+      atomsOf(b.numbering[series].format, b.code),
+    ),
+  );
+}
