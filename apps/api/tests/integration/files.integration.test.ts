@@ -501,6 +501,28 @@ describe('Files module (ops_files)', () => {
       const year = new Date().getUTCFullYear();
       expect(created.displayNumber).toBe(`JOB-${year}-001`);
     });
+
+    it('still creates files after the reset period changes', async () => {
+      const { cookie, northBase } = await seedOffice('files-edge-4');
+      await setupWorkflow(cookie, northBase);
+      const numberFrom = async (expectedVersion: number, resetPeriod: string) => {
+        const saved = await request(cookie, 'PUT', `${northBase}/modules/ops_files/config`, {
+          expectedVersion,
+          config: { numbering: { format: 'JOB-{YYYY}-{SEQ:3}', resetPeriod } },
+        });
+        expect(saved.status).toBe(200);
+        const numbers: string[] = [];
+        for (let i = 0; i < 2; i += 1) {
+          const res = await request(cookie, 'POST', `${northBase}/files`, { title: 'Job' });
+          expect(res.status).toBe(201);
+          numbers.push(FileDtoSchema.parse(await res.json()).displayNumber);
+        }
+        return numbers;
+      };
+      const year = new Date().getUTCFullYear();
+      expect(await numberFrom(0, 'never')).toEqual([`JOB-${year}-001`, `JOB-${year}-002`]);
+      expect(await numberFrom(1, 'yearly')).toEqual([`JOB-${year}-003`, `JOB-${year}-004`]);
+    });
   });
 
   describe('error cases', () => {

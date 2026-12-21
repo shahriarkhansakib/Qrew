@@ -5,7 +5,7 @@ import {
   parseNumberFormat,
   renderNumber,
 } from '@qrew/contracts';
-import { BadRequestError } from '../../../shared/errors.js';
+import { BadRequestError, ConflictError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import {
   NUMBERING_SCOPE_PATTERN,
@@ -41,6 +41,9 @@ function prepare(request: NumberingRequest) {
   };
 }
 
+/** Two queries per skipped number, so the search has to stop somewhere. */
+const MAX_ATTEMPTS = 1000;
+
 /**
  * Shared numbering for every module that numbers records.
  * Counters are keyed by office, scope and reset period, never by format.
@@ -48,19 +51,37 @@ function prepare(request: NumberingRequest) {
 export class NumberingService {
   constructor(private readonly counters: NumberingCounterRepositoryPort) {}
 
-  /** Take the next number inside the caller's transaction. A rollback does not consume it. */
+  /**
+   * Take the next number inside the caller's transaction. A rollback does not consume it, so a
+   * number that cannot be saved would come back forever: pass `isUsed` to skip used ones. After the
+   * first used number the counter jumps past the scope's highest one.
+   */
   async take(
     office: NumberingOfficeRef,
     request: NumberingRequest,
     tx: TransactionContext,
   ): Promise<TakenNumber> {
     const { parts, now, periodKey, seedFromScope } = prepare(request);
-    const seq = await this.counters.takeNext(office, request.scope, periodKey, seedFromScope, tx);
-    return {
-      seq,
-      periodKey,
-      number: renderNumber(parts, { seq, now, prefix: request.prefix, fileNo: request.fileNo }),
-    };
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+      const seq = await this.counters.takeNext(
+        office,
+        request.scope,
+        periodKey,
+        seedFromScope || attempt > 0,
+        tx,
+      );
+      const number = renderNumber(parts, {
+        seq,
+        now,
+        prefix: request.prefix,
+        fileNo: request.fileNo,
+      });
+      if (!(await request.isUsed?.(number, tx))) return { seq, periodKey, number };
+    }
+    throw new ConflictError(
+      'NUMBERS_TAKEN',
+      'The next numbers are already used; change the prefix or number format',
+    );
   }
 
   /** What the next number would be. It is not reserved: another take may get it first. */

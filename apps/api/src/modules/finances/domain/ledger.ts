@@ -155,6 +155,12 @@ export interface LedgerRepositoryPort {
     readonly totalCreditMinor: number;
     readonly collectedMinor: number;
   }>;
+  /** Whether a payment of this office already has the number. */
+  isPaymentNumberUsed(
+    office: FinanceOfficeRef,
+    number: string,
+    tx: TransactionContext,
+  ): Promise<boolean>;
   insertPayment(
     office: FinanceOfficeRef,
     payment: NewPayment,

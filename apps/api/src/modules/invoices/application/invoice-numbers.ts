@@ -1,5 +1,4 @@
 import type { InvoiceNumbering } from '@qrew/contracts';
-import { ConflictError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type { NumberingService } from '../../numbering/index.js';
 import type {
@@ -8,13 +7,9 @@ import type {
   InvoiceTemplateRecord,
 } from '../domain/invoices.js';
 
-/** Two queries per skipped number, so the search has to stop somewhere. */
-const MAX_ATTEMPTS = 1000;
-
 /**
- * Takes the template's next draft or issued number, skipping numbers an invoice already has. A
- * changed code, format or reset period can print an old number again, and because a failed insert
- * also rolls the counter back, every later attempt would fail on that same number.
+ * Takes the template's next draft or issued number, skipping numbers an invoice already has: a
+ * changed code, format or reset period can print an old number again.
  */
 export async function takeInvoiceNumber(
   deps: {
@@ -28,22 +23,17 @@ export async function takeInvoiceNumber(
   now?: Date,
 ): Promise<string> {
   const { format, resetPeriod } = template.numbering[series];
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    const { number } = await deps.numbering.take(
-      office,
-      {
-        scope: `invoice_template:${template.id}:${series}`,
-        format,
-        resetPeriod,
-        prefix: template.code,
-        ...(now ? { now } : {}),
-      },
-      tx,
-    );
-    if (!(await deps.invoices.isNumberUsed(office, series, number, tx))) return number;
-  }
-  throw new ConflictError(
-    'INVOICE_NUMBERS_TAKEN',
-    'The next numbers of this template are already used; change its code or number format',
+  const { number } = await deps.numbering.take(
+    office,
+    {
+      scope: `invoice_template:${template.id}:${series}`,
+      format,
+      resetPeriod,
+      prefix: template.code,
+      now,
+      isUsed: (candidate) => deps.invoices.isNumberUsed(office, series, candidate, tx),
+    },
+    tx,
   );
+  return number;
 }

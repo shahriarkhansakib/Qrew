@@ -338,6 +338,26 @@ describe('Finances client ledger', () => {
       expect((await pay(cookie, northBase, clientId, 100)).payment.number).toBe('RCPT/001');
     });
 
+    it('never repeats a receipt number when the reset period changes', async () => {
+      const { cookie, northBase, tenant, north } = await seedShop('acme');
+      const clientId = await createClient(cookie, northBase);
+      const numbers: string[] = [];
+      for (const resetPeriod of ['never', 'yearly']) {
+        const config = JSON.stringify({
+          numbering: { format: 'MR-{YYYY}-{SEQ:3}', resetPeriod },
+        });
+        await harness.container.db.execute(
+          sql`insert into office_module_configs (tenant_id, office_id, module_key, config, version)
+            values (${tenant.id}, ${north.id}, 'finances', ${config}::jsonb, 1)
+            on conflict (office_id, module_key) do update set config = excluded.config`,
+        );
+        for (let i = 0; i < 2; i += 1) {
+          numbers.push((await pay(cookie, northBase, clientId, 100)).payment.number);
+        }
+      }
+      expect(numbers.map((number) => number.slice(-3))).toEqual(['001', '002', '003', '004']);
+    });
+
     it('stores the optional file id and filters payments by it', async () => {
       const { cookie, northBase, tenant, north } = await seedShop('acme');
       const clientId = await createClient(cookie, northBase);

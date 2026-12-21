@@ -312,6 +312,7 @@ export class CreateOrderUseCase {
               format: numbering.format,
               resetPeriod: numbering.resetPeriod,
               prefix: numbering.prefix,
+              isUsed: (candidate) => orders.isDisplayNumberUsed(decision.scope, candidate, tx),
             },
             tx,
           )

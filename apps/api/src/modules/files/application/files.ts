@@ -220,6 +220,7 @@ export class CreateFileUseCase {
           format,
           resetPeriod: numbering?.resetPeriod ?? 'never',
           prefix: numbering?.prefix,
+          isUsed: (candidate) => this.deps.files.isDisplayNumberUsed(decision.scope, candidate, tx),
         },
         tx,
       );

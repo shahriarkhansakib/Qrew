@@ -926,6 +926,7 @@ describe('Wallets and expenses', () => {
       s: Awaited<ReturnType<typeof seedOffice>>,
       moduleKey: 'wallets' | 'expenses',
       numbering: Record<string, unknown>,
+      expectedVersion = 0,
     ) {
       const { moduleConfigRepo, db } = harness.container;
       await db.transaction(async (tx) => {
@@ -934,7 +935,7 @@ describe('Wallets and expenses', () => {
             tenantId: asTenantId(s.tenant.id),
             officeId: asOfficeId(s.office.id),
             moduleKey,
-            expectedVersion: 0,
+            expectedVersion,
             config: { numbering },
             updatedBy: null,
           },
@@ -993,6 +994,35 @@ describe('Wallets and expenses', () => {
         description: 'x',
       });
       expect(ExpenseDtoSchema.parse(await exp.json()).number).toBe('E1');
+    });
+
+    it('never repeats a number when the reset period changes', async () => {
+      const s = await seedOffice('numreset');
+      const wallet = await s.openWallet(s.staff);
+      const fuel = await s.createCategory('FUEL');
+      const numbers = { requisitions: [] as string[], expenses: [] as string[] };
+      for (const [version, resetPeriod] of ['never', 'yearly'].entries()) {
+        await setNumbering(s, 'wallets', { format: 'R-{YYYY}-{SEQ:3}', resetPeriod }, version);
+        await setNumbering(s, 'expenses', { format: 'E-{YYYY}-{SEQ:3}', resetPeriod }, version);
+        for (let i = 0; i < 2; i += 1) {
+          const requisition = await request(s.staff.cookie, 'POST', `${s.base}/requisitions`, {
+            walletId: wallet.id,
+            amountMinor: 100,
+            purpose: 'x',
+          });
+          numbers.requisitions.push(RequisitionDtoSchema.parse(await requisition.json()).number);
+          const expense = await s.spend(s.staff, {
+            walletId: wallet.id,
+            categoryId: fuel.id,
+            amountMinor: 10,
+            description: 'x',
+          });
+          numbers.expenses.push(ExpenseDtoSchema.parse(await expense.json()).number);
+        }
+      }
+      const endings = (list: string[]) => list.map((number) => number.slice(-3));
+      expect(endings(numbers.requisitions)).toEqual(['001', '002', '003', '004']);
+      expect(endings(numbers.expenses)).toEqual(['001', '002', '003', '004']);
     });
 
     it('does not use up a number when the request fails', async () => {

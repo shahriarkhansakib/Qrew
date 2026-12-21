@@ -19,6 +19,7 @@ const PAYMENT_NUMBER = { scope: 'payments', format: 'MR-{SEQ:4}' } as const;
 export async function takePaymentNumber(
   deps: NumberDeps,
   office: OfficeDecision['scope'],
+  isUsed: (number: string) => Promise<boolean>,
   tx: TransactionContext,
 ): Promise<string> {
   const entry = await deps.moduleConfig.findModuleConfig(office, 'finances', tx);
@@ -33,6 +34,7 @@ export async function takePaymentNumber(
       format: numbering?.format ?? PAYMENT_NUMBER.format,
       resetPeriod: numbering?.resetPeriod,
       prefix: numbering?.prefix,
+      isUsed,
     },
     tx,
   );

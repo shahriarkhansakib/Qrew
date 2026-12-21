@@ -123,6 +123,8 @@ export interface OrderRepositoryPort {
   ): Promise<readonly SaleVariant[]>;
   /** The office's next order number, from 1001. */
   takeOrderNumber(office: OfficeRef, tx: TransactionContext): Promise<number>;
+  /** Whether an order of this office already has the number. */
+  isDisplayNumberUsed(office: OfficeRef, number: string, tx: TransactionContext): Promise<boolean>;
   insertOrder(
     order: NewOrder,
     items: readonly NewOrderItem[],
