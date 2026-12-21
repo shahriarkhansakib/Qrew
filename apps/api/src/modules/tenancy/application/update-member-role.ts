@@ -2,15 +2,21 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../../shared/errors.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type { AuthUserLookupPort } from '../../authn/index.js';
-import type { AuthorizationDecision, AuthzRepositoryPort, TenantId } from '../../authz/index.js';
+import type {
+  AuthorizationDecision,
+  AuthzRepositoryPort,
+  TenantId,
+  TenantScopeMembershipLookupPort,
+} from '../../authz/index.js';
 import type { TenancyRepositoryPort, TenantMembershipRecord } from '../domain/tenancy.js';
 import { ensureUniversalUserForOwnerPromotion } from './promote-member-owner.js';
-import { resolveEligibleTenantRole } from './role-validation.js';
+import { assertActorCanDelegateTenantRole, resolveEligibleTenantRole } from './role-validation.js';
 
 export class UpdateMemberRoleUseCase {
   constructor(
     private readonly tenancyRepo: TenancyRepositoryPort,
     private readonly authzRepo: AuthzRepositoryPort,
+    private readonly membershipLookup: TenantScopeMembershipLookupPort,
     private readonly userDirectory: AuthUserLookupPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
@@ -25,24 +31,36 @@ export class UpdateMemberRoleUseCase {
     readonly roleId: string;
   }): Promise<TenantMembershipRecord & { readonly roleKey: string }> {
     const tenantId = input.decision.scope.tenantId;
-    const newRole = await resolveEligibleTenantRole({
-      authzRepo: this.authzRepo,
-      tenantId,
-      roleId: input.roleId,
-    });
-
-    if (newRole.key === 'tenant_owner' && input.decision.roleKey !== 'tenant_owner') {
-      throw new ForbiddenError(
-        'OWNER_DELEGATION_DENIED',
-        'Only a Tenant Owner can grant the Tenant Owner role',
-      );
-    }
-
     return this.unitOfWork.execute(async (tx) => {
       const tenant = await this.tenancyRepo.lockTenantForUpdate(tenantId, tx);
       if (!tenant) {
         throw new NotFoundError('TENANT_NOT_FOUND', 'Tenant not found');
       }
+
+      const newRole = await resolveEligibleTenantRole({
+        authzRepo: this.authzRepo,
+        tenantId,
+        roleId: input.roleId,
+        tx,
+      });
+
+      if (newRole.key === 'tenant_owner' && input.decision.roleKey !== 'tenant_owner') {
+        throw new ForbiddenError(
+          'OWNER_DELEGATION_DENIED',
+          'Only a Tenant Owner can grant the Tenant Owner role',
+        );
+      }
+
+      await assertActorCanDelegateTenantRole({
+        authzRepo: this.authzRepo,
+        membershipLookup: this.membershipLookup,
+        actorUserId: input.decision.actorUserId,
+        actorMembershipId: input.decision.actorMembershipId,
+        actorRoleKey: input.decision.roleKey,
+        tenantId,
+        targetRole: newRole,
+        tx,
+      });
 
       const systemRoles = await this.authzRepo.ensureSystemRolesSeeded(tx);
       const membership = await this.tenancyRepo.findMembershipById(

@@ -226,8 +226,10 @@ export class DrizzleTenancyRepository
   async findActiveTenantMembership(
     userId: UserId,
     tenantId: TenantId,
+    tx?: TransactionContext,
   ): Promise<ActiveTenantMembershipRecord | null> {
-    const rows = await this.db
+    const executor = resolveDbExecutor(this.db, tx);
+    const rows = await executor
       .select({
         membershipId: tenantMemberships.id,
         roleId: tenantMemberships.roleId,
@@ -247,9 +249,11 @@ export class DrizzleTenancyRepository
     const row = rows[0];
     if (!row) return null;
 
-    const additionalMap = await this.listAdditionalRolesForMemberships(tenantId, [
-      row.membershipId,
-    ]);
+    const additionalMap = await this.listAdditionalRolesForMemberships(
+      tenantId,
+      [row.membershipId],
+      tx,
+    );
     return {
       membershipId: row.membershipId,
       roleId: row.roleId,
@@ -260,8 +264,10 @@ export class DrizzleTenancyRepository
   async findActiveTenantMembershipById(
     membershipId: string,
     tenantId: TenantId,
+    tx?: TransactionContext,
   ): Promise<ActiveTenantMembershipRecord | null> {
-    const rows = await this.db
+    const executor = resolveDbExecutor(this.db, tx);
+    const rows = await executor
       .select({
         membershipId: tenantMemberships.id,
         roleId: tenantMemberships.roleId,
@@ -281,9 +287,11 @@ export class DrizzleTenancyRepository
     const row = rows[0];
     if (!row) return null;
 
-    const additionalMap = await this.listAdditionalRolesForMemberships(tenantId, [
-      row.membershipId,
-    ]);
+    const additionalMap = await this.listAdditionalRolesForMemberships(
+      tenantId,
+      [row.membershipId],
+      tx,
+    );
     return {
       membershipId: row.membershipId,
       roleId: row.roleId,
@@ -295,8 +303,10 @@ export class DrizzleTenancyRepository
     userId: UserId,
     tenantId: TenantId,
     officeId: OfficeId,
+    tx?: TransactionContext,
   ): Promise<ActiveOfficeAccessRecord | null> {
-    const rows = await this.db
+    const executor = resolveDbExecutor(this.db, tx);
+    const rows = await executor
       .select({
         membershipId: tenantMemberships.id,
         tenantRoleId: tenantMemberships.roleId,
@@ -338,9 +348,9 @@ export class DrizzleTenancyRepository
 
     const activeAssignmentId = row.officeStatus === 'active' ? row.assignmentId : null;
     const [tenantAdditionalMap, officeAdditionalMap] = await Promise.all([
-      this.listAdditionalRolesForMemberships(tenantId, [row.membershipId]),
+      this.listAdditionalRolesForMemberships(tenantId, [row.membershipId], tx),
       activeAssignmentId
-        ? this.listAdditionalRolesForOfficeAssignments(tenantId, [activeAssignmentId])
+        ? this.listAdditionalRolesForOfficeAssignments(tenantId, [activeAssignmentId], tx)
         : Promise.resolve(new Map<string, readonly string[]>()),
     ]);
 
@@ -359,8 +369,10 @@ export class DrizzleTenancyRepository
     membershipId: string,
     tenantId: TenantId,
     officeId: OfficeId,
+    tx?: TransactionContext,
   ): Promise<ActiveOfficeAccessRecord | null> {
-    const rows = await this.db
+    const executor = resolveDbExecutor(this.db, tx);
+    const rows = await executor
       .select({
         membershipId: tenantMemberships.id,
         tenantRoleId: tenantMemberships.roleId,
@@ -402,9 +414,9 @@ export class DrizzleTenancyRepository
 
     const activeAssignmentId = row.officeStatus === 'active' ? row.assignmentId : null;
     const [tenantAdditionalMap, officeAdditionalMap] = await Promise.all([
-      this.listAdditionalRolesForMemberships(tenantId, [row.membershipId]),
+      this.listAdditionalRolesForMemberships(tenantId, [row.membershipId], tx),
       activeAssignmentId
-        ? this.listAdditionalRolesForOfficeAssignments(tenantId, [activeAssignmentId])
+        ? this.listAdditionalRolesForOfficeAssignments(tenantId, [activeAssignmentId], tx)
         : Promise.resolve(new Map<string, readonly string[]>()),
     ]);
 
@@ -1217,8 +1229,10 @@ export class DrizzleTenancyRepository
   async listOfficeAssignmentsByOffice(
     tenantId: TenantId,
     officeId: OfficeId,
+    tx?: TransactionContext,
   ): Promise<readonly OfficeAssignmentRecord[]> {
-    const rows = await this.db
+    const executor = resolveDbExecutor(this.db, tx);
+    const rows = await executor
       .select()
       .from(officeAssignments)
       .where(
@@ -1637,8 +1651,10 @@ export class DrizzleTenancyRepository
   async listActiveOfficeAssignmentsForMembership(
     tenantId: TenantId,
     membershipId: string,
+    tx?: TransactionContext,
   ): Promise<readonly ActiveMembershipOfficeAssignment[]> {
-    const rows = await this.db
+    const executor = resolveDbExecutor(this.db, tx);
+    const rows = await executor
       .select({
         assignmentId: officeAssignments.id,
         officeId: officeAssignments.officeId,
@@ -1668,6 +1684,7 @@ export class DrizzleTenancyRepository
     const additionalMap = await this.listAdditionalRolesForOfficeAssignments(
       tenantId,
       rows.map((r) => r.assignmentId),
+      tx,
     );
     return rows.map((row) => ({
       officeId: asOfficeId(row.officeId),
