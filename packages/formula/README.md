@@ -12,3 +12,19 @@ const result = evaluate([
 ]);
 // { ok: true, value: { qty: '3', price: '19.99', line: '59.97' } }
 ```
+
+For a whole invoice document (the model is in `src/document.ts`):
+
+```ts
+import { computeDocument, validateDocument } from '@qrew/formula';
+
+const problems = validateDocument(template, { kind: 'general' }); // every error, with its location
+const computed = computeDocument(template, {
+  minorDigits: 2,
+  invoiceFields: { exchange_rate: '0.0091' }, // read by {{$tok:exchange_rate}}
+  headerValues: {}, // typed and client header cells, by cell id
+});
+// computed.value: header, sections, column totals, grandTotal and totalMinor
+```
+
+`renderFormula` and `parseDisplayFormula` convert between stored formulas and `[Name]` form.

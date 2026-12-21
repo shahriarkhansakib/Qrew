@@ -8,6 +8,9 @@ The shared invoice formula engine ([ADR-0010](../../docs/adr/0010-finance-and-in
 - [src/graph.ts](src/graph.ts): `TokenNode` (`row`, `column`, `section`, `constant`, `header_field`, `invoice_field`), `validateGraph` / `compileGraph` (unknown tokens, cycles with their path, reserved ids, duplicates) and the evaluation order.
 - [src/evaluate.ts](src/evaluate.ts): `evaluate(nodes, { inputs, resolveExpenseCategory })` returns decimal strings keyed by token id.
 - [src/decimal.ts](src/decimal.ts): the only `decimal.js` constructor (a private clone, `ROUND_HALF_UP`, 50 significant digits).
+- [src/document.ts](src/document.ts): structural types of an invoice document and its computed form (the Zod schema in `packages/contracts` validates; keep them in step), and `EXCHANGE_RATE_TOKEN`.
+- [src/compute.ts](src/compute.ts): `computeDocument(document, options)` returns every number of an invoice or the first `DocumentError`; `validateDocument(document, { kind })` returns every formula error with its `location`. [src/build.ts](src/build.ts) turns the document into the graph, [src/cycles.ts](src/cycles.ts) finds all cycles.
+- [src/labels.ts](src/labels.ts): `renderFormula` / `parseDisplayFormula` between `{{$tok:<id>}}` and `[Name]` (`]]` escapes a `]`).
 - Every call returns `Result<T>` with a typed `FormulaErrorCode` ([src/errors.ts](src/errors.ts)); user input never throws and never yields `Infinity`.
 
 ## How
@@ -16,6 +19,8 @@ The shared invoice formula engine ([ADR-0010](../../docs/adr/0010-finance-and-in
 - Rounding happens only on a node with `minorDigits` (half-up, ties away from zero); dependents read the rounded value. Everything else stays exact. Money values are strings, never numbers.
 - Formulas store stable token ids. `label` is display-only and ignored by the engine.
 - `EXP_<TOKEN>` ids are the reserved expense-category kind: they are not graph nodes and resolve through `resolveExpenseCategory`; without it, evaluation fails with `EXPENSE_RESOLVER_MISSING`.
+- In a document, a column id in a row or column formula means that row's cell; a row formula sets the amount cell and wins over the column formula. A row id is its amount, `baseId` the rows of a section, the section id its subtotal. Serial numbers run across sections. Reserved rows are validated but not computed.
+- Graph node ids are internal (`n0`, ...), so per-row expansion never lengthens a formula; errors are mapped back to document ids. Automatic sums are chunked so they stay under `MAX_FORMULA_LENGTH`.
 - Evaluation is iterative (Kahn order); formula length and nesting depth are capped. Tests live next to the code in happy / edge / error sections: `pnpm --filter @qrew/formula test`.
 - Any change here must be re-copied into wiring in the same release, or live previews will drift from the API.
 
