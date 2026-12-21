@@ -1,0 +1,525 @@
+import { isDeepStrictEqual } from 'node:util';
+import {
+  AVAILABLE_INVOICE_KINDS,
+  type CreateInvoiceTemplateRequest,
+  DEFAULT_INVOICE_NUMBERING,
+  type InvoiceDocument,
+  type InvoiceKind,
+  type InvoiceNumbering,
+  type InvoiceNumberPreviewDto,
+  type InvoiceTemplateDto,
+  type InvoiceTemplateListDto,
+  type InvoiceTemplateListItemDto,
+  type InvoiceTemplateVersionDto,
+  type InvoiceTemplateVersionListDto,
+  type InvoiceTemplateVersionListItemDto,
+  numberFormatNeedsFileNo,
+  type PublishInvoiceTemplateRequest,
+  parseNumberFormat,
+  type UpdateInvoiceTemplateDraftRequest,
+  type UpdateInvoiceTemplateRequest,
+} from '@qrew/contracts';
+import { validateDocument } from '@qrew/formula';
+import type { AuditLogPort } from '../../../shared/audit.js';
+import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
+import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import {
+  type AuthorizationDecision,
+  type OfficeId,
+  PERMISSIONS,
+  type Permission,
+  type TenantId,
+} from '../../authz/index.js';
+import type { NumberingService } from '../../numbering/index.js';
+import { blankInvoiceDocument, copyInvoiceDocument, problemPath } from '../domain/documents.js';
+import { changedDraftParts, type DraftPart } from '../domain/draft-changes.js';
+import { numberingsConflict } from '../domain/number-overlap.js';
+import type {
+  InvoiceTemplatePatch,
+  InvoiceTemplateRecord,
+  InvoiceTemplatesRepositoryPort,
+  InvoiceTemplateVersionRecord,
+} from '../domain/templates.js';
+
+export type InvoiceOfficeDecision = AuthorizationDecision<{
+  readonly kind: 'office';
+  readonly tenantId: TenantId;
+  readonly officeId: OfficeId;
+}>;
+
+/** Rejects (`403`) unless the caller holds the permission in this office. */
+export type RequirePermission = (permission: Permission) => Promise<unknown>;
+
+export interface InvoiceTemplatesUseCaseDeps {
+  readonly templates: InvoiceTemplatesRepositoryPort;
+  readonly numbering: Pick<NumberingService, 'previewNext'>;
+  readonly unitOfWork: UnitOfWorkPort;
+  readonly auditLog: AuditLogPort;
+}
+
+const DRAFT_PART_PERMISSIONS: Record<DraftPart, Permission> = {
+  header_fields: PERMISSIONS.OFFICE_INVOICE_TEMPLATE_HEADER_FIELDS,
+  rows: PERMISSIONS.OFFICE_INVOICE_TEMPLATE_ROWS,
+  reserved_items: PERMISSIONS.OFFICE_INVOICE_TEMPLATE_RESERVED_ITEMS,
+  layout: PERMISSIONS.OFFICE_INVOICE_TEMPLATE_LAYOUT,
+};
+
+function templateNotFound(): NotFoundError {
+  return new NotFoundError('INVOICE_TEMPLATE_NOT_FOUND', 'Invoice template was not found');
+}
+
+function assertActive(template: InvoiceTemplateRecord): void {
+  if (template.status === 'archived') {
+    throw new ConflictError('RECORD_ARCHIVED', 'This invoice template is archived');
+  }
+}
+
+function assertLockVersion(template: InvoiceTemplateRecord, lockVersion: number): void {
+  if (template.lockVersion !== lockVersion) {
+    throw new ConflictError(
+      'STALE_LOCK_VERSION',
+      'The draft changed since you loaded it. Reload and try again',
+    );
+  }
+}
+
+function problemsOf(kind: InvoiceKind, document: InvoiceDocument) {
+  return validateDocument(document, { kind }).map(({ code, message, location }) => ({
+    code,
+    message,
+    location,
+  }));
+}
+
+function toListItemDto(t: InvoiceTemplateRecord): InvoiceTemplateListItemDto {
+  return {
+    id: t.id,
+    kind: t.kind,
+    name: t.name,
+    code: t.code,
+    description: t.description,
+    status: t.status,
+    isDefault: t.isDefault,
+    latestVersionNo: t.latestVersionNo,
+    lockVersion: t.lockVersion,
+    createdAt: t.createdAt.toISOString(),
+    updatedAt: t.updatedAt.toISOString(),
+  };
+}
+
+function toTemplateDto(t: InvoiceTemplateRecord): InvoiceTemplateDto {
+  return {
+    ...toListItemDto(t),
+    document: t.document,
+    numbering: t.numbering,
+    defaultPaymentTerms: t.defaultPaymentTerms,
+    defaultDueDays: t.defaultDueDays,
+    problems: problemsOf(t.kind, t.document),
+  };
+}
+
+function toVersionListItemDto(v: InvoiceTemplateVersionRecord): InvoiceTemplateVersionListItemDto {
+  return {
+    id: v.id,
+    templateId: v.templateId,
+    versionNo: v.versionNo,
+    note: v.note,
+    publishedBy: v.publishedBy,
+    publishedAt: v.publishedAt.toISOString(),
+  };
+}
+
+function toVersionDto(v: InvoiceTemplateVersionRecord): InvoiceTemplateVersionDto {
+  return { ...toVersionListItemDto(v), document: v.document };
+}
+
+/** One lock per office, so the code, default and number-format checks cannot race each other. */
+function officeLockKey(officeId: string): number {
+  let hash = 0x811c9dc5;
+  for (const char of `invoice_templates:${officeId}`) {
+    hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+  }
+  return hash | 0;
+}
+
+export class InvoiceTemplatesService {
+  constructor(private readonly deps: InvoiceTemplatesUseCaseDeps) {}
+
+  async list(decision: InvoiceOfficeDecision): Promise<InvoiceTemplateListDto> {
+    const templates = await this.deps.templates.listTemplates(decision.scope);
+    return { items: templates.map(toListItemDto) };
+  }
+
+  async get(decision: InvoiceOfficeDecision, templateId: string): Promise<InvoiceTemplateDto> {
+    return toTemplateDto(await this.require(decision, templateId));
+  }
+
+  async listVersions(
+    decision: InvoiceOfficeDecision,
+    templateId: string,
+  ): Promise<InvoiceTemplateVersionListDto> {
+    await this.require(decision, templateId);
+    const versions = await this.deps.templates.listVersions(decision.scope, templateId);
+    return { items: versions.map(toVersionListItemDto) };
+  }
+
+  async getVersion(
+    decision: InvoiceOfficeDecision,
+    templateId: string,
+    versionNo: number,
+  ): Promise<InvoiceTemplateVersionDto> {
+    const version = await this.deps.templates.findVersion(decision.scope, templateId, versionNo);
+    if (!version) {
+      throw new NotFoundError('INVOICE_TEMPLATE_VERSION_NOT_FOUND', 'Version was not found');
+    }
+    return toVersionDto(version);
+  }
+
+  /** The next numbers as they would print. Nothing is consumed. */
+  async previewNumbers(
+    decision: InvoiceOfficeDecision,
+    templateId: string,
+  ): Promise<InvoiceNumberPreviewDto> {
+    const template = await this.require(decision, templateId);
+    const preview = async (series: keyof InvoiceNumbering) => {
+      const { format, resetPeriod } = template.numbering[series];
+      const next = await this.deps.numbering.previewNext(decision.scope, {
+        scope: `invoice_template:${template.id}:${series}`,
+        format,
+        resetPeriod,
+        prefix: template.code,
+      });
+      return next.number;
+    };
+    return { draft: await preview('draft'), issued: await preview('issued') };
+  }
+
+  async create(
+    decision: InvoiceOfficeDecision,
+    request: CreateInvoiceTemplateRequest,
+  ): Promise<InvoiceTemplateDto> {
+    if (!(AVAILABLE_INVOICE_KINDS as readonly InvoiceKind[]).includes(request.kind)) {
+      throw new ValidationError('Only general templates can be created for now', [
+        { field: 'kind', message: `${request.kind} templates are not available yet` },
+      ]);
+    }
+    return this.write(decision, async (tx) => {
+      const source = request.sourceTemplateId
+        ? await this.require(decision, request.sourceTemplateId, tx)
+        : null;
+      // A copy gets the default formats: the source's own could print the source's numbers.
+      await this.assertCodeAndNumbersFree(
+        decision,
+        { id: null, code: request.code, numbering: DEFAULT_INVOICE_NUMBERING },
+        tx,
+      );
+      const created = await this.deps.templates.insertTemplate(
+        {
+          tenantId: decision.scope.tenantId,
+          officeId: decision.scope.officeId,
+          kind: request.kind,
+          name: request.name,
+          code: request.code,
+          description: request.description ?? source?.description ?? '',
+          document: source ? copyInvoiceDocument(source.document) : blankInvoiceDocument(),
+          numbering: DEFAULT_INVOICE_NUMBERING,
+          defaultPaymentTerms: source?.defaultPaymentTerms ?? null,
+          defaultDueDays: source?.defaultDueDays ?? null,
+        },
+        tx,
+      );
+      await this.audit(decision, 'create', created.id, tx, {
+        code: created.code,
+        ...(source ? { sourceTemplateId: source.id } : {}),
+      });
+      return toTemplateDto(created);
+    });
+  }
+
+  /**
+   * Permissions are checked before the locked transaction: the authorization engine reads on its
+   * own connection, and waiting for one while holding the lock can exhaust the pool. Only a draft
+   * save changes the document, and it bumps `lockVersion`, so the diff still holds inside.
+   */
+  async saveDraft(
+    decision: InvoiceOfficeDecision,
+    templateId: string,
+    request: UpdateInvoiceTemplateDraftRequest,
+    requirePermission: RequirePermission,
+  ): Promise<InvoiceTemplateDto> {
+    const seen = await this.require(decision, templateId);
+    assertActive(seen);
+    assertLockVersion(seen, request.lockVersion);
+    const parts = changedDraftParts(seen.document, request.document);
+    for (const part of parts) {
+      await requirePermission(DRAFT_PART_PERMISSIONS[part]);
+    }
+    return this.write(decision, async (tx) => {
+      const existing = await this.require(decision, templateId, tx);
+      assertActive(existing);
+      assertLockVersion(existing, request.lockVersion);
+      if (isDeepStrictEqual(existing.document, request.document)) {
+        return toTemplateDto(existing);
+      }
+      const saved = await this.update(
+        decision,
+        templateId,
+        { document: request.document, lockVersion: existing.lockVersion + 1 },
+        tx,
+      );
+      await this.audit(decision, 'update_draft', templateId, tx, {
+        changed: parts,
+        lockVersion: saved.lockVersion,
+      });
+      return toTemplateDto(saved);
+    });
+  }
+
+  async updateDetails(
+    decision: InvoiceOfficeDecision,
+    templateId: string,
+    request: UpdateInvoiceTemplateRequest,
+  ): Promise<InvoiceTemplateDto> {
+    return this.write(decision, async (tx) => {
+      const existing = await this.require(decision, templateId, tx);
+      if (request.isDefault) {
+        assertActive(existing);
+        if (existing.latestVersionNo === 0) {
+          throw new ConflictError(
+            'TEMPLATE_NOT_PUBLISHED',
+            'Publish the template before making it the default',
+          );
+        }
+      }
+      if (request.code !== undefined && request.code !== existing.code) {
+        await this.assertCodeAndNumbersFree(
+          decision,
+          { id: templateId, code: request.code, numbering: existing.numbering },
+          tx,
+        );
+      }
+      if (request.isDefault && !existing.isDefault) {
+        const current = await this.findDefault(decision, existing.kind, tx);
+        if (current) {
+          await this.update(decision, current.id, { isDefault: false }, tx);
+        }
+      }
+      const saved = await this.update(
+        decision,
+        templateId,
+        {
+          ...(request.name !== undefined ? { name: request.name } : {}),
+          ...(request.code !== undefined ? { code: request.code } : {}),
+          ...(request.description !== undefined ? { description: request.description } : {}),
+          ...(request.defaultPaymentTerms !== undefined
+            ? { defaultPaymentTerms: request.defaultPaymentTerms }
+            : {}),
+          ...(request.defaultDueDays !== undefined
+            ? { defaultDueDays: request.defaultDueDays }
+            : {}),
+          ...(request.isDefault !== undefined ? { isDefault: request.isDefault } : {}),
+        },
+        tx,
+      );
+      await this.audit(decision, 'update', templateId, tx, { fields: Object.keys(request) });
+      return toTemplateDto(saved);
+    });
+  }
+
+  async publish(
+    decision: InvoiceOfficeDecision,
+    templateId: string,
+    request: PublishInvoiceTemplateRequest,
+  ): Promise<InvoiceTemplateVersionDto> {
+    return this.write(decision, async (tx) => {
+      const existing = await this.require(decision, templateId, tx);
+      assertActive(existing);
+      assertLockVersion(existing, request.lockVersion);
+      const problems = problemsOf(existing.kind, existing.document);
+      if (problems.length > 0) {
+        throw new ValidationError(
+          'Fix the problems in the draft before publishing',
+          problems.map((p) => ({
+            field: problemPath(p.location),
+            message: p.message,
+            code: p.code,
+          })),
+        );
+      }
+      if (existing.latestVersionNo > 0) {
+        const latest = await this.deps.templates.findVersion(
+          decision.scope,
+          templateId,
+          existing.latestVersionNo,
+          tx,
+        );
+        if (latest && isDeepStrictEqual(latest.document, existing.document)) {
+          throw new ConflictError('NOTHING_TO_PUBLISH', 'The draft has not changed');
+        }
+      }
+      const version = await this.deps.templates.insertVersion(
+        {
+          tenantId: decision.scope.tenantId,
+          officeId: decision.scope.officeId,
+          templateId,
+          versionNo: existing.latestVersionNo + 1,
+          document: existing.document,
+          note: request.note ?? null,
+          publishedBy: decision.actorMembershipId,
+        },
+        tx,
+      );
+      const becomesDefault = !(await this.findDefault(decision, existing.kind, tx));
+      await this.update(
+        decision,
+        templateId,
+        {
+          latestVersionNo: version.versionNo,
+          ...(becomesDefault ? { isDefault: true } : {}),
+        },
+        tx,
+      );
+      await this.audit(decision, 'publish', templateId, tx, { versionNo: version.versionNo });
+      return toVersionDto(version);
+    });
+  }
+
+  async saveNumbering(
+    decision: InvoiceOfficeDecision,
+    templateId: string,
+    numbering: InvoiceNumbering,
+  ): Promise<InvoiceTemplateDto> {
+    return this.write(decision, async (tx) => {
+      const existing = await this.require(decision, templateId, tx);
+      for (const series of ['draft', 'issued'] as const) {
+        const parsed = parseNumberFormat(numbering[series].format);
+        if (existing.kind !== 'file' && parsed.ok && numberFormatNeedsFileNo(parsed.parts)) {
+          throw new ValidationError('{FILE_NO} is only for file templates', [
+            { field: `${series}.format`, message: '{FILE_NO} is only for file templates' },
+          ]);
+        }
+      }
+      await this.assertCodeAndNumbersFree(
+        decision,
+        { id: templateId, code: existing.code, numbering },
+        tx,
+      );
+      const saved = await this.update(decision, templateId, { numbering }, tx);
+      await this.audit(decision, 'numbering', templateId, tx, { numbering });
+      return toTemplateDto(saved);
+    });
+  }
+
+  /** Archiving also clears the default. Repeating either call changes nothing. */
+  async setStatus(
+    decision: InvoiceOfficeDecision,
+    templateId: string,
+    status: InvoiceTemplateRecord['status'],
+  ): Promise<InvoiceTemplateDto> {
+    return this.write(decision, async (tx) => {
+      const existing = await this.require(decision, templateId, tx);
+      if (existing.status === status) {
+        return toTemplateDto(existing);
+      }
+      const saved = await this.update(
+        decision,
+        templateId,
+        { status, ...(status === 'archived' ? { isDefault: false } : {}) },
+        tx,
+      );
+      const action = status === 'archived' ? 'archive' : 'restore';
+      await this.audit(decision, action, templateId, tx, {});
+      return toTemplateDto(saved);
+    });
+  }
+
+  private write<T>(
+    decision: InvoiceOfficeDecision,
+    work: (tx: TransactionContext) => Promise<T>,
+  ): Promise<T> {
+    return this.deps.unitOfWork.executeWithAdvisoryLock(
+      officeLockKey(decision.scope.officeId),
+      work,
+    );
+  }
+
+  private async require(
+    decision: InvoiceOfficeDecision,
+    templateId: string,
+    tx?: TransactionContext,
+  ): Promise<InvoiceTemplateRecord> {
+    const template = await this.deps.templates.findTemplate(decision.scope, templateId, tx);
+    if (!template) {
+      throw templateNotFound();
+    }
+    return template;
+  }
+
+  private async update(
+    decision: InvoiceOfficeDecision,
+    templateId: string,
+    patch: InvoiceTemplatePatch,
+    tx: TransactionContext,
+  ): Promise<InvoiceTemplateRecord> {
+    const saved = await this.deps.templates.updateTemplate(decision.scope, templateId, patch, tx);
+    if (!saved) {
+      throw templateNotFound();
+    }
+    return saved;
+  }
+
+  private async findDefault(
+    decision: InvoiceOfficeDecision,
+    kind: InvoiceKind,
+    tx: TransactionContext,
+  ): Promise<InvoiceTemplateRecord | undefined> {
+    const templates = await this.deps.templates.listTemplates(decision.scope, tx);
+    return templates.find((t) => t.kind === kind && t.isDefault);
+  }
+
+  /** Numbers are unique per office, so no other template, archived or not, may print the same. */
+  private async assertCodeAndNumbersFree(
+    decision: InvoiceOfficeDecision,
+    candidate: { id: string | null; code: string; numbering: InvoiceNumbering },
+    tx: TransactionContext,
+  ): Promise<void> {
+    const templates = await this.deps.templates.listTemplates(decision.scope, tx);
+    const others = templates.filter((t) => t.id !== candidate.id);
+    if (others.some((t) => t.code.toLowerCase() === candidate.code.toLowerCase())) {
+      throw new ConflictError('TEMPLATE_CODE_TAKEN', 'Another template already uses this code');
+    }
+    const clash = others.find((t) => numberingsConflict(candidate, t));
+    if (clash) {
+      throw new ConflictError(
+        'INVOICE_NUMBER_FORMAT_CONFLICT',
+        `These number formats could print the same numbers as template ${clash.code}`,
+      );
+    }
+  }
+
+  private async audit(
+    decision: InvoiceOfficeDecision,
+    action: string,
+    templateId: string,
+    tx: TransactionContext,
+    metadata: Record<string, unknown>,
+  ): Promise<void> {
+    await this.deps.auditLog.record(
+      {
+        actorUserId: decision.actorUserId,
+        tenantId: decision.scope.tenantId,
+        officeId: decision.scope.officeId,
+        scopeType: 'office',
+        action: `office.invoice_template.${action}`,
+        targetType: 'invoice_template',
+        targetId: templateId,
+        metadata: {
+          actorKind: decision.actorKind,
+          actorMembershipId: decision.actorMembershipId,
+          ...metadata,
+        },
+      },
+      tx,
+    );
+  }
+}

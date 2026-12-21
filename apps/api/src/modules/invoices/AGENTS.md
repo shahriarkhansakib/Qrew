@@ -1,9 +1,11 @@
 # `modules/invoices` — Agent Guide
 
-The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices.md) §2). So far: draft invoices with routes and the PDF renderer. Template editing, issuing, revising, voiding and the PDF route do not exist yet.
+The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices.md) §2). So far: invoice templates and draft invoices have their API, and there is a PDF renderer. Issuing, revising, voiding and the PDF route do not exist yet.
 
 ## What
 
+- Templates API under `/api/v1/tenants/{tenantId}/offices/{officeId}/invoice-templates` ([http/template-routes.ts](http/template-routes.ts)): list, get, versions, create or duplicate, save the draft, patch, publish, numbering and its preview, archive, restore. No delete.
+- [application/templates.ts](application/templates.ts): `InvoiceTemplatesService`. [domain/](domain/): the draft diff, blank and copied documents, the number-format overlap check.
 - [infrastructure/schema.ts](infrastructure/schema.ts):
   - `invoice_templates`: kind, `code` (unique per office ignoring case), the working-draft `document` with `lock_version`, `latest_version_no`, `numbering`, default terms and due days, at most one `is_default` per office and kind.
   - `invoice_template_versions`: published documents, numbered per template. Never updated.
@@ -28,6 +30,13 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 - Preview needs only the read key, except another client (`general.update`) or a new client field in the header (`structure.sections`).
 - Drafts compute on read, so `client` header cells show the live client; only `input` header values are stored.
 - An upgrade takes the new version's document, keeps the invoice's values by row and column id (locked rows take the template's) and keeps every row the invoice added. A result over the document limits answers `409 INVOICE_UPGRADE_INVALID`.
+- **Templates:**
+  - Routes authorize the permission, then `requireModule('invoice_templates')`. A draft save needs one permission per changed part: header table `header_fields`; rows, charges and every formula (column, subtotal, grand total) `rows`; reserved rows `reserved_items`; columns, sections, constants and total label `layout`. Removing a column is `layout` only.
+  - Template writes take one advisory lock per office, so the code, default and number checks cannot race. Each write and its audit log share that transaction. Do not query on another connection inside it (the draft permissions are checked before): the pool can run dry.
+  - A draft may hold formula errors (`problems` in the response); publish answers `422` with all of them, and `409 NOTHING_TO_PUBLISH` when the draft equals the latest version.
+  - Counters are `invoice_template:<id>:draft` and `:issued`, `{PREFIX}` is the code. Creating, changing a code or saving numbering answers `409 INVOICE_NUMBER_FORMAT_CONFLICT` if another template of the office (archived too) could print the same draft or issued number. The check ignores case.
+  - Publishing makes a template the default when its kind has none. Archiving clears the default; an archived template refuses draft saves, publishing and becoming default, but its name, code and numbering stay editable.
+  - A duplicate copies the document under new ids, the description and default terms; it gets the default numbering.
 - Database checks: an issued invoice has a number, issue date and snapshot; a void one has a reason and time; never both a client and a recipient name.
 - Composite `(tenant_id, office_id, ...)` foreign keys. `(template_id, template_version_id)` is one key, so an invoice cannot pin another template's version. Clients and used versions are `RESTRICT`.
 - Every repository method takes tenant and office; writes and their audit log share one `UnitOfWork`.
@@ -39,6 +48,7 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 
 ## Why
 
+- **The overlap check compares formats, not issued numbers:** it cannot see numbers a format printed before it was changed, so issuing an invoice must still handle a unique violation.
 - **Documents as JSON:** a template is read and frozen as a whole, and an issued invoice must not change when its template does.
 - **Snapshots:** `computed_snapshot` keeps what was printed, whatever later changes to the client, template or engine.
 - **A library, no browser:** the API has 512 MB; 500 rows render in about 0.5 s (about 1 s with 20 columns).
