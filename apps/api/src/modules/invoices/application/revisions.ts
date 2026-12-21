@@ -1,0 +1,319 @@
+/** Editing an issued invoice: each saved edit is one numbered revision with a reason. */
+import { isDeepStrictEqual } from 'node:util';
+import type {
+  ComputedInvoice,
+  CreateInvoiceRevisionRequest,
+  InvoiceDifference,
+  InvoiceDto,
+  InvoiceRevisionDto,
+  InvoiceRevisionListDto,
+  InvoiceRevisionListItemDto,
+  InvoiceRevisionPreviewDto,
+  PreviewInvoiceRevisionRequest,
+} from '@qrew/contracts';
+import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
+import { PERMISSIONS } from '../../authz/index.js';
+import type { CustomerRecord } from '../../commerce/index.js';
+import { classifyInvoiceChanges } from '../domain/changes.js';
+import { frozenClient } from '../domain/compute.js';
+import type { InvoiceRecord, InvoiceRevisionRecord } from '../domain/invoices.js';
+import { describeDifferences } from '../domain/upgrade.js';
+import {
+  applyRequest,
+  assertVersion,
+  CHANGE_PERMISSIONS,
+  compute,
+  demand,
+  type InvoiceOfficeDecision,
+  type InvoiceUseCaseDeps,
+  type RequirePermission,
+  readClient,
+  readInvoice,
+  recordAudit,
+  toDto,
+} from './invoices.js';
+import { officeToday, postToLedger } from './issue.js';
+import { assertDueDate, requireComputed, requireTotalNotNegative } from './rules.js';
+
+function assertIssued(invoice: InvoiceRecord): void {
+  if (invoice.status !== 'issued') {
+    throw new ConflictError('INVOICE_NOT_ISSUED', 'Only an issued invoice can be revised');
+  }
+}
+
+function printedOf(invoice: InvoiceRecord): ComputedInvoice {
+  if (!invoice.computedSnapshot) throw new Error('An issued invoice has no snapshot');
+  return invoice.computedSnapshot;
+}
+
+/** The issued invoice with a submitted body applied; client, number and issue date stay. */
+function applyRevision(stored: InvoiceRecord, request: PreviewInvoiceRevisionRequest) {
+  if (stored.clientId && request.recipientName !== null) {
+    throw new ValidationError('Request validation failed', [
+      { field: 'recipientName', message: 'The invoice has a client; it takes no recipient name' },
+    ]);
+  }
+  const { refreshHeader: _refresh, reason: _reason, ...editable } = request;
+  const next = applyRequest(stored, {
+    ...editable,
+    clientId: stored.clientId,
+    issueDate: stored.issueDate,
+  });
+  assertDueDate(next.issueDate, next.dueDate);
+  return next;
+}
+
+/** Which keys the edit needs beyond `revise.values`, which the route already checked. */
+async function authorizeRevision(
+  stored: InvoiceRecord,
+  request: PreviewInvoiceRevisionRequest,
+  requirePermission: RequirePermission,
+): Promise<ReadonlySet<string>> {
+  const changes = classifyInvoiceChanges(stored.document, applyRevision(stored, request).document);
+  for (const change of changes) {
+    if (change === 'values') continue;
+    await demand(requirePermission, PERMISSIONS.OFFICE_INVOICE_GENERAL_REVISE_STRUCTURE);
+    await demand(requirePermission, CHANGE_PERMISSIONS[change]);
+  }
+  return changes;
+}
+
+function computeRevision(
+  stored: InvoiceRecord,
+  request: PreviewInvoiceRevisionRequest,
+  client: CustomerRecord | null,
+) {
+  const next = applyRevision(stored, request);
+  const frozen = request.refreshHeader
+    ? undefined
+    : frozenClient(stored.document, next.document, printedOf(stored));
+  return { next, result: compute(next, client, frozen) };
+}
+
+/** What a revision can edit, besides what it prints. */
+const editableOf = (invoice: InvoiceRecord) => ({
+  document: invoice.document,
+  headerValues: invoice.headerValues,
+  recipientName: invoice.recipientName,
+  dueDate: invoice.dueDate,
+  paymentTerms: invoice.paymentTerms,
+  exchangeRate: invoice.exchangeRate,
+});
+
+const FIELDS = [
+  ['billedTo', 'Billed to'],
+  ['dueDate', 'Due date'],
+  ['paymentTerms', 'Payment terms'],
+  ['exchangeRate', 'Exchange rate'],
+] as const;
+
+function fieldDifferences(
+  stored: InvoiceRecord,
+  next: InvoiceRecord,
+  computed: ComputedInvoice | null,
+): InvoiceDifference[] {
+  const printed = printedOf(stored);
+  const after = {
+    billedTo: computed ? computed.billedTo : (next.recipientName ?? printed.billedTo),
+    dueDate: next.dueDate,
+    paymentTerms: next.paymentTerms,
+    exchangeRate: next.exchangeRate,
+  };
+  return FIELDS.flatMap(([field, label]) =>
+    printed[field] === after[field]
+      ? []
+      : [
+          {
+            kind: 'changed' as const,
+            target: 'field' as const,
+            id: null,
+            label,
+            before: printed[field],
+            after: after[field],
+          },
+        ],
+  );
+}
+
+export class PreviewInvoiceRevisionUseCase {
+  constructor(private readonly deps: InvoiceUseCaseDeps) {}
+
+  async execute(input: {
+    readonly decision: InvoiceOfficeDecision;
+    readonly invoiceId: string;
+    readonly request: PreviewInvoiceRevisionRequest;
+    readonly requirePermission: RequirePermission;
+  }): Promise<InvoiceRevisionPreviewDto> {
+    const { decision, request } = input;
+    const stored = await readInvoice(this.deps, decision, input.invoiceId);
+    assertIssued(stored);
+    assertVersion(stored, request.lockVersion);
+    await authorizeRevision(stored, request, input.requirePermission);
+    const client = await readClient(this.deps, decision, stored.clientId, { choosing: false });
+    const { next, result } = computeRevision(stored, request, client);
+    const differences = describeDifferences(
+      {
+        document: stored.document,
+        headerValues: stored.headerValues,
+        computed: printedOf(stored),
+      },
+      { document: next.document, headerValues: next.headerValues, computed: result.computed },
+    );
+    return {
+      ...result,
+      differences: [...differences, ...fieldDifferences(stored, next, result.computed)],
+    };
+  }
+}
+
+export class CreateInvoiceRevisionUseCase {
+  constructor(private readonly deps: InvoiceUseCaseDeps) {}
+
+  async execute(input: {
+    readonly decision: InvoiceOfficeDecision;
+    readonly invoiceId: string;
+    readonly request: CreateInvoiceRevisionRequest;
+    readonly requirePermission: RequirePermission;
+  }): Promise<InvoiceDto> {
+    const { decision, invoiceId, request } = input;
+    const { deps } = this;
+
+    /*
+     * As on a draft save: permissions are checked before the transaction, and `lockVersion` again
+     * under the lock, so what was authorized is what gets saved.
+     */
+    const before = await readInvoice(deps, decision, invoiceId);
+    assertIssued(before);
+    assertVersion(before, request.lockVersion);
+    const changes = await authorizeRevision(before, request, input.requirePermission);
+
+    return deps.unitOfWork.execute(async (tx) => {
+      const stored = await readInvoice(deps, decision, invoiceId, tx);
+      assertIssued(stored);
+      assertVersion(stored, request.lockVersion);
+      const client = await readClient(deps, decision, stored.clientId, { choosing: false, tx });
+      const { next, result } = computeRevision(stored, request, client);
+      const computed = requireComputed(result);
+      requireTotalNotNegative(computed.totalMinor);
+      /* The snapshot was read back from JSON, so compare like with like. */
+      if (
+        isDeepStrictEqual(editableOf(stored), editableOf(next)) &&
+        isDeepStrictEqual(printedOf(stored), JSON.parse(JSON.stringify(computed)))
+      ) {
+        throw new ConflictError('INVOICE_REVISION_NO_CHANGES', 'Nothing was changed');
+      }
+
+      const revisionNo = stored.revisionNo + 1;
+      const saved = await deps.invoices.updateInvoice(
+        decision.scope,
+        invoiceId,
+        {
+          ...editableOf(next),
+          computedSnapshot: computed,
+          totalMinor: computed.totalMinor,
+          revisionNo,
+        },
+        tx,
+      );
+      await deps.invoices.insertRevision(
+        {
+          ...decision.scope,
+          invoiceId,
+          revisionNo,
+          document: saved.document,
+          computedSnapshot: computed,
+          totalMinor: computed.totalMinor,
+          reason: request.reason,
+          authorId: decision.actorMembershipId,
+        },
+        tx,
+      );
+      if (computed.totalMinor !== stored.totalMinor) {
+        const movement = {
+          clientId: stored.clientId,
+          invoiceId,
+          occurredOn: officeToday(deps),
+          reason: request.reason,
+        };
+        await postToLedger(
+          deps,
+          decision,
+          { ...movement, kind: 'charge_reversal', totalMinor: stored.totalMinor },
+          tx,
+        );
+        await postToLedger(
+          deps,
+          decision,
+          { ...movement, kind: 'charge', totalMinor: computed.totalMinor },
+          tx,
+        );
+      }
+      await recordAudit(
+        deps,
+        decision,
+        'revise',
+        saved,
+        {
+          revisionNo,
+          reason: request.reason,
+          refreshHeader: request.refreshHeader,
+          changes: [...changes],
+          previousTotalMinor: stored.totalMinor,
+        },
+        tx,
+      );
+      return toDto(deps, decision, saved, client, tx);
+    });
+  }
+}
+
+function toListItem(revision: InvoiceRevisionRecord): InvoiceRevisionListItemDto {
+  return {
+    id: revision.id,
+    invoiceId: revision.invoiceId,
+    revisionNo: revision.revisionNo,
+    reason: revision.reason,
+    totalMinor: revision.totalMinor,
+    authorId: revision.authorId,
+    createdAt: revision.createdAt.toISOString(),
+  };
+}
+
+export const revisionNotFound = () =>
+  new NotFoundError('INVOICE_REVISION_NOT_FOUND', 'The invoice has no such revision');
+
+export class ListInvoiceRevisionsUseCase {
+  constructor(private readonly deps: InvoiceUseCaseDeps) {}
+
+  async execute(input: {
+    readonly decision: InvoiceOfficeDecision;
+    readonly invoiceId: string;
+  }): Promise<InvoiceRevisionListDto> {
+    await readInvoice(this.deps, input.decision, input.invoiceId);
+    const revisions = await this.deps.invoices.listRevisions(input.decision.scope, input.invoiceId);
+    return { items: revisions.map(toListItem) };
+  }
+}
+
+export class GetInvoiceRevisionUseCase {
+  constructor(private readonly deps: InvoiceUseCaseDeps) {}
+
+  async execute(input: {
+    readonly decision: InvoiceOfficeDecision;
+    readonly invoiceId: string;
+    readonly revisionNo: number;
+  }): Promise<InvoiceRevisionDto> {
+    await readInvoice(this.deps, input.decision, input.invoiceId);
+    const revision = await this.deps.invoices.findRevision(
+      input.decision.scope,
+      input.invoiceId,
+      input.revisionNo,
+    );
+    if (!revision) throw revisionNotFound();
+    return {
+      ...toListItem(revision),
+      document: revision.document,
+      computed: revision.computedSnapshot,
+    };
+  }
+}

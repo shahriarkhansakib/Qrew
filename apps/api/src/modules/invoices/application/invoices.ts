@@ -2,6 +2,7 @@
 import {
   type ApplyInvoiceTemplateUpgradeRequest,
   AVAILABLE_INVOICE_KINDS,
+  type ComputedInvoice,
   type CreateInvoiceRequest,
   type InvoiceDocument,
   InvoiceDocumentSchema,
@@ -37,14 +38,17 @@ import {
   type OfficeRef,
   type OfficeSettingsRepositoryPort,
 } from '../../commerce/index.js';
+import type { LedgerService } from '../../finances/index.js';
 import type { NumberingService } from '../../numbering/index.js';
+import type { TenancyRepositoryPort } from '../../tenancy/index.js';
 import {
   classifyInvoiceChanges,
   findLockedRowChange,
   type InvoiceChangeKind,
   normalizeDocument,
 } from '../domain/changes.js';
-import { computeInvoice, keepInputValues } from '../domain/compute.js';
+import { computeInvoice, type FrozenClient, keepInputValues } from '../domain/compute.js';
+import type { InvoiceRendererPort, InvoiceRenderMeta } from '../domain/invoice-renderer.js';
 import type {
   InvoiceRecord,
   InvoiceRepositoryPort,
@@ -66,15 +70,22 @@ export interface InvoiceUseCaseDeps {
   readonly customers: Pick<CustomerRepositoryPort, 'findCustomer' | 'findCustomerNamesByIds'>;
   readonly officeSettings: Pick<OfficeSettingsRepositoryPort, 'findCurrency'>;
   readonly numbering: Pick<NumberingService, 'take'>;
+  readonly offices: Pick<TenancyRepositoryPort, 'findOfficeById'>;
+  readonly renderer: InvoiceRendererPort;
+  readonly ledgerService: Pick<LedgerService, 'post'>;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
+  /** The clock; replaced in tests. */
+  readonly now?: () => Date;
 }
 
 /** Throws `403` unless the actor also holds `permission` in this office. */
 export type RequirePermission = (permission: Permission) => Promise<void>;
 
 /** `values` needs only the route's own `update` key. */
-const CHANGE_PERMISSIONS: Readonly<Record<Exclude<InvoiceChangeKind, 'values'>, Permission>> = {
+export const CHANGE_PERMISSIONS: Readonly<
+  Record<Exclude<InvoiceChangeKind, 'values'>, Permission>
+> = {
   'rows.reserved': PERMISSIONS.OFFICE_INVOICE_ROWS_RESERVED,
   'rows.custom': PERMISSIONS.OFFICE_INVOICE_ROWS_CUSTOM,
   'rows.arrange': PERMISSIONS.OFFICE_INVOICE_ROWS_ARRANGE,
@@ -92,7 +103,7 @@ function assertDraft(invoice: InvoiceRecord): void {
   }
 }
 
-function assertVersion(invoice: InvoiceRecord, lockVersion: number): void {
+export function assertVersion(invoice: InvoiceRecord, lockVersion: number): void {
   if (invoice.lockVersion !== lockVersion) {
     throw new ConflictError(
       'INVOICE_VERSION_CONFLICT',
@@ -101,7 +112,7 @@ function assertVersion(invoice: InvoiceRecord, lockVersion: number): void {
   }
 }
 
-async function demand(require: RequirePermission, permission: Permission): Promise<void> {
+export async function demand(require: RequirePermission, permission: Permission): Promise<void> {
   try {
     await require(permission);
   } catch (error) {
@@ -118,7 +129,7 @@ function clientFields(document: InvoiceDocument): string[] {
   );
 }
 
-async function readInvoice(
+export async function readInvoice(
   deps: InvoiceUseCaseDeps,
   decision: InvoiceOfficeDecision,
   invoiceId: string,
@@ -130,7 +141,7 @@ async function readInvoice(
 }
 
 /** A client of this office; a newly chosen one must be active. */
-async function readClient(
+export async function readClient(
   deps: InvoiceUseCaseDeps,
   decision: InvoiceOfficeDecision,
   clientId: string | null,
@@ -151,7 +162,9 @@ async function readClient(
   return client;
 }
 
+/** An issued or void invoice says what was printed, whatever the client is called now. */
 function toListItem(invoice: InvoiceRecord, clientName: string | null): InvoiceListItemDto {
+  const snapshot = invoice.computedSnapshot;
   return {
     id: invoice.id,
     kind: invoice.kind,
@@ -161,7 +174,7 @@ function toListItem(invoice: InvoiceRecord, clientName: string | null): InvoiceL
     issuedNumber: invoice.issuedNumber,
     clientId: invoice.clientId,
     recipientName: invoice.recipientName,
-    billedTo: clientName ?? invoice.recipientName,
+    billedTo: snapshot ? snapshot.billedTo : (clientName ?? invoice.recipientName),
     totalMinor: invoice.totalMinor,
     currency: invoice.currency,
     issueDate: invoice.issueDate,
@@ -187,37 +200,84 @@ type Computable = Pick<
   | 'currency'
 >;
 
-function compute(invoice: Computable, client: CustomerRecord | null) {
+export function compute(invoice: Computable, client: CustomerRecord | null, frozen?: FrozenClient) {
   return computeInvoice({
     ...invoice,
     client,
     number: invoice.issuedNumber ?? invoice.draftNumber,
+    frozen,
   });
 }
 
-function toDto(invoice: InvoiceRecord, client: CustomerRecord | null): InvoiceDto {
+/** The stored snapshot when there is one; only an invoice without it is computed. */
+export function printedOrComputed(invoice: InvoiceRecord, client: CustomerRecord | null) {
+  return invoice.computedSnapshot
+    ? { computed: invoice.computedSnapshot, problems: [] }
+    : compute(invoice, client);
+}
+
+/** The names a PDF prints beside the computed invoice; read live. */
+export async function renderMeta(
+  deps: InvoiceUseCaseDeps,
+  decision: InvoiceOfficeDecision,
+  invoice: InvoiceRecord,
+  computed: ComputedInvoice,
+  revisionNo: number,
+  tx?: TransactionContext,
+): Promise<InvoiceRenderMeta> {
+  const { tenantId, officeId } = decision.scope;
+  const office = await deps.offices.findOfficeById(tenantId, officeId, tx);
+  const template = await deps.templates.findTemplate(decision.scope, invoice.templateId, tx);
+  if (!office || !template) throw new Error('An invoice has no office or template');
+  return {
+    officeName: office.name,
+    templateName: template.name,
+    number: invoice.issuedNumber ?? invoice.draftNumber,
+    status: invoice.status,
+    issueDate: computed.issueDate,
+    dueDate: computed.dueDate,
+    paymentTerms: computed.paymentTerms,
+    revisionNo,
+    voidReason: invoice.voidReason,
+  };
+}
+
+export async function toDto(
+  deps: InvoiceUseCaseDeps,
+  decision: InvoiceOfficeDecision,
+  invoice: InvoiceRecord,
+  client: CustomerRecord | null,
+  tx?: TransactionContext,
+): Promise<InvoiceDto> {
+  const { computed, problems } = printedOrComputed(invoice, client);
+  const pdfWarnings = computed
+    ? deps.renderer.unsupportedTextFields(
+        computed,
+        await renderMeta(deps, decision, invoice, computed, invoice.revisionNo, tx),
+      )
+    : [];
   return {
     ...toListItem(invoice, client?.name ?? null),
     templateVersionId: invoice.templateVersionId,
     templateVersionNo: invoice.templateVersionNo,
     document: invoice.document,
     headerValues: invoice.headerValues,
-    ...compute(invoice, client),
+    computed,
+    problems,
     paymentTerms: invoice.paymentTerms,
     exchangeRate: invoice.exchangeRate,
     lockVersion: invoice.lockVersion,
     voidReason: invoice.voidReason,
     voidedAt: invoice.voidedAt?.toISOString() ?? null,
     voidedBy: invoice.voidedBy,
-    /* The PDF renderer reports these once issuing and export exist. */
-    pdfWarnings: [],
+    pdfWarnings,
   };
 }
 
-function recordAudit(
+export function recordAudit(
   deps: InvoiceUseCaseDeps,
   decision: InvoiceOfficeDecision,
-  action: 'create' | 'update' | 'template_upgrade',
+  action: 'create' | 'update' | 'template_upgrade' | 'issue' | 'revise' | 'void',
   invoice: InvoiceRecord,
   metadata: Record<string, unknown>,
   tx: TransactionContext,
@@ -280,7 +340,7 @@ export class GetInvoiceUseCase {
     const client = await readClient(this.deps, input.decision, invoice.clientId, {
       choosing: false,
     });
-    return toDto(invoice, client);
+    return toDto(this.deps, input.decision, invoice, client);
   }
 }
 
@@ -367,13 +427,13 @@ export class CreateInvoiceUseCase {
         tx,
       );
       await recordAudit(this.deps, decision, 'create', invoice, { templateId: template.id }, tx);
-      return toDto(invoice, client);
+      return toDto(this.deps, decision, invoice, client, tx);
     });
   }
 }
 
 /** The stored invoice with a submitted body applied: what a save writes and a preview computes. */
-function applyRequest(stored: InvoiceRecord, request: UpdateInvoiceRequest) {
+export function applyRequest(stored: InvoiceRecord, request: UpdateInvoiceRequest) {
   const document = normalizeDocument(stored.document, request.document);
   /* The catalog is put back from the stored document, so ids are checked again. */
   const checked = InvoiceDocumentSchema.safeParse(document);
@@ -463,7 +523,7 @@ export class UpdateInvoiceUseCase {
         { changes: [...changes], previousTotalMinor: stored.totalMinor },
         tx,
       );
-      return toDto(saved, client);
+      return toDto(this.deps, decision, saved, client, tx);
     });
   }
 }
@@ -606,7 +666,7 @@ export class ApplyTemplateUpgradeUseCase {
         },
         tx,
       );
-      return toDto(saved, client);
+      return toDto(this.deps, decision, saved, client, tx);
     });
   }
 }

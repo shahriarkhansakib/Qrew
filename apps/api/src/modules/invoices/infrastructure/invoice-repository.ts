@@ -7,9 +7,19 @@ import type {
   InvoiceOfficeRef,
   InvoiceRecord,
   InvoiceRepositoryPort,
+  InvoiceRevisionRecord,
   NewInvoice,
+  NewInvoiceRevision,
 } from '../domain/invoices.js';
-import { invoices, invoiceTemplateVersions } from './schema.js';
+import { invoiceRevisions, invoices, invoiceTemplateVersions } from './schema.js';
+
+function revisionsOf(office: InvoiceOfficeRef, invoiceId: string): SQL | undefined {
+  return and(
+    eq(invoiceRevisions.tenantId, office.tenantId),
+    eq(invoiceRevisions.officeId, office.officeId),
+    eq(invoiceRevisions.invoiceId, invoiceId),
+  );
+}
 
 function scoped(office: InvoiceOfficeRef): SQL | undefined {
   return and(eq(invoices.tenantId, office.tenantId), eq(invoices.officeId, office.officeId));
@@ -132,5 +142,32 @@ export class DrizzleInvoiceRepository implements InvoiceRepositoryPort {
     const updated = await this.findInvoice(office, id, tx);
     if (!updated) throw new Error('Failed to update invoice');
     return updated;
+  }
+
+  async insertRevision(input: NewInvoiceRevision, tx: TransactionContext): Promise<void> {
+    await resolveDbExecutor(this.db, tx).insert(invoiceRevisions).values(input);
+  }
+
+  async listRevisions(
+    office: InvoiceOfficeRef,
+    invoiceId: string,
+  ): Promise<readonly InvoiceRevisionRecord[]> {
+    return this.db
+      .select()
+      .from(invoiceRevisions)
+      .where(revisionsOf(office, invoiceId))
+      .orderBy(asc(invoiceRevisions.revisionNo));
+  }
+
+  async findRevision(
+    office: InvoiceOfficeRef,
+    invoiceId: string,
+    revisionNo: number,
+  ): Promise<InvoiceRevisionRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(invoiceRevisions)
+      .where(and(revisionsOf(office, invoiceId), eq(invoiceRevisions.revisionNo, revisionNo)));
+    return row ?? null;
   }
 }

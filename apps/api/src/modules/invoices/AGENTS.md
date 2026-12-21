@@ -1,6 +1,6 @@
 # `modules/invoices` — Agent Guide
 
-The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices.md) §2). So far: invoice templates and draft invoices have their API, and there is a PDF renderer. Issuing, revising, voiding and the PDF route do not exist yet.
+The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices.md) §2). Invoice templates, invoices from draft to issued, revised or void, their ledger posting and their PDF.
 
 ## What
 
@@ -14,8 +14,8 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 - Contracts: `packages/contracts/src/invoices.ts` (`InvoiceDocumentSchema`, `ComputedInvoiceSchema`, DTOs and requests).
 - [domain/changes.ts](domain/changes.ts): `normalizeDocument` (server-set `origin` and `locked`, stored catalog), `classifyInvoiceChanges` and `findLockedRowChange`. Revisions reuse these.
 - [domain/compute.ts](domain/compute.ts): header values and `computeDocument`; [domain/upgrade.ts](domain/upgrade.ts): carry-over and differences of a template upgrade.
-- [application/invoices.ts](application/invoices.ts): one use case per route. [infrastructure/published-template-reader.ts](infrastructure/published-template-reader.ts) is the read side of templates.
-- [http/routes.ts](http/routes.ts), under `/api/v1/tenants/{tenantId}/offices/{officeId}/invoices`, office scope then `requireModule('invoices')`: `GET /`, `GET /{id}` (`office.invoice.read`), `POST /` (`general.create`), `PUT /{id}` (`general.update` plus the keys below), `POST /{id}/preview` (`office.invoice.read`), `GET` and `POST /{id}/template-upgrade` (`general.update`).
+- [application/](application/): one use case per route. `invoices.ts` drafts and the shared reads, `issue.ts` issue and void, `revisions.ts`, `export.ts` the PDF, `rules.ts`. [infrastructure/published-template-reader.ts](infrastructure/published-template-reader.ts) is the read side of templates.
+- [http/routes.ts](http/routes.ts), under `/api/v1/tenants/{tenantId}/offices/{officeId}/invoices`, office scope then `requireModule('invoices')`: `GET /`, `GET /{id}` (`office.invoice.read`), `POST /` (`general.create`), `PUT /{id}` (`general.update` plus the keys below), `POST /{id}/preview` (`office.invoice.read`), `GET` and `POST /{id}/template-upgrade` (`general.update`), `POST /{id}/issue` (`general.issue`), `POST /{id}/void` (`general.void`), `POST /{id}/revisions` and `/revisions/preview` (`general.revise.values`), `GET /{id}/revisions` and `/revisions/{no}` (`office.invoice.read`), `GET /{id}/pdf?revision=` (`office.invoice.export`).
 - Permissions: the `Invoices` catalog group (`office.invoice.*`, `office.invoice_template.*`). `tenant_owner` and `tenant_admin` hold all; `office_manager` the three read/export keys; `office_member` none. The `office.invoice_template.*` keys also need the `office_config` module.
 - [domain/document-contract.test.ts](domain/document-contract.test.ts), [domain/changes.test.ts](domain/changes.test.ts) and the `invoice*.integration.test.ts` files.
 - PDF: the [`InvoiceRendererPort`](domain/invoice-renderer.ts) and its `pdfmake` adapter in [infrastructure/pdf/](infrastructure/pdf/), with Roboto Regular and Medium (as bold) and their `OFL.txt`. `unsupportedTextFields` names the fields that print `?`. Sample PDFs: `pnpm --filter @qrew/api invoices:pdf-samples`.
@@ -29,6 +29,11 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 - `PUT` checks permissions before the transaction and compares `lockVersion` again under `FOR UPDATE`.
 - Preview needs only the read key, except another client (`general.update`) or a new client field in the header (`structure.sections`).
 - Drafts compute on read, so `client` header cells show the live client; only `input` header values are stored.
+- **Snapshot rule:** an invoice with `computed_snapshot` is never recomputed and never reads the live client, in the list too. Only office and template names on the PDF are live.
+- **Issue** is one transaction: lock the invoice, then the client; refuse formula errors; take the issued number last through `takeInvoiceNumber` with the issue date as `now` (the numbering service works in UTC); refuse a negative total; store the snapshot and revision `0`; post the charge. The issue date is the request's, else today in Dhaka.
+- **Void** takes a draft or an issued invoice and is final. A voided draft stores a snapshot if it computes, so its `VOID` copy is frozen.
+- **Revisions:** any change but cell values also needs `revise.structure` and the matching `rows.*` / `structure.*` key. Client, currency, issued number and issue date never change. `billedTo` and `client` header cells keep the printed values unless `refreshHeader` (`frozenClient` in [domain/compute.ts](domain/compute.ts)); a cell the edit adds reads the live client. Nothing changed: `409 INVOICE_REVISION_NO_CHANGES`.
+- **Ledger** (`LedgerService` of finances, `sourceType: 'invoice'`, client locked, whether or not `finances` is on): issue posts `charge` on the issue date; a revision that changes the total posts `charge_reversal` and `charge` dated today; void of an issued invoice posts `charge_reversal` dated today. A free-standing or zero total posts nothing.
 - An upgrade takes the new version's document, keeps the invoice's values by row and column id (locked rows take the template's) and keeps every row the invoice added. A result over the document limits answers `409 INVOICE_UPGRADE_INVALID`.
 - **Templates:**
   - Routes authorize the permission, then `requireModule('invoice_templates')`. The list (no documents) also opens with `office.invoice.general.create`, so invoice staff can pick a template. A draft save needs one permission per changed part: header table `header_fields`; rows, charges and every formula (column, subtotal, grand total) `rows`; reserved rows `reserved_items`; columns, sections, constants and total label `layout`. Removing a column is `layout` only.
@@ -44,7 +49,7 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 - PDF input is a `ComputedInvoice` plus `InvoiceRenderMeta`; the renderer computes and rounds nothing. Every printed string goes through `toPrintable`, so add new printed fields there.
 - PDF layout: one table for all sections (headings repeat); rows that must share a page get a row span in a zero-width first column. Numbers are `noWrap`, so widths come from font metrics: portrait, then landscape, then a smaller font. A stored column `width` is a relative weight (none stored: by content).
 - Only `office.invoice.general.*` keys exist; `file` and `order` keys and kinds come in Phase 2 (`AVAILABLE_INVOICE_KINDS`).
-- `pdfWarnings` is always empty until the export route fills it from `unsupportedTextFields`.
+- `pdfWarnings` in the invoice response is `unsupportedTextFields` of what would print; empty while a draft does not compute.
 
 ## Why
 

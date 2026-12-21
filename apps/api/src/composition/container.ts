@@ -138,17 +138,25 @@ import {
 } from '../modules/finances/index.js';
 import {
   ApplyTemplateUpgradeUseCase,
+  CreateInvoiceRevisionUseCase,
   CreateInvoiceUseCase,
   DrizzleInvoiceRepository,
   DrizzleInvoiceTemplatesRepository,
   DrizzlePublishedTemplateReader,
+  ExportInvoicePdfUseCase,
+  GetInvoiceRevisionUseCase,
   GetInvoiceUseCase,
   GetTemplateUpgradeUseCase,
   type InvoicesRouterDeps,
   InvoiceTemplatesService,
+  IssueInvoiceUseCase,
+  ListInvoiceRevisionsUseCase,
   ListInvoicesUseCase,
+  PdfmakeInvoiceRenderer,
+  PreviewInvoiceRevisionUseCase,
   PreviewInvoiceUseCase,
   UpdateInvoiceUseCase,
+  VoidInvoiceUseCase,
 } from '../modules/invoices/index.js';
 import { DrizzleNumberingCounterRepository, NumberingService } from '../modules/numbering/index.js';
 import {
@@ -739,12 +747,17 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   };
   const orderRepo = new DrizzleOrderRepository(db);
   const customerRepo = new DrizzleCustomerRepository(db);
+  const ledgerRepo = new DrizzleLedgerRepository(db);
+  const ledgerService = new LedgerService(ledgerRepo);
   const invoiceDeps = {
     invoices: new DrizzleInvoiceRepository(db),
     templates: new DrizzlePublishedTemplateReader(db),
     customers: customerRepo,
     officeSettings: officeSettingsRepo,
     numbering: numberingService,
+    offices: tenancyRepo,
+    renderer: new PdfmakeInvoiceRenderer(),
+    ledgerService,
     unitOfWork,
     auditLog,
   };
@@ -756,6 +769,13 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     previewInvoice: new PreviewInvoiceUseCase(invoiceDeps),
     getTemplateUpgrade: new GetTemplateUpgradeUseCase(invoiceDeps),
     applyTemplateUpgrade: new ApplyTemplateUpgradeUseCase(invoiceDeps),
+    issueInvoice: new IssueInvoiceUseCase(invoiceDeps),
+    voidInvoice: new VoidInvoiceUseCase(invoiceDeps),
+    previewRevision: new PreviewInvoiceRevisionUseCase(invoiceDeps),
+    createRevision: new CreateInvoiceRevisionUseCase(invoiceDeps),
+    listRevisions: new ListInvoiceRevisionsUseCase(invoiceDeps),
+    getRevision: new GetInvoiceRevisionUseCase(invoiceDeps),
+    exportPdf: new ExportInvoicePdfUseCase(invoiceDeps),
   };
   const clientDirectory: ClientDirectoryPort = {
     lockClient: async (office, clientId, tx) =>
@@ -770,11 +790,10 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
         clientId,
       )) !== null,
   };
-  const ledgerRepo = new DrizzleLedgerRepository(db);
   const paymentMethodRepo = new DrizzlePaymentMethodRepository(db);
   const ledgerDeps = {
     ledger: ledgerRepo,
-    ledgerService: new LedgerService(ledgerRepo),
+    ledgerService,
     clients: clientDirectory,
     methods: paymentMethodRepo,
     files: filesRepo,

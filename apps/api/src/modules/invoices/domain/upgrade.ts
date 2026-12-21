@@ -103,7 +103,9 @@ function compare(
   return differences;
 }
 
-function headerItems({ document, headerValues }: UpgradeSide): Item[] {
+function headerItems({ document, headerValues, computed }: UpgradeSide): Item[] {
+  /* `client` and `invoice` cells have no value of their own; show what would be printed. */
+  const printed = new Map(computed?.header.cells.map((cell) => [cell.id, cell.value]));
   return document.header.cells.map((cell) => {
     const { source } = cell;
     const text =
@@ -113,7 +115,7 @@ function headerItems({ document, headerValues }: UpgradeSide): Item[] {
           : source.defaultValue
         : source.kind === 'text'
           ? source.text
-          : null;
+          : (printed.get(cell.id) ?? null);
     return { id: cell.id, label: cell.label, text, value: [cell, text] };
   });
 }
