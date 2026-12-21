@@ -1,5 +1,6 @@
 /** Invoice records and the repository ports the use cases depend on. */
 import type {
+  ComputedInvoice,
   InvoiceDocument,
   InvoiceHeaderValues,
   InvoiceKind,
@@ -28,6 +29,8 @@ export interface InvoiceRecord extends InvoiceOfficeRef {
   readonly recipientName: string | null;
   readonly document: InvoiceDocument;
   readonly headerValues: InvoiceHeaderValues;
+  /** What was printed: set on issue (or on voiding a draft). `null` while a draft. */
+  readonly computedSnapshot: ComputedInvoice | null;
   readonly totalMinor: number;
   readonly currency: string;
   readonly exchangeRate: string | null;
@@ -72,8 +75,31 @@ export type InvoiceChanges = Partial<
     | 'issueDate'
     | 'dueDate'
     | 'paymentTerms'
+    | 'status'
+    | 'issuedNumber'
+    | 'computedSnapshot'
+    | 'revisionNo'
+    | 'voidReason'
+    | 'voidedAt'
+    | 'voidedBy'
   >
 >;
+
+/** One saved state of an issued invoice; `0` is the invoice as issued. */
+export interface InvoiceRevisionRecord {
+  readonly id: string;
+  readonly invoiceId: string;
+  readonly revisionNo: number;
+  readonly document: InvoiceDocument;
+  readonly computedSnapshot: ComputedInvoice;
+  readonly totalMinor: number;
+  readonly reason: string | null;
+  /** Tenant membership id of the actor. */
+  readonly authorId: string | null;
+  readonly createdAt: Date;
+}
+
+export type NewInvoiceRevision = InvoiceOfficeRef & Omit<InvoiceRevisionRecord, 'id' | 'createdAt'>;
 
 export interface InvoiceRepositoryPort {
   listInvoices(
@@ -101,11 +127,23 @@ export interface InvoiceRepositoryPort {
     changes: InvoiceChanges,
     tx: TransactionContext,
   ): Promise<InvoiceRecord>;
+  insertRevision(input: NewInvoiceRevision, tx: TransactionContext): Promise<void>;
+  /** Oldest first. */
+  listRevisions(
+    office: InvoiceOfficeRef,
+    invoiceId: string,
+  ): Promise<readonly InvoiceRevisionRecord[]>;
+  findRevision(
+    office: InvoiceOfficeRef,
+    invoiceId: string,
+    revisionNo: number,
+  ): Promise<InvoiceRevisionRecord | null>;
 }
 
 export interface InvoiceTemplateRecord {
   readonly id: string;
   readonly kind: InvoiceKind;
+  readonly name: string;
   readonly code: string;
   readonly status: InvoiceTemplateStatus;
   readonly numbering: InvoiceNumbering;

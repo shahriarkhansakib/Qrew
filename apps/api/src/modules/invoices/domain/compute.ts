@@ -27,6 +27,41 @@ export interface ComputeInvoiceInput {
   readonly paymentTerms: string | null;
   readonly exchangeRate: string | null;
   readonly currency: string;
+  /** What an issued invoice printed about its client; used instead of the live record. */
+  readonly frozen?: FrozenClient | undefined;
+}
+
+export interface FrozenClient {
+  readonly billedTo: string | null;
+  /** Header cell id to the printed value of a `client` cell. */
+  readonly cells: Readonly<Record<string, string>>;
+}
+
+/**
+ * The client values a revision keeps: those of cells that showed the same client field before. A
+ * cell the edit adds or repoints has no printed value yet, so it reads the live client.
+ */
+export function frozenClient(
+  stored: InvoiceDocument,
+  next: InvoiceDocument,
+  printed: ComputedInvoice,
+): FrozenClient {
+  const fieldOf = (document: InvoiceDocument) =>
+    new Map(
+      document.header.cells.flatMap((cell) =>
+        cell.source.kind === 'client' ? [[cell.id, cell.source.field] as const] : [],
+      ),
+    );
+  const before = fieldOf(stored);
+  const after = fieldOf(next);
+  return {
+    billedTo: printed.billedTo,
+    cells: Object.fromEntries(
+      printed.header.cells
+        .filter((cell) => before.has(cell.id) && before.get(cell.id) === after.get(cell.id))
+        .map((cell) => [cell.id, cell.value]),
+    ),
+  };
 }
 
 export interface ComputeInvoiceResult {
@@ -71,9 +106,14 @@ const toProblem = ({ code, message, location }: DocumentError): InvoiceProblem =
 export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult {
   const { document, client, recipientName } = input;
   const headerValues = keepInputValues(document, input.headerValues);
+  /* A typed recipient is part of the invoice, so there is nothing of it to keep frozen. */
+  const frozen = client ? input.frozen : undefined;
   for (const cell of document.header.cells) {
     if (cell.source.kind === 'client') {
-      headerValues[cell.id] = clientValue(cell.source.field, client, recipientName);
+      headerValues[cell.id] =
+        frozen && Object.hasOwn(frozen.cells, cell.id)
+          ? (frozen.cells[cell.id] as string)
+          : clientValue(cell.source.field, client, recipientName);
     }
   }
 
@@ -101,7 +141,7 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
     computed: {
       ...result.value,
       currency: input.currency,
-      billedTo: client?.name ?? recipientName,
+      billedTo: frozen ? frozen.billedTo : (client?.name ?? recipientName),
       issueDate: input.issueDate,
       dueDate: input.dueDate,
       paymentTerms: input.paymentTerms,

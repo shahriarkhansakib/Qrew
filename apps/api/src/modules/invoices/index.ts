@@ -1,7 +1,8 @@
 /**
- * Public surface of the invoice engine: invoice templates, draft invoices and the PDF renderer (see
+ * Public surface of the invoice engine: invoice templates, invoices and their PDF (see
  * AGENTS.md).
  */
+export { ExportInvoicePdfUseCase } from './application/export.js';
 export {
   ApplyTemplateUpgradeUseCase,
   CreateInvoiceUseCase,
@@ -12,6 +13,13 @@ export {
   PreviewInvoiceUseCase,
   UpdateInvoiceUseCase,
 } from './application/invoices.js';
+export { IssueInvoiceUseCase, VoidInvoiceUseCase } from './application/issue.js';
+export {
+  CreateInvoiceRevisionUseCase,
+  GetInvoiceRevisionUseCase,
+  ListInvoiceRevisionsUseCase,
+  PreviewInvoiceRevisionUseCase,
+} from './application/revisions.js';
 export {
   InvoiceTemplatesService,
   type InvoiceTemplatesUseCaseDeps,
