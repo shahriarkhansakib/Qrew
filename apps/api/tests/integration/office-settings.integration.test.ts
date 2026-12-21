@@ -1,15 +1,104 @@
-import { ApiErrorSchema, CommerceOfficeSettingsDtoSchema } from '@qrew/contracts';
+import {
+  ApiErrorSchema,
+  CommerceOfficeSettingsDtoSchema,
+  CURRENCY_MINOR_UNITS,
+  DEFAULT_INVOICE_NUMBERING,
+  type InvoiceDocument,
+} from '@qrew/contracts';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import template from '../../src/cli/templates/ecommerce-basic.json' with { type: 'json' };
 import { asUserId } from '../../src/modules/authn/index.js';
+import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
 import { asOfficeId, asTenantId, type Permission } from '../../src/modules/authz/index.js';
-import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
+import { auditLogs } from '../../src/modules/authz/infrastructure/schema.js';
+import {
+  customers,
+  officeSettings,
+  orders,
+  products,
+  productVariants,
+} from '../../src/modules/commerce/infrastructure/schema.js';
+import { ledgerEntries } from '../../src/modules/finances/infrastructure/schema.js';
+import {
+  invoices,
+  invoiceTemplates,
+  invoiceTemplateVersions,
+} from '../../src/modules/invoices/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
+import {
+  expenseCategories,
+  expenses,
+  requisitions,
+  wallets,
+  walletTransactions,
+} from '../../src/modules/wallets/infrastructure/schema.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
 
-describe('Office commerce settings', () => {
+const COL_DESC = '01900000-0000-7000-8000-000000000101';
+const COL_AMOUNT = '01900000-0000-7000-8000-000000000102';
+
+const SAMPLE_INVOICE_DOC: InvoiceDocument = {
+  header: { cols: 1, rows: 1, cells: [] },
+  constants: [],
+  columns: [
+    {
+      id: COL_DESC,
+      label: 'Item',
+      type: 'text',
+      role: 'description',
+      align: 'left',
+      width: null,
+      options: [],
+      formula: null,
+      totaled: false,
+      decimals: null,
+    },
+    {
+      id: COL_AMOUNT,
+      label: 'Amount',
+      type: 'number',
+      role: 'amount',
+      align: 'right',
+      width: null,
+      options: [],
+      formula: null,
+      totaled: false,
+      decimals: null,
+    },
+  ],
+  sections: [
+    {
+      id: '01900000-0000-7000-8000-000000000201',
+      title: 'Services',
+      rows: [
+        {
+          id: '01900000-0000-7000-8000-000000000301',
+          origin: 'template',
+          locked: false,
+          cells: {
+            [COL_DESC]: 'Consulting',
+            [COL_AMOUNT]: '150',
+          },
+          formula: null,
+        },
+      ],
+      charges: [],
+      baseId: '01900000-0000-7000-8000-000000000401',
+      subtotal: { label: 'Subtotal', formula: null },
+    },
+  ],
+  reservedRows: [],
+  grandTotal: {
+    id: '01900000-0000-7000-8000-000000000501',
+    label: 'Total',
+    formula: null,
+  },
+};
+
+describe('Office currency settings', () => {
   let harness: TestHarness;
 
   beforeAll(async () => {
@@ -26,9 +115,10 @@ describe('Office commerce settings', () => {
 
   async function request(
     cookie: string,
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH',
     path: string,
     body?: unknown,
+    extraHeaders?: Record<string, string>,
   ) {
     return harness.app.request(path, {
       method,
@@ -36,6 +126,7 @@ describe('Office commerce settings', () => {
         cookie,
         origin: harness.env.WEB_PUBLIC_ORIGIN,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...extraHeaders,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -44,23 +135,52 @@ describe('Office commerce settings', () => {
   async function expectError(res: Response, status: number, code: string) {
     const { error } = ApiErrorSchema.parse(await res.json());
     expect({ status: res.status, code: error.code }).toEqual({ status, code });
+    return error;
   }
 
   async function expectCurrency(cookie: string, path: string, currency: string) {
     const res = await request(cookie, 'GET', path);
     expect(res.status).toBe(200);
-    expect(CommerceOfficeSettingsDtoSchema.parse(await res.json())).toEqual({ currency });
+    expect(CommerceOfficeSettingsDtoSchema.parse(await res.json())).toEqual({
+      currency,
+      minorUnits: CURRENCY_MINOR_UNITS[currency],
+    });
   }
 
   const settingsPath = (tenantId: string, officeId: string) =>
     `/api/v1/tenants/${tenantId}/offices/${officeId}/commerce/settings`;
 
+  const platformCurrencyPath = (tenantId: string, officeId: string) =>
+    `/api/v1/platform/tenants/${tenantId}/offices/${officeId}/currency`;
+
+  async function seedPlatformAdmin(slug = 'admin') {
+    const { authzRepo, userDirectory, passwordHasher, bootstrapSuperAdmin, db } = harness.container;
+    await authzRepo.ensureSystemRolesSeeded();
+    const email = `${slug}@platform.test`;
+    const user = await userDirectory.provisionVerifiedCredentialUser({
+      email,
+      name: 'Platform Admin',
+      passwordHash: await passwordHasher.hash(PASSWORD),
+    });
+    const signIn = await request('', 'POST', '/api/auth/sign-in/email', {
+      email,
+      password: PASSWORD,
+    });
+    expect(signIn.status).toBe(200);
+    const jar = new TestCookieJar();
+    jar.ingest(signIn);
+    await db.update(authUsers).set({ twoFactorEnabled: true }).where(eq(authUsers.id, user.id));
+    await bootstrapSuperAdmin.execute({ email });
+    return jar.toHeader();
+  }
+
   /**
    * A tenant with a signed-in owner and offices North (BDT), South (USD) and Bare (no settings
-   * row), commerce enabled in all three.
+   * row). `settings` is granted on North and South.
    */
   async function seedShop(slug: string) {
-    const { authzRepo, tenancyRepo, userDirectory, passwordHasher } = harness.container;
+    const { authzRepo, tenancyRepo, userDirectory, passwordHasher, officeModuleRepo } =
+      harness.container;
     const roles = await authzRepo.ensureSystemRolesSeeded();
     const tenant = await tenancyRepo.insertTenant({ name: slug, slug });
     const [north, south, bare] = await Promise.all(
@@ -80,7 +200,7 @@ describe('Office commerce settings', () => {
       name: 'Owner',
       passwordHash: await passwordHasher.hash(PASSWORD),
     });
-    await tenancyRepo.insertMembership({
+    const ownerMembership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
       userId: asUserId(user.id),
       email,
@@ -96,15 +216,26 @@ describe('Office commerce settings', () => {
     jar.ingest(signIn);
     const cookie = jar.toHeader();
 
-    for (const { id } of [north, south, bare]) {
-      await harness.container.officeModuleRepo.enableModule({
-        tenantId: asTenantId(tenant.id),
-        officeId: asOfficeId(id),
-        moduleKey: 'products',
-        enabledBy: null,
-      });
+    const tenantId = asTenantId(tenant.id);
+    const grants = [
+      'settings',
+      'products',
+      'orders',
+      'clients',
+      'finances',
+      'invoices',
+      'invoice_templates',
+      'office_config',
+    ] as const;
+    await officeModuleRepo.grantTenantModules(tenantId, grants, null);
+    for (const { id } of [north, south]) {
+      await officeModuleRepo.grantOfficeModules(
+        { tenantId, officeId: asOfficeId(id) },
+        grants,
+        null,
+      );
     }
-    return { tenant, north, south, bare, cookie };
+    return { tenant, north, south, bare, cookie, ownerMembership };
   }
 
   /** A `/t/{slug}` member of North whose office role holds only `permissions`. */
@@ -147,25 +278,290 @@ describe('Office commerce settings', () => {
     return `qrew_member_session=${token}`;
   }
 
+  async function publishInvoiceTemplate(_cookie: string, tenantId: string, officeId: string) {
+    const db = harness.container.db;
+    const [created] = await db
+      .insert(invoiceTemplates)
+      .values({
+        tenantId,
+        officeId,
+        kind: 'general',
+        name: 'Standard',
+        code: 'INV',
+        document: SAMPLE_INVOICE_DOC,
+        numbering: DEFAULT_INVOICE_NUMBERING,
+        latestVersionNo: 1,
+      })
+      .returning();
+    const templateId = created!.id;
+    await db.insert(invoiceTemplateVersions).values({
+      tenantId,
+      officeId,
+      templateId,
+      versionNo: 1,
+      document: SAMPLE_INVOICE_DOC,
+    });
+    return templateId;
+  }
+
   describe('happy paths', () => {
-    it('answers the owner with the currency of each office', async () => {
+    it('answers the owner and any active office member with currency and minorUnits', async () => {
       const s = await seedShop('owner');
+      const orderStaff = template.roles.find((role) => role.key === 'order-staff');
+      if (!orderStaff) throw new Error('the template has no order-staff role');
+      const staffCookie = await seedMember(
+        s,
+        orderStaff.key,
+        orderStaff.permissions as Permission[],
+      );
+      const bareMemberCookie = await seedMember(s, 'bare-member', []);
 
       await expectCurrency(s.cookie, settingsPath(s.tenant.id, s.north.id), 'BDT');
       await expectCurrency(s.cookie, settingsPath(s.tenant.id, s.south.id), 'USD');
+      await expectCurrency(staffCookie, settingsPath(s.tenant.id, s.north.id), 'BDT');
+      await expectCurrency(bareMemberCookie, settingsPath(s.tenant.id, s.north.id), 'BDT');
     });
 
-    it('answers order staff of the office', async () => {
-      const s = await seedShop('staff');
-      const orderStaff = template.roles.find((role) => role.key === 'order-staff');
-      if (!orderStaff) throw new Error('the template has no order-staff role');
-      const member = await seedMember(s, orderStaff.key, orderStaff.permissions as Permission[]);
+    it('relabels BDT to USD across orders, ledger and draft invoices while issued invoices stay BDT until revised', async () => {
+      const s = await seedShop('relabel');
+      const adminCookie = await seedPlatformAdmin('relabel-admin');
+      const officeRef = { tenantId: asTenantId(s.tenant.id), officeId: asOfficeId(s.north.id) };
 
-      await expectCurrency(member, settingsPath(s.tenant.id, s.north.id), 'BDT');
+      for (const moduleKey of [
+        'products',
+        'clients',
+        'finances',
+        'invoices',
+        'invoice_templates',
+        'office_config',
+      ] as const) {
+        await harness.container.officeModuleRepo.enableModule({
+          ...officeRef,
+          moduleKey,
+          enabledBy: null,
+        });
+      }
+
+      const officeBase = `/api/v1/tenants/${s.tenant.id}/offices/${s.north.id}`;
+
+      // Create customer, product, and order in BDT
+      const customerRes = await request(s.cookie, 'POST', `${officeBase}/commerce/customers`, {
+        name: 'Acme Client',
+      });
+      expect(customerRes.status).toBe(201);
+      const customer = (await customerRes.json()) as { id: string };
+
+      const productRes = await request(s.cookie, 'POST', `${officeBase}/commerce/products`, {
+        name: 'Shirt',
+        variants: [{ sku: 'SHIRT-1', priceMinor: 15000, initialStock: 10 }],
+      });
+      expect(productRes.status).toBe(201);
+      const product = (await productRes.json()) as { variants: Array<{ id: string }> };
+      const variantId = product.variants[0]?.id as string;
+
+      const orderRes = await request(
+        s.cookie,
+        'POST',
+        `${officeBase}/commerce/orders`,
+        { customerId: customer.id, items: [{ variantId, quantity: 2 }] },
+        { 'idempotency-key': 'order-before-change' },
+      );
+      expect(orderRes.status).toBe(201);
+      const order = (await orderRes.json()) as { id: string; currency: string; totalMinor: number };
+      expect(order.currency).toBe('BDT');
+      expect(order.totalMinor).toBe(30000);
+
+      // Create draft invoice and issued invoice in BDT
+      const templateId = await publishInvoiceTemplate(s.cookie, s.tenant.id, s.north.id);
+      const draftRes = await request(s.cookie, 'POST', `${officeBase}/invoices`, {
+        templateId,
+        clientId: customer.id,
+      });
+      expect(draftRes.status).toBe(201);
+      const draftInv = (await draftRes.json()) as { id: string; currency: string };
+      expect(draftInv.currency).toBe('BDT');
+
+      const issuedCreateRes = await request(s.cookie, 'POST', `${officeBase}/invoices`, {
+        templateId,
+        clientId: customer.id,
+      });
+      expect(issuedCreateRes.status).toBe(201);
+      const issuedCreated = (await issuedCreateRes.json()) as { id: string; lockVersion: number };
+
+      const issueRes = await request(
+        s.cookie,
+        'POST',
+        `${officeBase}/invoices/${issuedCreated.id}/issue`,
+        { lockVersion: issuedCreated.lockVersion },
+      );
+      expect(issueRes.status).toBe(200);
+      const issuedInv = (await issueRes.json()) as {
+        id: string;
+        lockVersion: number;
+        totalMinor: number;
+        computed: { currency: string };
+      };
+      expect(issuedInv.computed.currency).toBe('BDT');
+      expect(issuedInv.totalMinor).toBe(15000);
+
+      // Platform admin reads & changes currency from BDT -> USD
+      await expectCurrency(adminCookie, platformCurrencyPath(s.tenant.id, s.north.id), 'BDT');
+      const changeRes = await request(
+        adminCookie,
+        'PUT',
+        platformCurrencyPath(s.tenant.id, s.north.id),
+        { currency: 'USD' },
+      );
+      expect(changeRes.status).toBe(200);
+      expect(CommerceOfficeSettingsDtoSchema.parse(await changeRes.json())).toEqual({
+        currency: 'USD',
+        minorUnits: 2,
+      });
+
+      // Office member sees USD
+      await expectCurrency(s.cookie, settingsPath(s.tenant.id, s.north.id), 'USD');
+
+      // Order shows USD with the same minor amount
+      const orderAfter = (await (
+        await request(s.cookie, 'GET', `${officeBase}/commerce/orders/${order.id}`)
+      ).json()) as { currency: string; totalMinor: number };
+      expect(orderAfter.currency).toBe('USD');
+      expect(orderAfter.totalMinor).toBe(30000);
+
+      // Ledger keeps the exact same minor amount
+      const ledgerAfter = (await (
+        await request(s.cookie, 'GET', `${officeBase}/finances/clients/${customer.id}/ledger`)
+      ).json()) as { balanceMinor: number };
+      expect(ledgerAfter.balanceMinor).toBe(15000);
+
+      // Draft invoice shows USD in both row and computed preview
+      const draftAfter = (await (
+        await request(s.cookie, 'GET', `${officeBase}/invoices/${draftInv.id}`)
+      ).json()) as { currency: string; computed: { currency: string; totalMinor: number } };
+      expect(draftAfter.currency).toBe('USD');
+      expect(draftAfter.computed.currency).toBe('USD');
+      expect(draftAfter.computed.totalMinor).toBe(15000);
+
+      // Issued invoice still prints BDT from its frozen snapshot
+      const issuedAfter = (await (
+        await request(s.cookie, 'GET', `${officeBase}/invoices/${issuedInv.id}`)
+      ).json()) as {
+        currency: string;
+        lockVersion: number;
+        document: InvoiceDocument;
+        headerValues: Record<string, string>;
+        recipientName: string | null;
+        dueDate: string | null;
+        paymentTerms: string | null;
+        exchangeRate: string | null;
+        computed: { currency: string };
+      };
+      expect(issuedAfter.computed.currency).toBe('BDT');
+
+      // Revising the issued invoice prints USD (while revision 0 stays BDT)
+      const reviseRes = await request(
+        s.cookie,
+        'POST',
+        `${officeBase}/invoices/${issuedInv.id}/revisions`,
+        {
+          lockVersion: issuedAfter.lockVersion,
+          reason: 'Reprint after currency relabel',
+          refreshHeader: false,
+          document: issuedAfter.document,
+          headerValues: issuedAfter.headerValues,
+          recipientName: issuedAfter.recipientName,
+          dueDate: issuedAfter.dueDate,
+          paymentTerms: issuedAfter.paymentTerms,
+          exchangeRate: issuedAfter.exchangeRate,
+        },
+      );
+      expect(reviseRes.status).toBe(201);
+      const revised = (await reviseRes.json()) as {
+        computed: { currency: string; totalMinor: number };
+      };
+      expect(revised.computed.currency).toBe('USD');
+      expect(revised.computed.totalMinor).toBe(15000);
+
+      const rev0 = (await (
+        await request(s.cookie, 'GET', `${officeBase}/invoices/${issuedInv.id}/revisions/0`)
+      ).json()) as { computed: { currency: string } };
+      expect(rev0.computed.currency).toBe('BDT');
+
+      // Audit log recorded oldCurrency and newCurrency
+      const audits = await harness.container.db
+        .select()
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.tenantId, s.tenant.id),
+            eq(auditLogs.officeId, s.north.id),
+            eq(auditLogs.action, 'office.currency.updated'),
+          ),
+        );
+      expect(audits).toHaveLength(1);
+      expect(audits[0]?.metadata).toMatchObject({ oldCurrency: 'BDT', newCurrency: 'USD' });
     });
   });
 
   describe('edge cases', () => {
+    it('lets an office without the Products module read its currency', async () => {
+      const s = await seedShop('no-products');
+
+      // Neither products nor any other module is enabled on North
+      await expectCurrency(s.cookie, settingsPath(s.tenant.id, s.north.id), 'BDT');
+    });
+
+    it('lets an empty office switch to a currency with different decimals (JPY, KWD)', async () => {
+      const s = await seedShop('empty-decimals');
+      const adminCookie = await seedPlatformAdmin('empty-decimals-admin');
+
+      const toJpy = await request(
+        adminCookie,
+        'PUT',
+        platformCurrencyPath(s.tenant.id, s.north.id),
+        { currency: 'JPY' },
+      );
+      expect(toJpy.status).toBe(200);
+      expect(CommerceOfficeSettingsDtoSchema.parse(await toJpy.json())).toEqual({
+        currency: 'JPY',
+        minorUnits: 0,
+      });
+
+      const toKwd = await request(
+        adminCookie,
+        'PUT',
+        platformCurrencyPath(s.tenant.id, s.north.id),
+        { currency: 'KWD' },
+      );
+      expect(toKwd.status).toBe(200);
+      expect(CommerceOfficeSettingsDtoSchema.parse(await toKwd.json())).toEqual({
+        currency: 'KWD',
+        minorUnits: 3,
+      });
+    });
+
+    it('changes nothing and writes no audit log when choosing the current currency', async () => {
+      const s = await seedShop('noop');
+      const adminCookie = await seedPlatformAdmin('noop-admin');
+
+      const res = await request(adminCookie, 'PUT', platformCurrencyPath(s.tenant.id, s.north.id), {
+        currency: 'BDT',
+      });
+      expect(res.status).toBe(200);
+      expect(CommerceOfficeSettingsDtoSchema.parse(await res.json())).toEqual({
+        currency: 'BDT',
+        minorUnits: 2,
+      });
+
+      const audits = await harness.container.db
+        .select()
+        .from(auditLogs)
+        .where(
+          and(eq(auditLogs.officeId, s.north.id), eq(auditLogs.action, 'office.currency.updated')),
+        );
+      expect(audits).toHaveLength(0);
+    });
+
     it('answers 404 for an office without a settings row', async () => {
       const s = await seedShop('bare');
 
@@ -181,9 +577,244 @@ describe('Office commerce settings', () => {
 
       expect(res.status).toBe(422);
     });
+
+    it('prevents concurrent order or invoice creation from ending with the old currency', async () => {
+      const s = await seedShop('concurrent');
+      const adminCookie = await seedPlatformAdmin('concurrent-admin');
+      const officeRef = { tenantId: asTenantId(s.tenant.id), officeId: asOfficeId(s.north.id) };
+
+      for (const moduleKey of [
+        'products',
+        'clients',
+        'invoices',
+        'invoice_templates',
+        'office_config',
+      ] as const) {
+        await harness.container.officeModuleRepo.enableModule({
+          ...officeRef,
+          moduleKey,
+          enabledBy: null,
+        });
+      }
+
+      const officeBase = `/api/v1/tenants/${s.tenant.id}/offices/${s.north.id}`;
+      const customer = (await (
+        await request(s.cookie, 'POST', `${officeBase}/commerce/customers`, { name: 'Buyer' })
+      ).json()) as { id: string };
+      const product = (await (
+        await request(s.cookie, 'POST', `${officeBase}/commerce/products`, {
+          name: 'Cap',
+          variants: [{ sku: 'CAP-1', priceMinor: 500, initialStock: 50 }],
+        })
+      ).json()) as { variants: Array<{ id: string }> };
+      const variantId = product.variants[0]?.id as string;
+      const templateId = await publishInvoiceTemplate(s.cookie, s.tenant.id, s.north.id);
+
+      // Fire currency change simultaneously with multiple order and invoice creations
+      const results = await Promise.all([
+        request(adminCookie, 'PUT', platformCurrencyPath(s.tenant.id, s.north.id), {
+          currency: 'USD',
+        }),
+        ...Array.from({ length: 4 }, (_, i) =>
+          request(
+            s.cookie,
+            'POST',
+            `${officeBase}/commerce/orders`,
+            { customerId: customer.id, items: [{ variantId, quantity: 1 }] },
+            { 'idempotency-key': `conc-order-${i}` },
+          ),
+        ),
+        ...Array.from({ length: 4 }, () =>
+          request(s.cookie, 'POST', `${officeBase}/invoices`, {
+            templateId,
+            clientId: customer.id,
+          }),
+        ),
+      ]);
+
+      for (const res of results) {
+        expect([200, 201]).toContain(res.status);
+      }
+
+      const storedOrders = await harness.container.db
+        .select({ currency: orders.currency })
+        .from(orders)
+        .where(eq(orders.officeId, s.north.id));
+      expect(storedOrders).toHaveLength(4);
+      expect(storedOrders.every((row) => row.currency === 'USD')).toBe(true);
+
+      const storedInvoices = await harness.container.db
+        .select({ currency: invoices.currency })
+        .from(invoices)
+        .where(eq(invoices.officeId, s.north.id));
+      expect(storedInvoices).toHaveLength(4);
+      expect(storedInvoices.every((row) => row.currency === 'USD')).toBe(true);
+    });
   });
 
   describe('error cases', () => {
+    it.each([
+      'product_variant',
+      'ledger_entry',
+      'wallet_requisition',
+      'wallet_transaction',
+      'expense',
+    ] as const)(
+      'refuses BDT to JPY when the office already has an amount in %s and changes nothing',
+      async (source) => {
+        const slug = source.replaceAll('_', '-');
+        const s = await seedShop(`lock-${slug}`);
+        const adminCookie = await seedPlatformAdmin(`lock-admin-${slug}`);
+        const db = harness.container.db;
+
+        if (source === 'product_variant') {
+          const [prod] = await db
+            .insert(products)
+            .values({ tenantId: s.tenant.id, officeId: s.north.id, name: 'Widget' })
+            .returning();
+          await db.insert(productVariants).values({
+            tenantId: s.tenant.id,
+            officeId: s.north.id,
+            productId: prod!.id,
+            sku: 'W-1',
+            priceMinor: 1000,
+          });
+        } else if (source === 'ledger_entry') {
+          const [client] = await db
+            .insert(customers)
+            .values({ tenantId: s.tenant.id, officeId: s.north.id, name: 'Client' })
+            .returning();
+          await db.insert(ledgerEntries).values({
+            tenantId: s.tenant.id,
+            officeId: s.north.id,
+            clientId: client!.id,
+            kind: 'adjustment',
+            amountMinor: 500,
+            occurredOn: '2026-12-22',
+            reason: 'Opening balance',
+          });
+        } else {
+          const [wallet] = await db
+            .insert(wallets)
+            .values({
+              tenantId: s.tenant.id,
+              officeId: s.north.id,
+              ownerMembershipId: s.ownerMembership.id,
+              name: 'Petty Cash',
+            })
+            .returning();
+
+          if (source === 'wallet_requisition') {
+            await db.insert(requisitions).values({
+              tenantId: s.tenant.id,
+              officeId: s.north.id,
+              number: 'REQ-0001',
+              walletId: wallet!.id,
+              requestedAmountMinor: 1000,
+              purpose: 'Travel',
+            });
+          } else if (source === 'wallet_transaction') {
+            await db.insert(walletTransactions).values({
+              tenantId: s.tenant.id,
+              officeId: s.north.id,
+              walletId: wallet!.id,
+              kind: 'adjustment',
+              amountMinor: 1000,
+              balanceAfterMinor: 1000,
+              reason: 'Seed',
+            });
+          } else {
+            const [cat] = await db
+              .insert(expenseCategories)
+              .values({
+                tenantId: s.tenant.id,
+                officeId: s.north.id,
+                name: 'Fuel',
+                token: 'FUEL',
+              })
+              .returning();
+            await db.insert(expenses).values({
+              tenantId: s.tenant.id,
+              officeId: s.north.id,
+              number: 'EXP-0001',
+              walletId: wallet!.id,
+              categoryId: cat!.id,
+              amountMinor: 500,
+              description: 'Fuel',
+              spentOn: '2026-12-22',
+            });
+          }
+        }
+
+        const res = await request(
+          adminCookie,
+          'PUT',
+          platformCurrencyPath(s.tenant.id, s.north.id),
+          { currency: 'JPY' },
+        );
+        const error = await expectError(res, 409, 'CURRENCY_DECIMALS_LOCKED');
+        expect(error.message).toMatch(/decimals/i);
+
+        // Nothing changed
+        await expectCurrency(s.cookie, settingsPath(s.tenant.id, s.north.id), 'BDT');
+      },
+    );
+
+    it('refuses unknown currency codes and customer accounts on the platform route', async () => {
+      const s = await seedShop('platform-guard');
+      const adminCookie = await seedPlatformAdmin('platform-guard-admin');
+      const memberCookie = await seedMember(s, 'member', ['office.settings.update']);
+
+      const badCode = await request(
+        adminCookie,
+        'PUT',
+        platformCurrencyPath(s.tenant.id, s.north.id),
+        { currency: 'XXX' },
+      );
+      expect(badCode.status).toBe(422);
+
+      const ownerDenied = await request(
+        s.cookie,
+        'PUT',
+        platformCurrencyPath(s.tenant.id, s.north.id),
+        { currency: 'USD' },
+      );
+      await expectError(ownerDenied, 403, 'FORBIDDEN');
+
+      const memberDenied = await request(
+        memberCookie,
+        'PUT',
+        platformCurrencyPath(s.tenant.id, s.north.id),
+        { currency: 'USD' },
+      );
+      expect([401, 403]).toContain(memberDenied.status);
+    });
+
+    it('refuses platform currency read/update when the settings module is not granted', async () => {
+      const s = await seedShop('no-settings-grant');
+      const adminCookie = await seedPlatformAdmin('no-settings-grant-admin');
+
+      await harness.container.officeModuleRepo.revokeOfficeModules(
+        { tenantId: asTenantId(s.tenant.id), officeId: asOfficeId(s.north.id) },
+        ['settings'],
+      );
+
+      const getRes = await request(
+        adminCookie,
+        'GET',
+        platformCurrencyPath(s.tenant.id, s.north.id),
+      );
+      await expectError(getRes, 403, 'MODULE_NOT_GRANTED');
+
+      const putRes = await request(
+        adminCookie,
+        'PUT',
+        platformCurrencyPath(s.tenant.id, s.north.id),
+        { currency: 'USD' },
+      );
+      await expectError(putRes, 403, 'MODULE_NOT_GRANTED');
+    });
+
     it('answers 401 without a session', async () => {
       const s = await seedShop('anonymous');
 
@@ -202,38 +833,18 @@ describe('Office commerce settings', () => {
       await expectError(await request(outsider, 'GET', path), 403, 'FORBIDDEN');
     });
 
-    it('answers 403 for an unknown office or an office of another tenant', async () => {
+    it('answers 403 for an unknown office, another tenant office, or another office of the same member', async () => {
       const s = await seedShop('here');
       const other = await seedShop('there');
+      const reader = await seedMember(s, 'reader', ['office.commerce.product.read']);
 
       for (const officeId of ['01900000-0000-7000-8000-000000000000', other.north.id]) {
         const res = await request(s.cookie, 'GET', settingsPath(s.tenant.id, officeId));
         await expectError(res, 403, 'FORBIDDEN');
       }
-    });
 
-    it('refuses a role without product read, and another office of the same member', async () => {
-      const s = await seedShop('narrow');
-      const narrow = await seedMember(s, 'narrow', ['office.commerce.order.read']);
-      const reader = await seedMember(s, 'reader', ['office.commerce.product.read']);
-
-      const denied = await request(narrow, 'GET', settingsPath(s.tenant.id, s.north.id));
-      await expectError(denied, 403, 'FORBIDDEN');
       const elsewhere = await request(reader, 'GET', settingsPath(s.tenant.id, s.south.id));
       await expectError(elsewhere, 403, 'FORBIDDEN');
-    });
-
-    it('answers 403 when the commerce module is not enabled', async () => {
-      const s = await seedShop('closed');
-      const office = await harness.container.tenancyRepo.insertOffice({
-        tenantId: s.tenant.id,
-        name: 'closed',
-        slug: 'closed-office',
-      });
-
-      const res = await request(s.cookie, 'GET', settingsPath(s.tenant.id, office.id));
-
-      await expectError(res, 403, 'MODULE_NOT_ENABLED');
     });
   });
 });

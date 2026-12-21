@@ -1,40 +1,52 @@
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import { CommerceOfficeSettingsDtoSchema } from '@qrew/contracts';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
-import { type AuthzEnvVariables, PERMISSIONS } from '../../authz/index.js';
-import type { OfficeDecision } from '../application/office-modules.js';
-import type { GetOfficeSettingsUseCase } from '../application/office-settings.js';
 import {
-  type CommerceGuardDeps,
-  createCommerceGuard,
-  errors,
-  json,
-  OfficeParamsSchema,
-  PREFIX,
-} from './commerce-route-helpers.js';
+  type ActorSessionResolverPort,
+  type AuthzEnvVariables,
+  asOfficeId,
+  asTenantId,
+  createRequireActorForTenantMiddleware,
+} from '../../authz/index.js';
+import type { GetOfficeSettingsUseCase } from '../application/office-settings.js';
+import { errors, json, OfficeParamsSchema, PREFIX } from './commerce-route-helpers.js';
 
 const getOfficeSettingsRoute = createRoute({
   method: 'get',
   path: `${PREFIX}/settings`,
   tags: ['Commerce settings'],
-  summary: 'Read the commerce settings of an office',
+  summary: 'Read the currency and decimal places of an office',
   request: { params: OfficeParamsSchema },
-  responses: { 200: json(CommerceOfficeSettingsDtoSchema, 'Office commerce settings'), ...errors },
+  responses: { 200: json(CommerceOfficeSettingsDtoSchema, 'Office currency settings'), ...errors },
 });
 
-export function createSettingsRouter(
-  deps: CommerceGuardDeps & { readonly getOfficeSettings: GetOfficeSettingsUseCase },
-): OpenAPIHono<{ Variables: AuthzEnvVariables }> {
+export function createSettingsRouter(deps: {
+  readonly actorSessionResolver: ActorSessionResolverPort;
+  readonly getOfficeSettings: GetOfficeSettingsUseCase;
+}): OpenAPIHono<{ Variables: AuthzEnvVariables }> {
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
 
-  // All system and onboarding-template office roles hold this; a custom role may not.
-  createCommerceGuard(router, deps)('GET', '/settings', PERMISSIONS.OFFICE_COMMERCE_PRODUCT_READ);
+  router.use('/api/v1/tenants/:tenantId/offices/:officeId/commerce/settings', async (c, next) => {
+    const parsed = OfficeParamsSchema.safeParse(c.req.param());
+    if (!parsed.success) return next();
+    return createRequireActorForTenantMiddleware(deps.actorSessionResolver, () =>
+      asTenantId(parsed.data.tenantId),
+    )(c, next);
+  });
 
   router.openapi(getOfficeSettingsRoute, async (c) => {
-    const decision = c.get('authzDecision') as OfficeDecision;
-    return c.json(await deps.getOfficeSettings.execute({ decision }), 200);
+    const actor = c.get('actor');
+    const { tenantId, officeId } = c.req.valid('param');
+    return c.json(
+      await deps.getOfficeSettings.execute({
+        actor,
+        tenantId: asTenantId(tenantId),
+        officeId: asOfficeId(officeId),
+      }),
+      200,
+    );
   });
 
   return router;

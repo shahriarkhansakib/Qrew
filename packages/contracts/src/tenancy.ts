@@ -45,7 +45,7 @@ export const CurrencyCodeSchema = z
 export const CreateOfficeRequestSchema = z.object({
   name: z.string().trim().min(2).max(120),
   slug: SlugSchema,
-  /** Omitted: the currency of the tenant's first office that has one. Cannot be changed later. */
+  /** @deprecated Accepted and ignored until shahriarkhansakib/wiring.qrew#273 is merged; new offices always start with BDT. */
   currency: CurrencyCodeSchema.optional(),
 });
 

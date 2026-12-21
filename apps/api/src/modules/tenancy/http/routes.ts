@@ -378,7 +378,6 @@ export function createTenancyRouter(
       decision,
       name: body.name,
       slug: body.slug,
-      currency: body.currency,
     });
     return c.json(
       {

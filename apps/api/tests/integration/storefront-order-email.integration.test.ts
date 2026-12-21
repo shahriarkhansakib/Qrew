@@ -3,6 +3,7 @@ import { runStorefrontChannel } from '../../src/cli/storefront/run-storefront-ch
 import { asSessionId, asUserId } from '../../src/modules/authn/index.js';
 import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
 import { PERMISSIONS } from '../../src/modules/authz/index.js';
+import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import type { EmailMessage } from '../../src/shared/email-port.js';
 import { createTestHarness, type TestHarness } from '../helpers/test-harness.js';
 
@@ -60,6 +61,9 @@ describe('Storefront web order staff email notification (#66)', () => {
       name: 'Main Office',
       slug: 'main-office',
     });
+    await harness.container.db
+      .insert(officeSettings)
+      .values({ tenantId: tenant.id, officeId: office.id, currency: 'BDT' });
     await tenancyRepo.insertOfficeAssignment({
       tenantId: tenant.id,
       officeId: office.id,

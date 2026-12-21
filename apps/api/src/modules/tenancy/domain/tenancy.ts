@@ -516,13 +516,12 @@ export interface TenantCommerceSummaryPort {
 
 /** Implemented by `modules/commerce`, which owns office settings. */
 export interface OfficeCurrencyPort {
-  /** Without `currency`, the office inherits the tenant's. Returns what was set, if anything. */
+  /** Initializes the office's currency to `BDT` and returns it. */
   setInitialCurrency(
     input: {
       readonly tenantId: TenantId;
       readonly officeId: OfficeId;
-      readonly currency?: string;
     },
     tx?: TransactionContext,
-  ): Promise<string | null>;
+  ): Promise<string>;
 }

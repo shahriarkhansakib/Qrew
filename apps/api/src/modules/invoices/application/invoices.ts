@@ -34,9 +34,9 @@ import {
 import {
   type CustomerRecord,
   type CustomerRepositoryPort,
-  DEFAULT_CURRENCY,
   type OfficeRef,
   type OfficeSettingsRepositoryPort,
+  officeSettingsNotFound,
 } from '../../commerce/index.js';
 import type { LedgerService } from '../../finances/index.js';
 import type { NumberingService } from '../../numbering/index.js';
@@ -68,7 +68,7 @@ export interface InvoiceUseCaseDeps {
   readonly invoices: InvoiceRepositoryPort;
   readonly templates: PublishedTemplateReaderPort;
   readonly customers: Pick<CustomerRepositoryPort, 'findCustomer' | 'findCustomerNamesByIds'>;
-  readonly officeSettings: Pick<OfficeSettingsRepositoryPort, 'findCurrency'>;
+  readonly officeSettings: Pick<OfficeSettingsRepositoryPort, 'lockCurrencyForRead'>;
   readonly numbering: Pick<NumberingService, 'take'>;
   readonly offices: Pick<TenancyRepositoryPort, 'findOfficeById'>;
   readonly renderer: InvoiceRendererPort;
@@ -383,8 +383,10 @@ export class CreateInvoiceUseCase {
         choosing: true,
         tx,
       });
-      const currency =
-        (await officeSettings.findCurrency(decision.scope as OfficeRef, tx)) ?? DEFAULT_CURRENCY;
+      const currency = await officeSettings.lockCurrencyForRead(decision.scope as OfficeRef, tx);
+      if (!currency) {
+        throw officeSettingsNotFound();
+      }
       const number = await takeInvoiceNumber(this.deps, decision.scope, template, 'draft', tx);
 
       /* A copy of the version's document: rows are the template's, the catalog is `reserved`. */
