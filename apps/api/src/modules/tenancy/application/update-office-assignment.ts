@@ -10,7 +10,11 @@ import type {
 } from '../../authz/index.js';
 import type { TenancyRepositoryPort } from '../domain/tenancy.js';
 import type { OfficeAssignmentSummary } from './list-tenant-members.js';
-import { assertActorCanDelegateOfficeRole, resolveEligibleOfficeRole } from './role-validation.js';
+import {
+  assertActorCanDelegateOfficeRole,
+  assertActorCanRestoreOfficeRoles,
+  resolveEligibleOfficeRole,
+} from './role-validation.js';
 
 export class UpdateOfficeAssignmentUseCase {
   constructor(
@@ -77,6 +81,25 @@ export class UpdateOfficeAssignmentUseCase {
       );
       if (!membership) {
         throw new NotFoundError('MEMBERSHIP_NOT_FOUND', 'Parent tenant membership not found');
+      }
+
+      if (existing.status !== 'active' && input.status === 'active') {
+        const customRoles = await this.tenancyRepo.listAdditionalRolesForOfficeAssignments(
+          tenantId,
+          [existing.id],
+          tx,
+        );
+        await assertActorCanRestoreOfficeRoles({
+          authzRepo: this.authzRepo,
+          membershipLookup: this.membershipLookup,
+          actorUserId: input.decision.actorUserId,
+          actorMembershipId: input.decision.actorMembershipId,
+          actorRoleKey: input.decision.roleKey,
+          tenantId,
+          officeId,
+          roleIds: [validatedRole?.id ?? existing.roleId, ...(customRoles.get(existing.id) ?? [])],
+          tx,
+        });
       }
 
       const updated = await this.tenancyRepo.updateOfficeAssignment(

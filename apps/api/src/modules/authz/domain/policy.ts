@@ -604,20 +604,24 @@ export interface TenantScopeMembershipLookupPort {
   findActiveTenantMembership(
     userId: UserId,
     tenantId: TenantId,
+    tx?: TransactionContext,
   ): Promise<ActiveTenantMembershipRecord | null>;
   findActiveTenantMembershipById(
     membershipId: string,
     tenantId: TenantId,
+    tx?: TransactionContext,
   ): Promise<ActiveTenantMembershipRecord | null>;
   findActiveOfficeAccess(
     userId: UserId,
     tenantId: TenantId,
     officeId: OfficeId,
+    tx?: TransactionContext,
   ): Promise<ActiveOfficeAccessRecord | null>;
   findActiveOfficeAccessByMembership(
     membershipId: string,
     tenantId: TenantId,
     officeId: OfficeId,
+    tx?: TransactionContext,
   ): Promise<ActiveOfficeAccessRecord | null>;
   listUserScopeBindings(userId: UserId): Promise<readonly UserScopeBinding[]>;
 }
@@ -760,6 +764,7 @@ export interface AuthzRepositoryPort {
   ): Promise<{ readonly key: string; readonly permissions: readonly string[] } | null>;
   findRolesWithPermissionsByIds(
     roleIds: readonly string[],
+    tx?: TransactionContext,
   ): Promise<
     ReadonlyMap<string, { readonly key: string; readonly permissions: readonly string[] }>
   >;

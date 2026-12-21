@@ -7,10 +7,17 @@ import type {
   AuthorizationDecision,
   AuthzRepositoryPort,
   OfficeId,
+  RoleWithPermissionsRecord,
   TenantId,
+  TenantScopeMembershipLookupPort,
 } from '../../authz/index.js';
 import type { TenancyRepositoryPort, TenantInvitationEntity } from '../domain/tenancy.js';
-import { resolveEligibleOfficeRole, resolveEligibleTenantRole } from './role-validation.js';
+import {
+  assertActorCanDelegateOfficeRole,
+  assertActorCanDelegateTenantRole,
+  resolveEligibleOfficeRole,
+  resolveEligibleTenantRole,
+} from './role-validation.js';
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -36,6 +43,7 @@ export class CreateInvitationUseCase {
   constructor(
     private readonly tenancyRepo: TenancyRepositoryPort,
     private readonly authzRepo: AuthzRepositoryPort,
+    private readonly membershipLookup: TenantScopeMembershipLookupPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
     private readonly emailPort: EmailOutboundPort,
@@ -75,7 +83,7 @@ export class CreateInvitationUseCase {
     }
 
     let officeName: string | null = null;
-    let resolvedOfficeRole: { id: string; key: string } | null = null;
+    let officeRole: RoleWithPermissionsRecord | null = null;
 
     if (input.officeId) {
       const office = await this.tenancyRepo.findOfficeById(tenantId, input.officeId);
@@ -84,18 +92,17 @@ export class CreateInvitationUseCase {
       }
       officeName = office.name;
 
-      if (input.officeRoleId) {
-        const officeRole = await resolveEligibleOfficeRole({
-          authzRepo: this.authzRepo,
-          tenantId,
-          officeId: input.officeId,
-          roleId: input.officeRoleId,
-        });
-        resolvedOfficeRole = { id: officeRole.id, key: officeRole.key };
-      } else {
+      let officeRoleId = input.officeRoleId;
+      if (!officeRoleId) {
         const systemRoles = await this.authzRepo.ensureSystemRolesSeeded();
-        resolvedOfficeRole = { id: systemRoles.office_member, key: 'office_member' };
+        officeRoleId = systemRoles.office_member;
       }
+      officeRole = await resolveEligibleOfficeRole({
+        authzRepo: this.authzRepo,
+        tenantId,
+        officeId: input.officeId,
+        roleId: officeRoleId,
+      });
     }
 
     const existingMember = await this.tenancyRepo.findMembershipByTenantAndEmail(
@@ -114,6 +121,39 @@ export class CreateInvitationUseCase {
     const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
 
     const invitation = await this.unitOfWork.execute(async (tx) => {
+      const actor = {
+        authzRepo: this.authzRepo,
+        membershipLookup: this.membershipLookup,
+        actorUserId: input.decision.actorUserId,
+        actorMembershipId: input.decision.actorMembershipId,
+        actorRoleKey: input.decision.roleKey,
+        tenantId,
+        tx,
+      };
+      // Re-read the roles inside the transaction so the check sees their current permissions.
+      await assertActorCanDelegateTenantRole({
+        ...actor,
+        targetRole: await resolveEligibleTenantRole({
+          authzRepo: this.authzRepo,
+          tenantId,
+          roleId: tenantRole.id,
+          tx,
+        }),
+      });
+      if (input.officeId && officeRole) {
+        await assertActorCanDelegateOfficeRole({
+          ...actor,
+          officeId: input.officeId,
+          targetRole: await resolveEligibleOfficeRole({
+            authzRepo: this.authzRepo,
+            tenantId,
+            officeId: input.officeId,
+            roleId: officeRole.id,
+            tx,
+          }),
+        });
+      }
+
       const memberInTx = await this.tenancyRepo.findMembershipByTenantAndEmail(
         tenantId,
         normalizedEmail,
@@ -148,7 +188,7 @@ export class CreateInvitationUseCase {
           email: normalizedEmail,
           roleId: tenantRole.id,
           officeId: input.officeId ?? null,
-          officeRoleId: resolvedOfficeRole?.id ?? null,
+          officeRoleId: officeRole?.id ?? null,
           tokenHash,
           invitedByUserId: input.decision.actorUserId,
           invitedByMembershipId: input.decision.actorMembershipId,
@@ -174,7 +214,7 @@ export class CreateInvitationUseCase {
             email: normalizedEmail,
             roleKey: tenantRole.key,
             officeId: input.officeId ?? null,
-            officeRoleKey: resolvedOfficeRole?.key ?? null,
+            officeRoleKey: officeRole?.key ?? null,
           },
         },
         tx,
@@ -202,7 +242,7 @@ export class CreateInvitationUseCase {
       officeId: invitation.officeId,
       officeName,
       officeRoleId: invitation.officeRoleId,
-      officeRoleKey: resolvedOfficeRole?.key ?? null,
+      officeRoleKey: officeRole?.key ?? null,
       status: invitation.status,
       expiresAt: invitation.expiresAt,
       acceptedAt: invitation.acceptedAt,
