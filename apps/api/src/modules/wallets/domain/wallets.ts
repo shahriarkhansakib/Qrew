@@ -35,6 +35,7 @@ export interface NewWalletTransaction {
   readonly amountMinor: number;
   readonly requisitionId?: string | null;
   readonly expenseId?: string | null;
+  readonly paymentId?: string | null;
   readonly reason?: string | null;
   readonly note?: string | null;
   /** Tenant membership id of the actor. */
@@ -49,6 +50,7 @@ export interface WalletTransactionRecord {
   readonly balanceAfterMinor: number;
   readonly requisitionId: string | null;
   readonly expenseId: string | null;
+  readonly paymentId: string | null;
   readonly reason: string | null;
   readonly note: string | null;
   readonly performedBy: string | null;
@@ -104,6 +106,32 @@ export function requisitionStateConflict(
 /** Entries that move a wallet down; the rest move it up. Only `adjustment` may go either way. */
 export function settlementAmount(kind: SettlementKind, amountMinor: number): number {
   return kind === 'return' ? -amountMinor : amountMinor;
+}
+
+export interface WalletCollectionPort {
+  recordCollection(
+    tx: TransactionContext,
+    office: OfficeRef,
+    input: {
+      readonly memberId: string;
+      readonly paymentId: string;
+      readonly amountMinor: number;
+      readonly performedBy: string | null;
+      readonly actorUserId: string | null;
+      readonly note?: string | null;
+    },
+  ): Promise<void>;
+  reverseCollection(
+    tx: TransactionContext,
+    office: OfficeRef,
+    input: {
+      readonly memberId: string;
+      readonly paymentId: string;
+      readonly amountMinor: number;
+      readonly performedBy: string | null;
+      readonly reason: string;
+    },
+  ): Promise<void>;
 }
 
 export interface WalletRepositoryPort {

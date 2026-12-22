@@ -72,6 +72,8 @@ export const payments = pgTable(
       .default('recorded'),
     /** Tenant membership ids. No FK, so the history outlives a removed member. */
     recordedBy: uuid('recorded_by'),
+    /** Staff member who collected cash for this payment; credits their wallet. */
+    receivedBy: uuid('received_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     voidedAt: timestamp('voided_at', { withTimezone: true }),
     voidedBy: uuid('voided_by'),

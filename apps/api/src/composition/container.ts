@@ -266,6 +266,7 @@ import {
   SettleWalletUseCase,
   UpdateExpenseCategoryUseCase,
   VoidExpenseUseCase,
+  WalletCollectionService,
   WalletLedger,
 } from '../modules/wallets/index.js';
 import { DrizzleExpenseRepository } from '../modules/wallets/infrastructure/expense-repository.js';
@@ -775,6 +776,12 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     wallets: walletRepo,
     ledger: walletLedger,
     files: filesRepo,
+    walletCollections: new WalletCollectionService({
+      wallets: walletRepo,
+      ledger: walletLedger,
+      auditLog,
+      authorizationEngine,
+    }),
     unitOfWork,
     auditLog,
     moduleConfig: moduleConfigRepo,
@@ -878,6 +885,12 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     clients: clientDirectory,
     methods: paymentMethodRepo,
     files: filesRepo,
+    walletCollections: new WalletCollectionService({
+      wallets: walletRepo,
+      ledger: walletLedger,
+      auditLog,
+      authorizationEngine,
+    }),
     unitOfWork,
     auditLog,
     moduleConfig: moduleConfigRepo,

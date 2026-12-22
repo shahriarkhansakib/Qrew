@@ -58,6 +58,7 @@ export interface NewPayment {
   readonly reference: string | null;
   readonly note: string | null;
   readonly recordedBy: string | null;
+  readonly receivedBy: string | null;
 }
 
 export interface PaymentRecord {
@@ -73,6 +74,7 @@ export interface PaymentRecord {
   readonly note: string | null;
   readonly status: PaymentStatus;
   readonly recordedBy: string | null;
+  readonly receivedBy: string | null;
   readonly createdAt: Date;
   readonly voidedAt: Date | null;
   readonly voidedBy: string | null;

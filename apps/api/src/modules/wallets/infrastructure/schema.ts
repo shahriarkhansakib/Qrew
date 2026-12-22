@@ -16,6 +16,7 @@ import {
 import { generateId } from '../../../shared/id.js';
 import { customers } from '../../commerce/infrastructure/schema.js';
 import { opsFiles } from '../../files/infrastructure/schema.js';
+import { payments } from '../../finances/infrastructure/schema.js';
 import { offices } from '../../tenancy/infrastructure/schema.js';
 
 /** One wallet per office member. The balance is never stored: it is the sum of the ledger. */
@@ -239,13 +240,23 @@ export const walletTransactions = pgTable(
     officeId: uuid('office_id').notNull(),
     walletId: uuid('wallet_id').notNull(),
     kind: text('kind', {
-      enum: ['disbursement', 'expense', 'expense_void', 'return', 'reimbursement', 'adjustment'],
+      enum: [
+        'disbursement',
+        'expense',
+        'expense_void',
+        'return',
+        'reimbursement',
+        'adjustment',
+        'collection',
+        'collection_reversal',
+      ],
     }).notNull(),
     /** Signed: positive credits the wallet, negative debits it. */
     amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
     balanceAfterMinor: bigint('balance_after_minor', { mode: 'number' }).notNull(),
     requisitionId: uuid('requisition_id'),
     expenseId: uuid('expense_id'),
+    paymentId: uuid('payment_id'),
     reason: text('reason'),
     note: text('note'),
     /** Tenant membership id. No FK, so the history outlives a removed member. */
@@ -268,6 +279,11 @@ export const walletTransactions = pgTable(
       columns: [t.tenantId, t.officeId, t.expenseId],
       foreignColumns: [expenses.tenantId, expenses.officeId, expenses.id],
     }).onDelete('cascade'),
+    foreignKey({
+      name: 'wallet_transactions_payment_fk',
+      columns: [t.tenantId, t.officeId, t.paymentId],
+      foreignColumns: [payments.tenantId, payments.officeId, payments.id],
+    }).onDelete('restrict'),
     index('wallet_transactions_wallet_idx').on(t.officeId, t.walletId, t.id),
     // A requisition is disbursed once; an expense is charged once and reversed at most once.
     uniqueIndex('wallet_transactions_disbursement_uq')
@@ -276,6 +292,9 @@ export const walletTransactions = pgTable(
     uniqueIndex('wallet_transactions_expense_kind_uq')
       .on(t.expenseId, t.kind)
       .where(sql`${t.kind} IN ('expense', 'expense_void')`),
+    uniqueIndex('wallet_transactions_payment_kind_uq')
+      .on(t.paymentId, t.kind)
+      .where(sql`${t.kind} IN ('collection', 'collection_reversal')`),
     check('wallet_transactions_amount_check', sql`${t.amountMinor} <> 0`),
   ],
 );

@@ -32,9 +32,11 @@ export {
   GetWalletUseCase,
   ListWalletsUseCase,
   SettleWalletUseCase,
+  WalletCollectionService,
   type WalletUseCaseDeps,
 } from './application/wallets.js';
 export type { CategoryTotal, ExpenseTotalsPort } from './domain/expenses.js';
+export type { WalletCollectionPort } from './domain/wallets.js';
 export { createExpenseRouter } from './http/expense-routes.js';
 export {
   createPlatformExpenseCategoryRouter,

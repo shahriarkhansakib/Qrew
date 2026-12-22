@@ -71,6 +71,8 @@ export const RecordPaymentRequestSchema = z.strictObject({
   methodId: UuidV7Schema,
   /** The file the payment is for. Stored as given until Files can check it. */
   fileId: UuidV7Schema.optional(),
+  /** Staff member who collected cash for this payment; credits their wallet when set. */
+  receivedBy: UuidV7Schema.optional(),
   reference: z.string().trim().min(1).max(120).optional(),
   note: z.string().trim().min(1).max(500).optional(),
 });
@@ -153,6 +155,7 @@ export const PaymentDtoSchema = z.object({
   note: z.string().nullable(),
   status: PaymentStatusSchema,
   recordedBy: UuidV7Schema.nullable(),
+  receivedBy: UuidV7Schema.nullable(),
   createdAt: z.string(),
   voidedAt: z.string().nullable(),
   voidedBy: UuidV7Schema.nullable(),

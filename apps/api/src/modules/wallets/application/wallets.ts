@@ -6,10 +6,13 @@ import type {
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, ForbiddenError, ValidationError } from '../../../shared/errors.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import type { AuthorizationEnginePort } from '../../authz/index.js';
 import type { FileLookupPort } from '../../files/index.js';
 import {
+  type OfficeRef,
   type PageQuery,
   settlementAmount,
+  type WalletCollectionPort,
   type WalletRepositoryPort,
   walletNotFound,
 } from '../domain/wallets.js';
@@ -244,4 +247,126 @@ export async function ensureOwnWallet(
     throw walletNotFound();
   }
   return wallet;
+}
+
+/**
+ * Credits or reverses a staff member's wallet when they collect cash on a client payment.
+ * Lock order when called from finances: `file` -> `client` -> `wallet` (here).
+ */
+export class WalletCollectionService implements WalletCollectionPort {
+  constructor(
+    private readonly deps: {
+      readonly wallets: WalletRepositoryPort;
+      readonly ledger: WalletLedger;
+      readonly auditLog: AuditLogPort;
+      readonly authorizationEngine: Pick<AuthorizationEnginePort, 'isModuleUsable'>;
+    },
+  ) {}
+
+  async recordCollection(
+    tx: TransactionContext,
+    office: OfficeRef,
+    input: {
+      readonly memberId: string;
+      readonly paymentId: string;
+      readonly amountMinor: number;
+      readonly performedBy: string | null;
+      readonly actorUserId: string | null;
+      readonly note?: string | null;
+    },
+  ): Promise<void> {
+    if (
+      !(await this.deps.authorizationEngine.isModuleUsable(
+        {
+          tenantId: office.tenantId as Parameters<
+            AuthorizationEnginePort['isModuleUsable']
+          >[0]['tenantId'],
+          officeId: office.officeId as Parameters<
+            AuthorizationEnginePort['isModuleUsable']
+          >[0]['officeId'],
+        },
+        'wallets',
+      ))
+    ) {
+      throw new ConflictError(
+        'WALLETS_MODULE_DISABLED',
+        'The wallets module is not enabled for this office',
+      );
+    }
+    if (!(await this.deps.wallets.isOfficeMember(office, input.memberId))) {
+      throw new ValidationError('Request validation failed', [
+        {
+          field: 'receivedBy',
+          message: 'Staff member must be an active member of this office',
+          code: 'custom',
+        },
+      ]);
+    }
+
+    let wallet = await this.deps.wallets.findWalletByOwner(office, input.memberId, tx);
+    if (!wallet) {
+      const created = await this.deps.wallets.insertWallet(
+        office,
+        { ownerMembershipId: input.memberId, name: 'Wallet' },
+        tx,
+      );
+      if (created) {
+        await this.deps.auditLog.record(
+          {
+            actorUserId: input.actorUserId,
+            tenantId: office.tenantId,
+            officeId: office.officeId,
+            scopeType: 'office',
+            action: 'office.wallet.created',
+            targetType: 'wallet',
+            targetId: created.id,
+            metadata: {
+              actorMembershipId: input.performedBy,
+              ownerMembershipId: input.memberId,
+              firstUse: true,
+            },
+          },
+          tx,
+        );
+      }
+      wallet = created ?? (await this.deps.wallets.findWalletByOwner(office, input.memberId, tx));
+      if (!wallet) {
+        throw walletNotFound();
+      }
+    }
+
+    await this.deps.ledger.post(tx, office, {
+      walletId: wallet.id,
+      kind: 'collection',
+      amountMinor: input.amountMinor,
+      paymentId: input.paymentId,
+      note: input.note ?? null,
+      performedBy: input.performedBy,
+    });
+  }
+
+  async reverseCollection(
+    tx: TransactionContext,
+    office: OfficeRef,
+    input: {
+      readonly memberId: string;
+      readonly paymentId: string;
+      readonly amountMinor: number;
+      readonly performedBy: string | null;
+      readonly reason: string;
+    },
+  ): Promise<void> {
+    const wallet = await this.deps.wallets.findWalletByOwner(office, input.memberId, tx);
+    if (!wallet) {
+      return;
+    }
+    await this.deps.ledger.post(tx, office, {
+      walletId: wallet.id,
+      kind: 'collection_reversal',
+      amountMinor: -input.amountMinor,
+      paymentId: input.paymentId,
+      reason: input.reason,
+      performedBy: input.performedBy,
+    });
+  }
 }
