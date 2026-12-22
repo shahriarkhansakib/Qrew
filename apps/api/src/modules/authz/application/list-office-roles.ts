@@ -7,6 +7,7 @@ import type {
   RoleWithPermissionsRecord,
   TenantId,
 } from '../domain/policy.js';
+import type { PlatformRoleActor } from './role-actor.js';
 
 /**
  * Lists office-scoped roles (system office presets, tenant-wide office templates,
@@ -19,11 +20,13 @@ export class ListOfficeRolesUseCase {
   ) {}
 
   async execute(input: {
-    readonly decision: AuthorizationDecision<{
-      readonly kind: 'office';
-      readonly tenantId: TenantId;
-      readonly officeId: OfficeId;
-    }>;
+    readonly decision:
+      | AuthorizationDecision<{
+          readonly kind: 'office';
+          readonly tenantId: TenantId;
+          readonly officeId: OfficeId;
+        }>
+      | PlatformRoleActor;
   }): Promise<readonly RoleWithPermissionsRecord[]> {
     const { tenantId, officeId } = input.decision.scope;
     const exists = await this.roleTenantContext.officeExistsInTenant(tenantId, officeId);

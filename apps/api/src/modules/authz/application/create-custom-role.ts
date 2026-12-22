@@ -2,16 +2,18 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import {
-  type AuthorizationDecision,
   type AuthzRepositoryPort,
   type OfficeId,
   type RoleTenantContextPort,
   type RoleWithPermissionsRecord,
   SYSTEM_ROLE_KEYS,
-  type TenantId,
   type TenantScopeMembershipLookupPort,
 } from '../domain/policy.js';
-import { validateAndResolveCustomRolePermissions } from './custom-role-validation.js';
+import {
+  resolveEligibleCustomRolePermissions,
+  validateAndResolveCustomRolePermissions,
+} from './custom-role-validation.js';
+import { isPlatformRoleActor, type RoleActor } from './role-actor.js';
 
 export class CreateCustomRoleUseCase {
   constructor(
@@ -23,10 +25,7 @@ export class CreateCustomRoleUseCase {
   ) {}
 
   async execute(input: {
-    readonly decision: AuthorizationDecision<
-      | { readonly kind: 'tenant'; readonly tenantId: TenantId }
-      | { readonly kind: 'office'; readonly tenantId: TenantId; readonly officeId: OfficeId }
-    >;
+    readonly decision: RoleActor;
     readonly key: string;
     readonly name: string;
     readonly scopeType: 'tenant' | 'office';
@@ -57,17 +56,19 @@ export class CreateCustomRoleUseCase {
       throw new ValidationError('officeId can only be provided when scopeType is "office"');
     }
 
-    const validatedPermissions = await validateAndResolveCustomRolePermissions({
-      requestedPermissions: input.permissions,
-      roleScopeType: input.scopeType,
-      actorUserId: input.decision.actorUserId,
-      actorMembershipId: input.decision.actorMembershipId,
-      actorRoleKey: input.decision.roleKey,
-      tenantId,
-      officeId: officeId ?? undefined,
-      authzRepo: this.authzRepo,
-      membershipLookup: this.membershipLookup,
-    });
+    const validatedPermissions = isPlatformRoleActor(input.decision)
+      ? resolveEligibleCustomRolePermissions(input.permissions, input.scopeType)
+      : await validateAndResolveCustomRolePermissions({
+          requestedPermissions: input.permissions,
+          roleScopeType: input.scopeType,
+          actorUserId: input.decision.actorUserId,
+          actorMembershipId: input.decision.actorMembershipId,
+          actorRoleKey: input.decision.roleKey,
+          tenantId,
+          officeId: officeId ?? undefined,
+          authzRepo: this.authzRepo,
+          membershipLookup: this.membershipLookup,
+        });
 
     return this.unitOfWork.execute(async (tx) => {
       if (officeId) {
@@ -110,7 +111,11 @@ export class CreateCustomRoleUseCase {
           actorUserId: input.decision.actorUserId,
           tenantId,
           officeId,
-          scopeType: officeId ? 'office' : 'tenant',
+          scopeType: isPlatformRoleActor(input.decision)
+            ? 'platform'
+            : officeId
+              ? 'office'
+              : 'tenant',
           action: 'role.created',
           targetType: 'role',
           targetId: created.id,
