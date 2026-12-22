@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import { generateId } from '../../../shared/id.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
@@ -468,7 +468,18 @@ export class DrizzleAuthzRepository implements AuthzRepositoryPort {
 
       roleIds[key] = roleId;
 
-      await executor.delete(rolePermissions).where(eq(rolePermissions.roleId, roleId));
+      // Never empty the set: a request running between a delete-all and the re-insert would see a
+      // built-in owner with no permissions and get 403. Remove only stale keys, then add missing ones.
+      await executor
+        .delete(rolePermissions)
+        .where(
+          def.permissions.length > 0
+            ? and(
+                eq(rolePermissions.roleId, roleId),
+                notInArray(rolePermissions.permission, [...def.permissions]),
+              )
+            : eq(rolePermissions.roleId, roleId),
+        );
       if (def.permissions.length > 0) {
         await executor
           .insert(rolePermissions)
