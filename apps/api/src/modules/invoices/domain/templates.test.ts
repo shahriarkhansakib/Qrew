@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { generateId } from '../../../shared/id.js';
 import { blankInvoiceDocument, copyInvoiceDocument } from './documents.js';
 import { changedDraftParts } from './draft-changes.js';
+import { toValidationDocument } from './file-values.js';
 import { numberingsConflict } from './number-overlap.js';
 
 const ref = (id: string) => `{{$tok:${id}}}`;
@@ -77,7 +78,7 @@ describe('blank and copied documents', () => {
       expect(doc.columns[4]?.formula).toBe(
         `${ref(doc.columns[2]?.id ?? '')} * ${ref(doc.columns[3]?.id ?? '')}`,
       );
-      expect(validateDocument(doc, { kind: 'general' })).toEqual([]);
+      expect(validateDocument(toValidationDocument(doc), { kind: 'general' })).toEqual([]);
     });
 
     it('copies under new ids with formulas pointing at the copied rows', () => {
@@ -88,9 +89,9 @@ describe('blank and copied documents', () => {
       expect(copy.sections[0]?.rows[1]?.formula).toBe(
         `${ref(copy.sections[0]?.rows[0]?.id ?? '')} / 2`,
       );
-      expect(validateDocument(copy, { kind: 'general' })).toEqual([]);
+      expect(validateDocument(toValidationDocument(copy), { kind: 'general' })).toEqual([]);
       const total = (doc: InvoiceDocument) => {
-        const result = computeDocument(doc, { minorDigits: 2 });
+        const result = computeDocument(toValidationDocument(doc), { minorDigits: 2 });
         return result.ok ? result.value.totalMinor : result.error.code;
       };
       expect(total(copy)).toBe(total(source));

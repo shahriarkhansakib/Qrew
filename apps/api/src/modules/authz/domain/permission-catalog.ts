@@ -11,7 +11,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '4.3.0';
+export const PERMISSION_CATALOG_VERSION = '4.4.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -2343,6 +2343,42 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'Expenses',
     'Delete a receipt from an expense.',
   ],
+  [
+    'PER_000386',
+    'office.invoice.file.create',
+    'office',
+    'Invoices',
+    'Create a draft invoice for a file.',
+  ],
+  [
+    'PER_000387',
+    'office.invoice.file.update',
+    'office',
+    'Invoices',
+    'Edit the values of a draft file invoice.',
+  ],
+  [
+    'PER_000388',
+    'office.invoice.file.issue',
+    'office',
+    'Invoices',
+    'Issue a draft file invoice with its final number.',
+  ],
+  [
+    'PER_000389',
+    'office.invoice.file.revise.values',
+    'office',
+    'Invoices',
+    'Change the values of an issued file invoice.',
+  ],
+  [
+    'PER_000390',
+    'office.invoice.file.revise.structure',
+    'office',
+    'Invoices',
+    'Change the structure of an issued file invoice.',
+  ],
+  ['PER_000391', 'office.invoice.file.void', 'office', 'Invoices', 'Void a file invoice.'],
 ];
 
 export const PERMISSION_CATALOG: readonly PermissionCatalogEntry[] = [
