@@ -14,11 +14,13 @@ import {
   type TenantScopeMembershipLookupPort,
   type UserScopeBinding,
 } from '../../authz/index.js';
+import { roles } from '../../authz/infrastructure/schema.js';
 import type {
   ActiveMembershipOfficeAssignment,
   ActiveOfficeMemberRolesRecord,
   OfficeAssignmentRecord,
   OfficeEntity,
+  OfficeOwnerRecord,
   PlatformSummaryStatsRecord,
   PlatformTenantOfficeStatsRecord,
   PlatformTenantStatsRecord,
@@ -44,6 +46,12 @@ import {
   tenantMemberships,
   tenants,
 } from './schema.js';
+
+/** Derives `office_assignments.is_owner` from the role being written. */
+function isOfficeOwnerRole(roleId: string | null) {
+  if (roleId === null) return false;
+  return sql<boolean>`EXISTS (SELECT 1 FROM ${roles} WHERE ${roles.id} = ${roleId} AND ${roles.isSystem} AND ${roles.key} = 'office_owner')`;
+}
 
 export class DrizzleTenancyRepository
   implements TenancyRepositoryPort, TenantScopeMembershipLookupPort, RoleTenantContextPort
@@ -1366,6 +1374,7 @@ export class DrizzleTenancyRepository
         membershipId: input.membershipId,
         roleId: input.roleId,
         status: 'active',
+        isOwner: isOfficeOwnerRole(input.roleId),
         createdAt: now,
         updatedAt: now,
       })
@@ -1378,6 +1387,7 @@ export class DrizzleTenancyRepository
         set: {
           roleId: input.roleId,
           status: 'active',
+          isOwner: isOfficeOwnerRole(input.roleId),
           updatedAt: now,
         },
       })
@@ -1402,7 +1412,9 @@ export class DrizzleTenancyRepository
     const rows = await executor
       .update(officeAssignments)
       .set({
-        ...(input.roleId !== undefined ? { roleId: input.roleId } : {}),
+        ...(input.roleId !== undefined
+          ? { roleId: input.roleId, isOwner: isOfficeOwnerRole(input.roleId) }
+          : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),
         updatedAt: new Date(),
       })
@@ -1418,6 +1430,55 @@ export class DrizzleTenancyRepository
     const row = rows[0];
     if (!row) throw new Error('Office assignment not found');
     return this.toOfficeAssignmentRecord(row);
+  }
+
+  async findActiveOfficeOwner(
+    tenantId: TenantId,
+    officeId: OfficeId,
+    tx?: TransactionContext,
+  ): Promise<OfficeOwnerRecord | null> {
+    const rows = await this.selectOfficeOwners(tenantId, officeId, tx);
+    return rows[0] ?? null;
+  }
+
+  async listOfficeOwners(
+    tenantId: TenantId,
+    tx?: TransactionContext,
+  ): Promise<readonly OfficeOwnerRecord[]> {
+    return this.selectOfficeOwners(tenantId, null, tx);
+  }
+
+  private async selectOfficeOwners(
+    tenantId: TenantId,
+    officeId: OfficeId | null,
+    tx?: TransactionContext,
+  ): Promise<OfficeOwnerRecord[]> {
+    const executor = resolveDbExecutor(this.db, tx);
+    const rows = await executor
+      .select({
+        officeId: officeAssignments.officeId,
+        assignmentId: officeAssignments.id,
+        membershipId: officeAssignments.membershipId,
+        name: tenantMemberships.name,
+        email: tenantMemberships.email,
+      })
+      .from(officeAssignments)
+      .innerJoin(
+        tenantMemberships,
+        and(
+          eq(tenantMemberships.tenantId, officeAssignments.tenantId),
+          eq(tenantMemberships.id, officeAssignments.membershipId),
+        ),
+      )
+      .where(
+        and(
+          eq(officeAssignments.tenantId, tenantId),
+          officeId ? eq(officeAssignments.officeId, officeId) : undefined,
+          eq(officeAssignments.isOwner, true),
+          eq(officeAssignments.status, 'active'),
+        ),
+      );
+    return rows.map((row) => ({ ...row, officeId: asOfficeId(row.officeId) }));
   }
 
   async findPendingInvitationByEmail(
@@ -1971,6 +2032,7 @@ export class DrizzleTenancyRepository
       membershipId: row.membershipId,
       roleId: row.roleId,
       status: row.status,
+      isOwner: row.isOwner,
       createdAt: row.createdAt,
     };
   }
