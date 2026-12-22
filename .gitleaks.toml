@@ -3,9 +3,20 @@ title = "Qrew Gitleaks Configuration"
 [extend]
 useDefault = true
 
-[[allowlists]]
+# The pinned gitleaks 8.24 reads one global `[allowlist]`; a global `[[allowlists]]` is ignored.
+[allowlist]
 description = "Allow documented local/CI placeholder credentials in ci.yml and .env.example"
 paths = [
   '''^\.github/workflows/ci\.yml$''',
   '''^\.env\.example$''',
 ]
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Variable names in render.yaml (`- key: NAME`); a value there is still reported"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^render\.yaml$''']
+regexes = ['''^\s*- key: [A-Z0-9_]+\s*$''']
