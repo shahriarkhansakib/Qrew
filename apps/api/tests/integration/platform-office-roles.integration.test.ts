@@ -136,6 +136,13 @@ describe('Platform office role routes (ADR-0011 §5, #142)', () => {
     const admin = await seedSuperAdmin();
     const seeded = await seedOffice();
     await grantRoles(seeded.tenant.id, seeded.office.id);
+    // The office itself adds people, which needs the members module on.
+    await harness.container.officeModuleRepo.enableModule({
+      tenantId: asTenantId(seeded.tenant.id),
+      officeId: asOfficeId(seeded.office.id),
+      moduleKey: 'members',
+      enabledBy: null,
+    });
     return { admin, ...seeded };
   }
 
