@@ -75,6 +75,12 @@ const INVOICE_KEYS = [
   'office.invoice.general.revise.values',
   'office.invoice.general.revise.structure',
   'office.invoice.general.void',
+  'office.invoice.file.create',
+  'office.invoice.file.update',
+  'office.invoice.file.issue',
+  'office.invoice.file.revise.values',
+  'office.invoice.file.revise.structure',
+  'office.invoice.file.void',
   'office.invoice.read',
   'office.invoice.export',
   'office.invoice.rows.reserved',
@@ -139,8 +145,8 @@ function getSystemRolePermissions(
 
 describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
   describe('happy paths', () => {
-    it('bumps PERMISSION_CATALOG_VERSION as a minor version (4.3.0)', () => {
-      expect(PERMISSION_CATALOG_VERSION).toBe('4.3.0');
+    it('bumps PERMISSION_CATALOG_VERSION as a minor version (4.4.0)', () => {
+      expect(PERMISSION_CATALOG_VERSION).toBe('4.4.0');
     });
 
     it('includes all Table A and Table B dot keys in PERMISSION_CATALOG and PERMISSIONS with unique codes/keys', () => {

@@ -20,7 +20,7 @@ export async function takeInvoiceNumber(
   template: Pick<InvoiceTemplateRecord, 'id' | 'code' | 'numbering'>,
   series: keyof InvoiceNumbering,
   tx: TransactionContext,
-  now?: Date,
+  options: { readonly now?: Date; readonly fileNo?: string | undefined } = {},
 ): Promise<string> {
   const { format, resetPeriod } = template.numbering[series];
   const { number } = await deps.numbering.take(
@@ -30,7 +30,8 @@ export async function takeInvoiceNumber(
       format,
       resetPeriod,
       prefix: template.code,
-      now,
+      now: options.now,
+      fileNo: options.fileNo,
       isUsed: (candidate) => deps.invoices.isNumberUsed(office, series, candidate, tx),
     },
     tx,

@@ -7,6 +7,16 @@ import {
   type InvoiceProblem,
 } from '@qrew/contracts';
 import { computeDocument, type DocumentError, validateDocument } from '@qrew/formula';
+import {
+  builtInFileValue,
+  expenseTokens,
+  type InvoiceFile,
+  isBuiltInFileField,
+  isNumericValue,
+  referencedTokens,
+  toEngineDocument,
+  toValidationDocument,
+} from './file-values.js';
 
 /** The live client a draft's `client` header cells read. */
 export interface InvoiceClient {
@@ -27,29 +37,35 @@ export interface ComputeInvoiceInput {
   readonly paymentTerms: string | null;
   readonly exchangeRate: string | null;
   readonly currency: string;
-  /** What an issued invoice printed about its client; used instead of the live record. */
-  readonly frozen?: FrozenClient | undefined;
+  /** The file of a `file` invoice, as it is now. */
+  readonly file?: InvoiceFile | null | undefined;
+  /** What an issued invoice printed; used instead of the live client and file. */
+  readonly frozen?: FrozenValues | undefined;
 }
 
-export interface FrozenClient {
+export interface FrozenValues {
   readonly billedTo: string | null;
-  /** Header cell id to the printed value of a `client` cell. */
+  /** Header cell id to the printed value of a `client` or `file` cell. */
   readonly cells: Readonly<Record<string, string>>;
+  /** `EXP_<TOKEN>` to the total the formulas read. */
+  readonly expenses: Readonly<Record<string, string>>;
 }
 
 /**
- * The client values a revision keeps: those of cells that showed the same client field before. A
- * cell the edit adds or repoints has no printed value yet, so it reads the live client.
+ * The values a revision keeps: expense totals, and cells that showed the same client or file field
+ * before. A cell or token the edit adds or repoints has no printed value yet, so it reads live.
  */
-export function frozenClient(
+export function frozenValues(
   stored: InvoiceDocument,
   next: InvoiceDocument,
   printed: ComputedInvoice,
-): FrozenClient {
+): FrozenValues {
   const fieldOf = (document: InvoiceDocument) =>
     new Map(
       document.header.cells.flatMap((cell) =>
-        cell.source.kind === 'client' ? [[cell.id, cell.source.field] as const] : [],
+        cell.source.kind === 'client' || cell.source.kind === 'file'
+          ? [[cell.id, `${cell.source.kind}:${cell.source.field}`] as const]
+          : [],
       ),
     );
   const before = fieldOf(stored);
@@ -61,6 +77,7 @@ export function frozenClient(
         .filter((cell) => before.has(cell.id) && before.get(cell.id) === after.get(cell.id))
         .map((cell) => [cell.id, cell.value]),
     ),
+    expenses: printed.expenseValues ?? {},
   };
 }
 
@@ -103,11 +120,63 @@ const toProblem = ({ code, message, location }: DocumentError): InvoiceProblem =
   location,
 });
 
+/**
+ * Puts the value of every `file` cell into `headerValues`. A missing custom field is a problem on
+ * its cell; it stops the computation only when a formula reads the cell, as a non-number does.
+ */
+function fillFileCells(input: ComputeInvoiceInput, headerValues: Record<string, string>) {
+  const { document, file, frozen } = input;
+  const read = referencedTokens(document);
+  const problems: InvoiceProblem[] = [];
+  const numbers = new Set<string>();
+  let blocked = false;
+  for (const cell of document.header.cells) {
+    if (cell.source.kind !== 'file') continue;
+    const { field } = cell.source;
+    const builtIn = isBuiltInFileField(field);
+    const printed =
+      frozen && Object.hasOwn(frozen.cells, cell.id) ? frozen.cells[cell.id] : undefined;
+    let value = printed ?? '';
+    let missing = false;
+    if (printed === undefined && file) {
+      if (builtIn) value = builtInFileValue(field, file);
+      else if (Object.hasOwn(file.fields, field)) value = fieldText(file.fields[field]);
+      missing = !builtIn && value.trim() === '';
+    }
+    headerValues[cell.id] = value;
+
+    const used = read.has(cell.id);
+    const numeric = isNumericValue(value);
+    if (numeric) numbers.add(cell.id);
+    if (missing) {
+      problems.push({
+        code: 'FILE_VALUE_MISSING',
+        message: `The file has no value for '${field}'`,
+        location: { kind: 'header', cellId: cell.id },
+      });
+      blocked ||= used;
+    } else if (used && !builtIn && !numeric) {
+      problems.push({
+        code: 'FILE_VALUE_NOT_NUMERIC',
+        message: `The file value of '${field}' is not a number`,
+        location: { kind: 'header', cellId: cell.id },
+      });
+      blocked = true;
+    }
+  }
+  return { problems, blocked, numbers, read };
+}
+
 export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult {
   const { document, client, recipientName } = input;
   const headerValues = keepInputValues(document, input.headerValues);
   /* A typed recipient is part of the invoice, so there is nothing of it to keep frozen. */
   const frozen = client ? input.frozen : undefined;
+  const fileCells = fillFileCells(input, headerValues);
+  if (fileCells.blocked) return { computed: null, problems: fileCells.problems };
+  const expenses = { ...input.file?.expenses, ...input.frozen?.expenses };
+  const expenseOf = (token: string) =>
+    Object.hasOwn(expenses, token) ? (expenses[token] as string) : undefined;
   for (const cell of document.header.cells) {
     if (cell.source.kind === 'client') {
       headerValues[cell.id] =
@@ -117,8 +186,10 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
     }
   }
 
-  const result = computeDocument(document, {
+  const engineDocument = toEngineDocument(document, (cellId) => fileCells.numbers.has(cellId));
+  const result = computeDocument(engineDocument, {
     headerValues,
+    resolveExpenseCategory: expenseOf,
     minorDigits: CURRENCY_MINOR_UNITS[input.currency] ?? 2,
     invoiceFields: {
       number: input.number,
@@ -131,11 +202,19 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
 
   if (!result.ok) {
     /* Reserved rows are not computed, so their errors do not stop an invoice. */
-    const all = validateDocument(document, { kind: 'general' }).filter(
-      ({ location }) => !('sectionId' in location && location.sectionId === null),
-    );
-    return { computed: null, problems: (all.length > 0 ? all : [result.error]).map(toProblem) };
+    const all = validateDocument(toValidationDocument(document), {
+      kind: input.file ? 'file' : 'general',
+    }).filter(({ location }) => !('sectionId' in location && location.sectionId === null));
+    const errors = (all.length > 0 ? all : [result.error]).map(toProblem);
+    return { computed: null, problems: [...fileCells.problems, ...errors] };
   }
+
+  const expenseValues = Object.fromEntries(
+    expenseTokens(fileCells.read).flatMap((token) => {
+      const value = expenseOf(token);
+      return value === undefined ? [] : [[token, value] as const];
+    }),
+  );
 
   return {
     computed: {
@@ -146,7 +225,8 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
       dueDate: input.dueDate,
       paymentTerms: input.paymentTerms,
       exchangeRate: input.exchangeRate,
+      ...(Object.keys(expenseValues).length > 0 ? { expenseValues } : {}),
     },
-    problems: [],
+    problems: fileCells.problems,
   };
 }

@@ -38,16 +38,25 @@ import {
   type OfficeSettingsRepositoryPort,
   officeSettingsNotFound,
 } from '../../commerce/index.js';
+import type { FilesRepositoryPort } from '../../files/index.js';
 import type { LedgerService } from '../../finances/index.js';
 import type { NumberingService } from '../../numbering/index.js';
-import type { TenancyRepositoryPort } from '../../tenancy/index.js';
+import type { OfficeModuleRepositoryPort, TenancyRepositoryPort } from '../../tenancy/index.js';
+import type { ExpenseTotalsPort } from '../../wallets/index.js';
 import {
   classifyInvoiceChanges,
   findLockedRowChange,
   type InvoiceChangeKind,
   normalizeDocument,
 } from '../domain/changes.js';
-import { computeInvoice, type FrozenClient, keepInputValues } from '../domain/compute.js';
+import { computeInvoice, type FrozenValues, keepInputValues } from '../domain/compute.js';
+import {
+  expenseTokens,
+  fileCellFields,
+  type InvoiceFile,
+  referencedTokens,
+  usesFileValues,
+} from '../domain/file-values.js';
 import type { InvoiceRendererPort, InvoiceRenderMeta } from '../domain/invoice-renderer.js';
 import type {
   InvoiceRecord,
@@ -56,7 +65,15 @@ import type {
   PublishedVersionRecord,
 } from '../domain/invoices.js';
 import { describeDifferences, upgradeDocument } from '../domain/upgrade.js';
+import {
+  assertFileBillable,
+  assertFileClient,
+  findInvoiceFile,
+  loadInvoiceFile,
+  readFileValues,
+} from './invoice-file.js';
 import { takeInvoiceNumber } from './invoice-numbers.js';
+import { invoicePermission } from './kind-permissions.js';
 
 export type InvoiceOfficeDecision = AuthorizationDecision<{
   readonly kind: 'office';
@@ -71,6 +88,9 @@ export interface InvoiceUseCaseDeps {
   readonly officeSettings: Pick<OfficeSettingsRepositoryPort, 'lockCurrencyForRead'>;
   readonly numbering: Pick<NumberingService, 'take'>;
   readonly offices: Pick<TenancyRepositoryPort, 'findOfficeById'>;
+  readonly officeModules: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>;
+  readonly files: Pick<FilesRepositoryPort, 'findFile' | 'findFilesByIds'>;
+  readonly expenses: ExpenseTotalsPort;
   readonly renderer: InvoiceRendererPort;
   readonly ledgerService: Pick<LedgerService, 'post'>;
   readonly unitOfWork: UnitOfWorkPort;
@@ -129,6 +149,18 @@ function clientFields(document: InvoiceDocument): string[] {
   );
 }
 
+/** `next` without the rows that carry a formula of the stored catalog as it is. */
+function withoutCatalogRows(stored: InvoiceDocument, next: InvoiceDocument): InvoiceDocument {
+  const catalog = new Set(stored.reservedRows.map((row) => row.formula));
+  return {
+    ...next,
+    sections: next.sections.map((section) => ({
+      ...section,
+      rows: section.rows.filter((row) => row.origin !== 'reserved' || !catalog.has(row.formula)),
+    })),
+  };
+}
+
 export async function readInvoice(
   deps: InvoiceUseCaseDeps,
   decision: InvoiceOfficeDecision,
@@ -163,12 +195,18 @@ export async function readClient(
 }
 
 /** An issued or void invoice says what was printed, whatever the client is called now. */
-function toListItem(invoice: InvoiceRecord, clientName: string | null): InvoiceListItemDto {
+function toListItem(
+  invoice: InvoiceRecord,
+  clientName: string | null,
+  fileNumber: string | null,
+): InvoiceListItemDto {
   const snapshot = invoice.computedSnapshot;
   return {
     id: invoice.id,
     kind: invoice.kind,
     templateId: invoice.templateId,
+    fileId: invoice.fileId,
+    fileNumber,
     status: invoice.status,
     draftNumber: invoice.draftNumber,
     issuedNumber: invoice.issuedNumber,
@@ -202,10 +240,16 @@ type Computable = Pick<
   | 'currency'
 >;
 
-export function compute(invoice: Computable, client: CustomerRecord | null, frozen?: FrozenClient) {
+export function compute(
+  invoice: Computable,
+  client: CustomerRecord | null,
+  file?: InvoiceFile | null,
+  frozen?: FrozenValues,
+) {
   return computeInvoice({
     ...invoice,
     client,
+    file,
     number: invoice.issuedNumber ?? invoice.draftNumber,
     frozen,
   });
@@ -215,9 +259,13 @@ export function compute(invoice: Computable, client: CustomerRecord | null, froz
  * A draft is computed; an issued or void invoice says only what was stored. A draft voided with
  * formula errors has no snapshot, and is not computed afterwards.
  */
-export function printedOrComputed(invoice: InvoiceRecord, client: CustomerRecord | null) {
+export function printedOrComputed(
+  invoice: InvoiceRecord,
+  client: CustomerRecord | null,
+  file: InvoiceFile | null,
+) {
   return invoice.status === 'draft'
-    ? compute(invoice, client)
+    ? compute(invoice, client, file)
     : { computed: invoice.computedSnapshot, problems: [] };
 }
 
@@ -254,7 +302,13 @@ export async function toDto(
   client: CustomerRecord | null,
   tx?: TransactionContext,
 ): Promise<InvoiceDto> {
-  const { computed, problems } = printedOrComputed(invoice, client);
+  const file = invoice.fileId ? await findInvoiceFile(deps, decision, invoice.fileId, tx) : null;
+  /* Only a draft reads the live values. */
+  const values =
+    file && invoice.status === 'draft'
+      ? await readFileValues(deps, decision, file, invoice.currency, tx)
+      : null;
+  const { computed, problems } = printedOrComputed(invoice, client, values);
   const pdfWarnings = computed
     ? deps.renderer.unsupportedTextFields(
         computed,
@@ -262,7 +316,10 @@ export async function toDto(
       )
     : [];
   return {
-    ...toListItem(invoice, client?.name ?? null),
+    ...toListItem(invoice, client?.name ?? null, file?.displayNumber ?? null),
+    /* A file draft's stored total is as old as its last save. */
+    totalMinor:
+      invoice.status === 'draft' && file ? (computed?.totalMinor ?? 0) : invoice.totalMinor,
     templateVersionId: invoice.templateVersionId,
     templateVersionNo: invoice.templateVersionNo,
     document: invoice.document,
@@ -320,10 +377,9 @@ export class ListInvoicesUseCase {
     const names = await this.deps.customers.findCustomerNamesByIds(decision.scope as OfficeRef, [
       ...new Set(items.flatMap((invoice) => invoice.clientId ?? [])),
     ]);
+    const rows = await this.listItems(decision, items, names);
     return {
-      items: items.map((invoice) =>
-        toListItem(invoice, (invoice.clientId && names.get(invoice.clientId)) || null),
-      ),
+      items: rows,
       meta: {
         page: query.page,
         pageSize: query.pageSize,
@@ -331,6 +387,50 @@ export class ListInvoicesUseCase {
         totalPages: Math.ceil(totalItems / query.pageSize),
       },
     };
+  }
+
+  /**
+   * File drafts are computed here too, so the list shows what reading one would. Files, clients
+   * and categories are read once for the page; only the expense totals are read per file.
+   */
+  private async listItems(
+    decision: InvoiceOfficeDecision,
+    items: readonly InvoiceRecord[],
+    names: ReadonlyMap<string, string>,
+  ): Promise<InvoiceListItemDto[]> {
+    const fileIds = [...new Set(items.flatMap((invoice) => invoice.fileId ?? []))];
+    const found = await this.deps.files.findFilesByIds(decision.scope, fileIds);
+    const files = new Map(found.map((file) => [file.id, file]));
+    const categories = items.some((invoice) => invoice.fileId && invoice.status === 'draft')
+      ? await this.deps.expenses.listCategories(decision.scope as OfficeRef)
+      : [];
+    const clients = new Map<string, CustomerRecord | null>();
+    const values = new Map<string, InvoiceFile>();
+
+    const rows: InvoiceListItemDto[] = [];
+    for (const invoice of items) {
+      const clientName = (invoice.clientId && names.get(invoice.clientId)) || null;
+      const file = invoice.fileId ? files.get(invoice.fileId) : undefined;
+      const item = toListItem(invoice, clientName, file?.displayNumber ?? null);
+      if (!file || invoice.status !== 'draft') {
+        rows.push(item);
+        continue;
+      }
+      const key = `${file.id}:${invoice.currency}`;
+      const read =
+        values.get(key) ??
+        (await readFileValues(this.deps, decision, file, invoice.currency, undefined, categories));
+      values.set(key, read);
+      let client: CustomerRecord | null = null;
+      if (invoice.clientId) {
+        client = clients.has(invoice.clientId)
+          ? (clients.get(invoice.clientId) ?? null)
+          : await readClient(this.deps, decision, invoice.clientId, { choosing: false });
+        clients.set(invoice.clientId, client);
+      }
+      rows.push({ ...item, totalMinor: compute(invoice, client, read).computed?.totalMinor ?? 0 });
+    }
+    return rows;
   }
 }
 
@@ -355,9 +455,11 @@ export class CreateInvoiceUseCase {
   async execute(input: {
     readonly decision: InvoiceOfficeDecision;
     readonly request: CreateInvoiceRequest;
+    readonly requirePermission: RequirePermission;
   }): Promise<InvoiceDto> {
     const { decision, request } = input;
     const { templates, officeSettings, invoices, unitOfWork } = this.deps;
+    await this.authorizeKind(decision, request, input.requirePermission);
     return unitOfWork.execute(async (tx) => {
       const template = await templates.findTemplate(decision.scope, request.templateId, tx);
       if (!template) {
@@ -379,15 +481,26 @@ export class CreateInvoiceUseCase {
           'Publish the template before creating an invoice from it',
         );
       }
-      const client = await readClient(this.deps, decision, request.clientId ?? null, {
-        choosing: true,
-        tx,
-      });
+      const file = request.fileId
+        ? await findInvoiceFile(this.deps, decision, request.fileId, tx)
+        : null;
+      let clientId = request.clientId ?? null;
+      if (file) {
+        assertFileBillable(file);
+        if (file.clientId) {
+          /* Left out, the file's client is taken; a typed recipient is not a client. */
+          clientId ??= request.recipientName ? null : file.clientId;
+          assertFileClient(file, clientId);
+        }
+      }
+      const client = await readClient(this.deps, decision, clientId, { choosing: true, tx });
       const currency = await officeSettings.lockCurrencyForRead(decision.scope as OfficeRef, tx);
       if (!currency) {
         throw officeSettingsNotFound();
       }
-      const number = await takeInvoiceNumber(this.deps, decision.scope, template, 'draft', tx);
+      const number = await takeInvoiceNumber(this.deps, decision.scope, template, 'draft', tx, {
+        fileNo: file?.displayNumber,
+      });
 
       /* A copy of the version's document: rows are the template's, the catalog is `reserved`. */
       const document: InvoiceDocument = {
@@ -422,20 +535,65 @@ export class CreateInvoiceUseCase {
           kind: template.kind,
           templateId: template.id,
           templateVersionId: version.id,
+          fileId: file?.id ?? null,
           draftNumber: number,
           clientId: client?.id ?? null,
           recipientName: draft.recipientName,
           document,
-          totalMinor: compute(draft, client).computed?.totalMinor ?? 0,
+          totalMinor:
+            compute(
+              draft,
+              client,
+              file && (await readFileValues(this.deps, decision, file, currency, tx)),
+            ).computed?.totalMinor ?? 0,
           currency,
           dueDate: draft.dueDate,
           paymentTerms: draft.paymentTerms,
         },
         tx,
       );
-      await recordAudit(this.deps, decision, 'create', invoice, { templateId: template.id }, tx);
+      await recordAudit(
+        this.deps,
+        decision,
+        'create',
+        invoice,
+        { templateId: template.id, ...(file ? { fileId: file.id } : {}) },
+        tx,
+      );
       return toDto(this.deps, decision, invoice, client, tx);
     });
+  }
+
+  /** The key follows from the template's kind, which never changes; checked outside the write. */
+  private async authorizeKind(
+    decision: InvoiceOfficeDecision,
+    request: CreateInvoiceRequest,
+    requirePermission: RequirePermission,
+  ): Promise<void> {
+    const template = await this.deps.templates.findTemplate(decision.scope, request.templateId);
+    if (!template) {
+      throw new NotFoundError(
+        'INVOICE_TEMPLATE_NOT_FOUND',
+        'Invoice template was not found in this office',
+      );
+    }
+    await demand(requirePermission, invoicePermission(template.kind, 'create'));
+    const needsFile = template.kind === 'file';
+    if (needsFile !== Boolean(request.fileId)) {
+      const message = needsFile
+        ? 'A file invoice needs a file'
+        : 'Only a file template takes a file';
+      throw new ValidationError('Request validation failed', [{ field: 'fileId', message }]);
+    }
+    if (
+      needsFile &&
+      !(await this.deps.officeModules.isModuleEnabled(decision.scope, 'ops_files'))
+    ) {
+      throw new ForbiddenError(
+        'MODULE_NOT_ENABLED',
+        'The ops_files module is not enabled for this office',
+      );
+    }
   }
 }
 
@@ -459,6 +617,11 @@ export function applyRequest(stored: InvoiceRecord, request: UpdateInvoiceReques
       message: 'The values of a locked row cannot be changed',
       statusCode: 422,
     });
+  }
+  if (stored.kind !== 'file' && usesFileValues(document)) {
+    throw new ValidationError('Request validation failed', [
+      { field: 'document', message: 'Only a file invoice can read file values or expenses' },
+    ]);
   }
   return {
     ...stored,
@@ -502,6 +665,8 @@ export class UpdateInvoiceUseCase {
       assertDraft(stored);
       assertVersion(stored, request.lockVersion);
       const next = applyRequest(stored, request);
+      const file = await loadInvoiceFile(this.deps, decision, stored, tx);
+      if (file && next.clientId !== stored.clientId) assertFileClient(file.record, next.clientId);
       const client = await readClient(this.deps, decision, next.clientId, {
         choosing: next.clientId !== stored.clientId,
         tx,
@@ -518,7 +683,7 @@ export class UpdateInvoiceUseCase {
           dueDate: next.dueDate,
           paymentTerms: next.paymentTerms,
           exchangeRate: next.exchangeRate,
-          totalMinor: compute(next, client).computed?.totalMinor ?? 0,
+          totalMinor: compute(next, client, file?.values).computed?.totalMinor ?? 0,
         },
         tx,
       );
@@ -552,22 +717,42 @@ export class PreviewInvoiceUseCase {
      * invoice does not show yet, needs the key that saving it would need.
      */
     if (next.clientId !== stored.clientId) {
-      await demand(input.requirePermission, PERMISSIONS.OFFICE_INVOICE_GENERAL_UPDATE);
+      await demand(input.requirePermission, invoicePermission(stored.kind, 'update'));
     }
     const shown = new Set(clientFields(stored.document));
     if (clientFields(next.document).some((field) => !shown.has(field))) {
       await demand(input.requirePermission, PERMISSIONS.OFFICE_INVOICE_STRUCTURE_SECTIONS);
     }
+    /* The same for the file: a field or an expense total the invoice does not read yet. */
+    const fields = new Set(fileCellFields(stored.document));
+    if (fileCellFields(next.document).some((field) => !fields.has(field))) {
+      await demand(input.requirePermission, PERMISSIONS.OFFICE_INVOICE_STRUCTURE_SECTIONS);
+    }
+    const read = referencedTokens(stored.document);
+    const isNew = (token: string) => !read.has(token);
+    if (expenseTokens(referencedTokens(next.document)).some(isNew)) {
+      /* A token that only inserted catalog rows bring needs what inserting them needs. */
+      const written = referencedTokens(withoutCatalogRows(stored.document, next.document));
+      await demand(
+        input.requirePermission,
+        expenseTokens(written).some(isNew)
+          ? PERMISSIONS.OFFICE_INVOICE_STRUCTURE_FORMULAS
+          : PERMISSIONS.OFFICE_INVOICE_ROWS_RESERVED,
+      );
+    }
+    const file = await loadInvoiceFile(this.deps, input.decision, stored);
+    if (file && next.clientId !== stored.clientId) assertFileClient(file.record, next.clientId);
     const client = await readClient(this.deps, input.decision, next.clientId, {
       choosing: next.clientId !== stored.clientId,
     });
-    return compute(next, client);
+    return compute(next, client, file?.values);
   }
 }
 
 function buildUpgrade(
   invoice: InvoiceRecord,
   client: CustomerRecord | null,
+  file: InvoiceFile | null,
   version: PublishedVersionRecord,
 ) {
   /* Nothing newer: the invoice stays as it is, edits of its structure included. */
@@ -584,7 +769,8 @@ function buildUpgrade(
     document,
     headerValues: keepInputValues(document, invoice.headerValues),
   };
-  return { newer, next, before: compute(invoice, client), after: compute(next, client) };
+  const before = compute(invoice, client, file);
+  return { newer, next, before, after: compute(next, client, file) };
 }
 
 async function latestVersionOf(
@@ -611,7 +797,8 @@ export class GetTemplateUpgradeUseCase {
     const client = await readClient(this.deps, input.decision, invoice.clientId, {
       choosing: false,
     });
-    const { next, before, after } = buildUpgrade(invoice, client, version);
+    const file = await loadInvoiceFile(this.deps, input.decision, invoice);
+    const { next, before, after } = buildUpgrade(invoice, client, file?.values ?? null, version);
     return {
       versionId: version.id,
       versionNo: version.versionNo,
@@ -639,11 +826,12 @@ export class ApplyTemplateUpgradeUseCase {
       assertDraft(invoice);
       assertVersion(invoice, request.lockVersion);
       const version = await latestVersionOf(this.deps, decision, invoice, tx);
+      const file = await loadInvoiceFile(this.deps, decision, invoice, tx);
       const client = await readClient(this.deps, decision, invoice.clientId, {
         choosing: false,
         tx,
       });
-      const { newer, next, after } = buildUpgrade(invoice, client, version);
+      const { newer, next, after } = buildUpgrade(invoice, client, file?.values ?? null, version);
       if (!newer) {
         throw new ConflictError(
           'INVOICE_TEMPLATE_UP_TO_DATE',
