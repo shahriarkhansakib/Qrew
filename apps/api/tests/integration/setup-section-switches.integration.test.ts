@@ -52,31 +52,37 @@ describe('Setup section switches ("client can change this", #144)', () => {
     return error;
   }
 
-  async function seedShop(slug: string, options: { readonly officeConfigOff?: boolean } = {}) {
+  async function seedShop(
+    slug: string,
+    options: { readonly officeConfigOff?: boolean; readonly skipAdmin?: boolean } = {},
+  ) {
     const { authzRepo, tenancyRepo, userDirectory, passwordHasher, bootstrapSuperAdmin } =
       harness.container;
     const roles = await authzRepo.ensureSystemRolesSeeded();
 
-    // Platform super admin
-    const adminEmail = `admin-${slug}@qrew.test`;
-    const adminUser = await userDirectory.provisionVerifiedCredentialUser({
-      email: adminEmail,
-      name: 'Admin',
-      passwordHash: await passwordHasher.hash(PASSWORD),
-    });
-    const adminSignIn = await request('', 'POST', '/api/auth/sign-in/email', {
-      email: adminEmail,
-      password: PASSWORD,
-    });
-    expect(adminSignIn.status).toBe(200);
-    const adminJar = new TestCookieJar();
-    adminJar.ingest(adminSignIn);
-    await harness.container.db
-      .update(authUsers)
-      .set({ twoFactorEnabled: true })
-      .where(eq(authUsers.id, adminUser.id));
-    await bootstrapSuperAdmin.execute({ email: adminEmail });
-    const adminCookie = adminJar.toHeader();
+    let adminCookie = '';
+    if (!options.skipAdmin) {
+      // Platform super admin
+      const adminEmail = `admin-${slug}@qrew.test`;
+      const adminUser = await userDirectory.provisionVerifiedCredentialUser({
+        email: adminEmail,
+        name: 'Admin',
+        passwordHash: await passwordHasher.hash(PASSWORD),
+      });
+      const adminSignIn = await request('', 'POST', '/api/auth/sign-in/email', {
+        email: adminEmail,
+        password: PASSWORD,
+      });
+      expect(adminSignIn.status).toBe(200);
+      const adminJar = new TestCookieJar();
+      adminJar.ingest(adminSignIn);
+      await harness.container.db
+        .update(authUsers)
+        .set({ twoFactorEnabled: true })
+        .where(eq(authUsers.id, adminUser.id));
+      await bootstrapSuperAdmin.execute({ email: adminEmail });
+      adminCookie = adminJar.toHeader();
+    }
 
     // Tenant + Office + Owner
     const tenant = await tenancyRepo.insertTenant({ name: slug, slug });
@@ -234,7 +240,7 @@ describe('Setup section switches ("client can change this", #144)', () => {
         {
           expectedVersion: 1,
           config: {
-            labels: { title: 'Receipts' },
+            labels: { nav: 'Receipts' },
             numbering: { prefix: 'RCP', separator: '-', seqDigits: 4, resetPeriod: 'never' },
           },
         },
@@ -297,9 +303,9 @@ describe('Setup section switches ("client can change this", #144)', () => {
       await expectError(badSection, 422, 'VALIDATION_ERROR');
 
       // office_config off refuses even when switch is on
-      const noCfg = await seedShop('err-no-cfg', { officeConfigOff: true });
+      const noCfg = await seedShop('err-no-cfg', { officeConfigOff: true, skipAdmin: true });
       const openSwitch = await request(
-        noCfg.adminCookie,
+        adminCookie,
         'PUT',
         `${noCfg.platformBase}/modules/finances/sections`,
         { expectedVersion: 0, sections: { payment_methods: true } },
