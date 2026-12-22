@@ -229,7 +229,14 @@ describe('Office ownership (ADR-0011 section 3)', () => {
       expect((await send(ctx.owner, 'GET', ctx.office)).status).toBe(403);
       const detail = await send(ctx.member, 'GET', ctx.office);
       expect(await detail.json()).toMatchObject({ officeRoleKey: 'office_owner' });
-      expect(await auditActions(ctx.officeId)).toContain('office.ownership_transferred');
+      const audit = await harness.container.db.execute(
+        sql`SELECT metadata FROM audit_logs WHERE action = 'office.ownership_transferred'`,
+      );
+      expect(audit.rows[0]?.metadata).toMatchObject({
+        previousOwnerMembershipId: ctx.owner.membershipId,
+        newOwnerMembershipId: ctx.member.membershipId,
+        previousOwnerRemovedCustomRoleIds: [ctx.staffRoleId],
+      });
     });
 
     it('lets a custom tenant role with the key add a member and itself to an office', async () => {
@@ -293,7 +300,7 @@ describe('Office ownership (ADR-0011 section 3)', () => {
       expect(await ownerRows(ctx.officeId)).toHaveLength(1);
     });
 
-    it('lets the Tenant Owner transfer and move the ownership of an archived office', async () => {
+    it('lets the Tenant Owner transfer, then move ownership of the archived office', async () => {
       const ctx = await setupOwned();
       expect((await ctx.transfer(ctx.boss, ctx.member.membershipId)).status).toBe(200);
 
@@ -424,6 +431,62 @@ describe('Office ownership (ADR-0011 section 3)', () => {
         await ctx.addFromTenant(ctx.boss, ctx.owner.membershipId),
         409,
         'OFFICE_MEMBER_ALREADY_EXISTS',
+      );
+    });
+
+    it("refuses another tenant's office, another tenant's member and another office's role", async () => {
+      const ctx = await setupOwned();
+      const { tenancyRepo, authzRepo } = harness.container;
+      const otherTenant = await tenancyRepo.insertTenant({ name: 'Else', slug: 'else-co' });
+      const otherTenantId = asTenantId(otherTenant.id);
+      const stranger = await join(otherTenantId, 'stranger@else.test');
+      const foreignOffice = await tenancyRepo.insertOffice({
+        tenantId: otherTenantId,
+        name: 'Foreign',
+        slug: 'foreign',
+      });
+      const at = `${ctx.base}/offices/${foreignOffice.id}`;
+
+      await expectError(
+        await ctx.assignOwner(ctx.boss, ctx.boss.membershipId, at),
+        404,
+        'OFFICE_NOT_FOUND',
+      );
+      await expectError(
+        await send(ctx.boss, 'POST', `${at}/ownership/transfer`, {
+          targetMembershipId: ctx.member.membershipId,
+        }),
+        404,
+        'OFFICE_NOT_FOUND',
+      );
+      await expectError(
+        await send(ctx.boss, 'POST', `${at}/tenant-members`, {
+          membershipId: ctx.member.membershipId,
+          roleId: ctx.staffRoleId,
+        }),
+        404,
+        'OFFICE_NOT_FOUND',
+      );
+      await expectError(
+        await ctx.addFromTenant(ctx.boss, stranger.membershipId),
+        404,
+        'MEMBERSHIP_NOT_FOUND',
+      );
+
+      const secondOfficeId = await ctx.createOffice('second');
+      const elsewhere = await authzRepo.insertCustomRole({
+        tenantId: ctx.tenantId,
+        officeId: secondOfficeId,
+        scopeType: 'office',
+        key: 'elsewhere',
+        name: 'Elsewhere',
+        permissions: ['office.profile.read'],
+      });
+      const person = await join(ctx.tenantId, 'person@own.test');
+      await expectError(
+        await ctx.addFromTenant(ctx.boss, person.membershipId, elsewhere.id),
+        403,
+        'CROSS_OFFICE_ROLE_DENIED',
       );
     });
 

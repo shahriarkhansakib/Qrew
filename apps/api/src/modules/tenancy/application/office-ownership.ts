@@ -53,6 +53,7 @@ export async function moveOfficeOwnership(input: {
   }
 
   const systemRoles = await authzRepo.ensureSystemRolesSeeded(tx);
+  let removedCustomRoleIds: readonly string[] = [];
 
   if (current) {
     const assignmentId = current.assignmentId;
@@ -65,7 +66,8 @@ export async function moveOfficeOwnership(input: {
       [assignmentId],
       tx,
     );
-    for (const roleId of attached.get(assignmentId) ?? []) {
+    removedCustomRoleIds = attached.get(assignmentId) ?? [];
+    for (const roleId of removedCustomRoleIds) {
       await tenancyRepo.detachOfficeAssignmentCustomRole(
         { tenantId, officeId, assignmentId, roleId },
         tx,
@@ -97,6 +99,7 @@ export async function moveOfficeOwnership(input: {
         newOwnerAssignmentId: assignment.id,
         previousOwnerMembershipId: current?.membershipId ?? null,
         previousOwnerEmail: current?.email ?? null,
+        previousOwnerRemovedCustomRoleIds: removedCustomRoleIds,
       },
     },
     tx,

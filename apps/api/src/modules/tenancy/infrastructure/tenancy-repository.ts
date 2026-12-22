@@ -14,7 +14,6 @@ import {
   type TenantScopeMembershipLookupPort,
   type UserScopeBinding,
 } from '../../authz/index.js';
-import { roles } from '../../authz/infrastructure/schema.js';
 import type {
   ActiveMembershipOfficeAssignment,
   ActiveOfficeMemberRolesRecord,
@@ -47,10 +46,13 @@ import {
   tenants,
 } from './schema.js';
 
-/** Derives `office_assignments.is_owner` from the role being written. */
+/**
+ * Derives `office_assignments.is_owner` from the role being written. Raw SQL names, because only
+ * `schema.ts` may import another module's tables.
+ */
 function isOfficeOwnerRole(roleId: string | null) {
   if (roleId === null) return false;
-  return sql<boolean>`EXISTS (SELECT 1 FROM ${roles} WHERE ${roles.id} = ${roleId} AND ${roles.isSystem} AND ${roles.key} = 'office_owner')`;
+  return sql<boolean>`EXISTS (SELECT 1 FROM roles WHERE roles.id = ${roleId} AND roles.is_system AND roles.key = 'office_owner')`;
 }
 
 export class DrizzleTenancyRepository

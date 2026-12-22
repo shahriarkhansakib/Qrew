@@ -70,6 +70,7 @@ export class AddTenantMemberToOfficeUseCase {
           'This person is already a member of the office',
         );
       }
+      let removedCustomRoleIds: readonly string[] = [];
       if (previous) {
         // A re-added person gets the chosen role only, not what they held before.
         const attached = await this.tenancyRepo.listAdditionalRolesForOfficeAssignments(
@@ -77,7 +78,8 @@ export class AddTenantMemberToOfficeUseCase {
           [previous.id],
           tx,
         );
-        for (const roleId of attached.get(previous.id) ?? []) {
+        removedCustomRoleIds = attached.get(previous.id) ?? [];
+        for (const roleId of removedCustomRoleIds) {
           await this.tenancyRepo.detachOfficeAssignmentCustomRole(
             { tenantId, officeId, assignmentId: previous.id, roleId },
             tx,
@@ -109,6 +111,7 @@ export class AddTenantMemberToOfficeUseCase {
             targetEmail: membership.email,
             roleId: role.id,
             roleKey: role.key,
+            removedCustomRoleIds,
           },
         },
         tx,
