@@ -15,6 +15,7 @@ import { asUserId } from '../../src/modules/authn/index.js';
 import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { auditLogs } from '../../src/modules/authz/infrastructure/schema.js';
+import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
@@ -76,6 +77,9 @@ describe('per-module office configuration (#94)', () => {
       name: 'Main Office',
       slug: 'main',
     });
+    await harness.container.db
+      .insert(officeSettings)
+      .values({ tenantId: tenant.id, officeId: office.id, currency: 'BDT' });
     const owner = await signInUser(`owner@${slug}.test`, `Owner ${slug}`);
     const ownerMembership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,

@@ -63,7 +63,23 @@ export interface FieldDefinitionRepositoryPort {
 export interface OfficeSettingsRepositoryPort {
   /** Null when the office has no settings row. */
   findCurrency(office: OfficeRef, tx?: TransactionContext): Promise<string | null>;
+  /** Reads the office currency with a `FOR SHARE` row lock so concurrent currency changes wait. */
+  lockCurrencyForRead(office: OfficeRef, tx: TransactionContext): Promise<string | null>;
+  /** Reads the office currency with a `FOR UPDATE` row lock to serialize currency changes. */
+  lockCurrencyForUpdate(office: OfficeRef, tx: TransactionContext): Promise<string | null>;
+  updateCurrency(office: OfficeRef, currency: string, tx: TransactionContext): Promise<void>;
   insert(input: OfficeRef & { readonly currency: string }, tx?: TransactionContext): Promise<void>;
+}
+
+export interface OfficeCurrencyRelabelPort {
+  /** True if the office has any stored monetary amount across products, orders, invoices, ledger, payments, wallets, or expenses. */
+  hasAnyAmount(office: OfficeRef, tx: TransactionContext): Promise<boolean>;
+  /** Relabels `orders.currency` and `invoices.currency` in place without converting amounts or touching invoice `computedSnapshot`. */
+  relabelStoredCurrencies(
+    office: OfficeRef,
+    currency: string,
+    tx: TransactionContext,
+  ): Promise<void>;
 }
 
 export interface OfficeOrderSummary {

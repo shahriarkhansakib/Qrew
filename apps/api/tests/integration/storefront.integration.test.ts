@@ -15,6 +15,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runStorefrontChannel } from '../../src/cli/storefront/run-storefront-channel.js';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
+import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
@@ -115,6 +116,10 @@ describe('Storefront API', () => {
       ['main', 'branch'].map((slug) => tenancyRepo.insertOffice({ tenantId, name: slug, slug })),
     );
     if (!main || !branch) throw new Error('offices were not seeded');
+    await harness.container.db.insert(officeSettings).values([
+      { tenantId: tenant.id, officeId: main.id, currency: 'BDT' },
+      { tenantId: tenant.id, officeId: branch.id, currency: 'BDT' },
+    ]);
     const email = 'owner@test-shop.test';
     const user = await userDirectory.provisionVerifiedCredentialUser({
       email,
@@ -609,6 +614,9 @@ describe('Storefront API', () => {
       const tenant = await tenancyRepo.insertTenant({ name: 'Other', slug: 'other-shop' });
       const tenantId = asTenantId(tenant.id);
       const office = await tenancyRepo.insertOffice({ tenantId, name: 'main', slug: 'main' });
+      await harness.container.db
+        .insert(officeSettings)
+        .values({ tenantId: tenant.id, officeId: office.id, currency: 'BDT' });
       await officeModuleRepo.enableModule({
         tenantId,
         officeId: asOfficeId(office.id),
