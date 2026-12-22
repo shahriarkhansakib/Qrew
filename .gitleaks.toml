@@ -9,3 +9,10 @@ paths = [
   '''^\.github/workflows/ci\.yml$''',
   '''^\.env\.example$''',
 ]
+
+[[allowlists]]
+description = "Allow variable names in render.yaml (`- key: NAME`); a value there is still reported"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^render\.yaml$''']
+regexes = ['''^\s*- key: [A-Z0-9_]+\s*$''']
