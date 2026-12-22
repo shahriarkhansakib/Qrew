@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -150,6 +151,8 @@ export const officeAssignments = pgTable(
     status: text('status', { enum: ['active', 'revoked'] })
       .notNull()
       .default('active'),
+    /** True when `roleId` is the built-in `office_owner` role. Written by the repository only. */
+    isOwner: boolean('is_owner').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -167,6 +170,9 @@ export const officeAssignments = pgTable(
     unique('office_assignments_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
     uniqueIndex('office_assignments_unique_uq').on(t.tenantId, t.officeId, t.membershipId),
     index('office_assignments_role_id_idx').on(t.roleId),
+    uniqueIndex('office_assignments_active_owner_uq')
+      .on(t.officeId)
+      .where(sql`${t.isOwner} AND ${t.status} = 'active'`),
   ],
 );
 

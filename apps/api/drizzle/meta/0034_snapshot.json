@@ -1,5 +1,5 @@
 {
-  "id": "d64d9848-fbc2-4c32-afcb-9f1903d13556",
+  "id": "d1d3ff5a-a9fe-4cbd-a902-287b9de6857a",
   "prevId": "8bc6cd62-d5ac-42f1-82b9-963b1713cd7f",
   "version": "7",
   "dialect": "postgresql",
@@ -5697,6 +5697,13 @@
           "notNull": true,
           "default": "'active'"
         },
+        "is_owner": {
+          "name": "is_owner",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5751,6 +5758,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "office_assignments_active_owner_uq": {
+          "name": "office_assignments_active_owner_uq",
+          "columns": [
+            {
+              "expression": "office_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"office_assignments\".\"is_owner\" AND \"office_assignments\".\"status\" = 'active'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -6202,6 +6225,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'active'"
+        },
+        "office_admin_role_management": {
+          "name": "office_admin_role_management",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -7443,6 +7473,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'enterprise'"
+        },
+        "allow_module_toggle": {
+          "name": "allow_module_toggle",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",

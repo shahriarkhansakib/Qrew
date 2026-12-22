@@ -10,6 +10,7 @@ import type {
 } from '../../authz/index.js';
 import type { TenancyRepositoryPort, TenantMembershipRecord } from '../domain/tenancy.js';
 import type { OfficeAssignmentSummary } from './list-tenant-members.js';
+import { officeOwnerProtectedError } from './owner-protection.js';
 import {
   assertActorCanDelegateOfficeRole,
   assertActorCanRestoreOfficeRoles,
@@ -70,6 +71,7 @@ export class AssignOfficeMemberUseCase {
     const normalizedEmail = input.email ? input.email.trim().toLowerCase() : null;
 
     const assignment = await this.unitOfWork.execute(async (tx) => {
+      await this.tenancyRepo.lockTenantForUpdate(tenantId, tx);
       const office = await this.tenancyRepo.findOfficeById(tenantId, officeId, tx);
       if (office?.status !== 'active') {
         throw new NotFoundError('OFFICE_NOT_FOUND', 'Active office not found in this tenant');
@@ -103,6 +105,9 @@ export class AssignOfficeMemberUseCase {
         membership.id,
         tx,
       );
+      if (previous?.isOwner && previous.status === 'active') {
+        throw officeOwnerProtectedError();
+      }
       if (previous && previous.status !== 'active') {
         const customRoles = await this.tenancyRepo.listAdditionalRolesForOfficeAssignments(
           tenantId,
