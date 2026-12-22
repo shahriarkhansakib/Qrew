@@ -19,6 +19,7 @@ import {
   UuidV7Schema,
   VoidInvoiceRequestSchema,
 } from '@qrew/contracts';
+import { ForbiddenError } from '../../../shared/errors.js';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
 import {
   type ActorSessionResolverPort,
@@ -33,23 +34,26 @@ import {
 import { createRequireModule } from '../../commerce/index.js';
 import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 import type { ExportInvoicePdfUseCase } from '../application/export.js';
-import type {
-  ApplyTemplateUpgradeUseCase,
-  CreateInvoiceUseCase,
-  GetInvoiceUseCase,
-  GetTemplateUpgradeUseCase,
-  InvoiceOfficeDecision,
-  ListInvoicesUseCase,
-  PreviewInvoiceUseCase,
-  UpdateInvoiceUseCase,
+import {
+  type ApplyTemplateUpgradeUseCase,
+  type CreateInvoiceUseCase,
+  demand,
+  type GetInvoiceUseCase,
+  type GetTemplateUpgradeUseCase,
+  type InvoiceOfficeDecision,
+  type ListInvoicesUseCase,
+  type PreviewInvoiceUseCase,
+  type UpdateInvoiceUseCase,
 } from '../application/invoices.js';
 import type { IssueInvoiceUseCase, VoidInvoiceUseCase } from '../application/issue.js';
+import { type InvoiceAction, invoicePermission } from '../application/kind-permissions.js';
 import type {
   CreateInvoiceRevisionUseCase,
   GetInvoiceRevisionUseCase,
   ListInvoiceRevisionsUseCase,
   PreviewInvoiceRevisionUseCase,
 } from '../application/revisions.js';
+import type { InvoiceRepositoryPort } from '../domain/invoices.js';
 
 const BASE = '/api/v1/tenants/{tenantId}/offices/{officeId}';
 const HonoBASE = '/api/v1/tenants/:tenantId/offices/:officeId';
@@ -219,6 +223,7 @@ export interface InvoicesRouterDeps {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
   readonly officeModuleRepo: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>;
+  readonly invoiceKinds: Pick<InvoiceRepositoryPort, 'findInvoiceKind'>;
   readonly listInvoices: ListInvoicesUseCase;
   readonly getInvoice: GetInvoiceUseCase;
   readonly createInvoice: CreateInvoiceUseCase;
@@ -242,51 +247,88 @@ export function createInvoicesRouter(deps: InvoicesRouterDeps) {
 
   const requireInvoices = createRequireModule(deps.officeModuleRepo)('invoices');
 
-  const guard = (method: 'GET' | 'POST' | 'PUT', path: string, permission: Permission) => {
-    router.on(method, `${HonoBASE}${path}`, async (c, next) => {
-      const parsed = OfficeParamsSchema.safeParse(c.req.param());
-      if (!parsed.success) return next();
-      const authorize = createAuthorizeActorMiddleware(
-        deps.authorizationEngine,
-        deps.actorSessionResolver,
-        () => ({
-          kind: 'office' as const,
-          tenantId: asTenantId(parsed.data.tenantId),
-          officeId: asOfficeId(parsed.data.officeId),
-        }),
-        permission,
-      );
-      let authorized = false;
-      await authorize(c, async () => {
-        authorized = true;
-      });
-      return authorized ? requireInvoices(c, next) : undefined;
-    });
-  };
-
-  guard('GET', '/invoices', PERMISSIONS.OFFICE_INVOICE_READ);
-  guard('POST', '/invoices', PERMISSIONS.OFFICE_INVOICE_GENERAL_CREATE);
-  guard('GET', '/invoices/:invoiceId', PERMISSIONS.OFFICE_INVOICE_READ);
-  guard('PUT', '/invoices/:invoiceId', PERMISSIONS.OFFICE_INVOICE_GENERAL_UPDATE);
-  guard('POST', '/invoices/:invoiceId/preview', PERMISSIONS.OFFICE_INVOICE_READ);
-  guard('GET', '/invoices/:invoiceId/template-upgrade', PERMISSIONS.OFFICE_INVOICE_GENERAL_UPDATE);
-  guard('POST', '/invoices/:invoiceId/template-upgrade', PERMISSIONS.OFFICE_INVOICE_GENERAL_UPDATE);
-
-  const revise = PERMISSIONS.OFFICE_INVOICE_GENERAL_REVISE_VALUES;
-  guard('POST', '/invoices/:invoiceId/issue', PERMISSIONS.OFFICE_INVOICE_GENERAL_ISSUE);
-  guard('POST', '/invoices/:invoiceId/void', PERMISSIONS.OFFICE_INVOICE_GENERAL_VOID);
-  guard('POST', '/invoices/:invoiceId/revisions/preview', revise);
-  guard('POST', '/invoices/:invoiceId/revisions', revise);
-  guard('GET', '/invoices/:invoiceId/revisions', PERMISSIONS.OFFICE_INVOICE_READ);
-  guard('GET', '/invoices/:invoiceId/revisions/:revisionNo', PERMISSIONS.OFFICE_INVOICE_READ);
-  guard('GET', '/invoices/:invoiceId/pdf', PERMISSIONS.OFFICE_INVOICE_EXPORT);
-
   /** Asks the engine for a further key, for the actor already authorized on this request. */
   const permissionCheck =
     (actor: AuthzEnvVariables['actor'], { scope }: InvoiceOfficeDecision) =>
     async (permission: Permission) => {
       await deps.authorizationEngine.authorize({ actor, scope, permission });
     };
+
+  /** Admits the actor with the first of `permissions` they hold, then checks the module. */
+  const guard = (
+    method: 'GET' | 'POST' | 'PUT',
+    path: string,
+    ...permissions: readonly Permission[]
+  ) => {
+    router.on(method, `${HonoBASE}${path}`, async (c, next) => {
+      const parsed = OfficeParamsSchema.safeParse(c.req.param());
+      if (!parsed.success) return next();
+      let denied: unknown;
+      for (const permission of permissions) {
+        const authorize = createAuthorizeActorMiddleware(
+          deps.authorizationEngine,
+          deps.actorSessionResolver,
+          () => ({
+            kind: 'office' as const,
+            tenantId: asTenantId(parsed.data.tenantId),
+            officeId: asOfficeId(parsed.data.officeId),
+          }),
+          permission,
+        );
+        try {
+          let authorized = false;
+          await authorize(c, async () => {
+            authorized = true;
+          });
+          return authorized ? requireInvoices(c, next) : undefined;
+        } catch (error) {
+          if (!(error instanceof ForbiddenError && error.code === 'FORBIDDEN')) throw error;
+          denied = error;
+        }
+      }
+      throw denied;
+    });
+  };
+
+  /**
+   * A change to one invoice needs the key of its kind: `general` or `file`. Either admits the
+   * actor, so nothing is looked up for a stranger; then the invoice's own key is demanded. An
+   * unknown id passes through to the use case's `404`.
+   */
+  const guardByKind = (method: 'GET' | 'POST' | 'PUT', path: string, action: InvoiceAction) => {
+    guard(method, path, invoicePermission('general', action), invoicePermission('file', action));
+    router.on(method, `${HonoBASE}${path}`, async (c, next) => {
+      const parsed = InvoiceParamsSchema.safeParse(c.req.param());
+      const decision = c.get('authzDecision') as InvoiceOfficeDecision | undefined;
+      if (!parsed.success || !decision) return next();
+      const kind = await deps.invoiceKinds.findInvoiceKind(decision.scope, parsed.data.invoiceId);
+      if (kind) {
+        await demand(permissionCheck(c.get('actor'), decision), invoicePermission(kind, action));
+      }
+      return next();
+    });
+  };
+
+  guard('GET', '/invoices', PERMISSIONS.OFFICE_INVOICE_READ);
+  /* The use case demands the key of the template's kind. */
+  guard(
+    'POST',
+    '/invoices',
+    invoicePermission('general', 'create'),
+    invoicePermission('file', 'create'),
+  );
+  guard('GET', '/invoices/:invoiceId', PERMISSIONS.OFFICE_INVOICE_READ);
+  guardByKind('PUT', '/invoices/:invoiceId', 'update');
+  guard('POST', '/invoices/:invoiceId/preview', PERMISSIONS.OFFICE_INVOICE_READ);
+  guardByKind('GET', '/invoices/:invoiceId/template-upgrade', 'update');
+  guardByKind('POST', '/invoices/:invoiceId/template-upgrade', 'update');
+  guardByKind('POST', '/invoices/:invoiceId/issue', 'issue');
+  guardByKind('POST', '/invoices/:invoiceId/void', 'void');
+  guardByKind('POST', '/invoices/:invoiceId/revisions/preview', 'reviseValues');
+  guardByKind('POST', '/invoices/:invoiceId/revisions', 'reviseValues');
+  guard('GET', '/invoices/:invoiceId/revisions', PERMISSIONS.OFFICE_INVOICE_READ);
+  guard('GET', '/invoices/:invoiceId/revisions/:revisionNo', PERMISSIONS.OFFICE_INVOICE_READ);
+  guard('GET', '/invoices/:invoiceId/pdf', PERMISSIONS.OFFICE_INVOICE_EXPORT);
 
   router.openapi(listRoute, async (c) => {
     const decision = c.get('authzDecision') as InvoiceOfficeDecision;
@@ -297,7 +339,8 @@ export function createInvoicesRouter(deps: InvoicesRouterDeps) {
   router.openapi(createInvoiceRoute, async (c) => {
     const decision = c.get('authzDecision') as InvoiceOfficeDecision;
     const request = c.req.valid('json');
-    return c.json(await deps.createInvoice.execute({ decision, request }), 201);
+    const requirePermission = permissionCheck(c.get('actor'), decision);
+    return c.json(await deps.createInvoice.execute({ decision, request, requirePermission }), 201);
   });
 
   router.openapi(getRoute, async (c) => {

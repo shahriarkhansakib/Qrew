@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, isNotNull, isNull, max, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, max, or } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import { ConflictError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
@@ -461,6 +461,32 @@ export class DrizzleFilesRepository implements FilesRepositoryPort {
       })),
       totalItems,
     };
+  }
+
+  async findFilesByIds(
+    office: FilesOfficeRef,
+    ids: readonly string[],
+  ): Promise<readonly FileRecord[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.db
+      .select({ file: opsFiles, stageName: fileStages.name })
+      .from(opsFiles)
+      .innerJoin(
+        fileStages,
+        and(
+          eq(fileStages.tenantId, opsFiles.tenantId),
+          eq(fileStages.officeId, opsFiles.officeId),
+          eq(fileStages.id, opsFiles.stageId),
+        ),
+      )
+      .where(
+        and(
+          eq(opsFiles.tenantId, office.tenantId),
+          eq(opsFiles.officeId, office.officeId),
+          inArray(opsFiles.id, [...ids]),
+        ),
+      );
+    return rows.map((row) => ({ ...row.file, stageName: row.stageName, clientName: null }));
   }
 
   async findFile(

@@ -61,12 +61,13 @@ export class DrizzleInvoiceRepository implements InvoiceRepositoryPort {
   }
 
   async listInvoices(office: InvoiceOfficeRef, query: ListInvoicesQuery) {
-    const { search, status, clientId, templateId, from, to, page, pageSize } = query;
+    const { search, status, clientId, templateId, fileId, from, to, page, pageSize } = query;
     const where = and(
       scoped(office),
       status ? eq(invoices.status, status) : undefined,
       clientId ? eq(invoices.clientId, clientId) : undefined,
       templateId ? eq(invoices.templateId, templateId) : undefined,
+      fileId ? eq(invoices.fileId, fileId) : undefined,
       from ? gte(invoices.issueDate, from) : undefined,
       to ? lte(invoices.issueDate, to) : undefined,
       search ? matching(office, search) : undefined,
@@ -102,6 +103,14 @@ export class DrizzleInvoiceRepository implements InvoiceRepositoryPort {
     }
     const [row] = await this.select(tx).where(where);
     return (row as InvoiceRecord | undefined) ?? null;
+  }
+
+  async findInvoiceKind(office: InvoiceOfficeRef, id: string) {
+    const [row] = await this.db
+      .select({ kind: invoices.kind })
+      .from(invoices)
+      .where(and(scoped(office), eq(invoices.id, id)));
+    return row?.kind ?? null;
   }
 
   async isNumberUsed(

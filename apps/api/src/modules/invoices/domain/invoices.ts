@@ -22,6 +22,8 @@ export interface InvoiceRecord extends InvoiceOfficeRef {
   readonly templateId: string;
   readonly templateVersionId: string;
   readonly templateVersionNo: number;
+  /** Set exactly when `kind` is `file`. */
+  readonly fileId: string | null;
   readonly status: InvoiceStatus;
   readonly draftNumber: string;
   readonly issuedNumber: string | null;
@@ -53,6 +55,7 @@ export type NewInvoice = InvoiceOfficeRef &
     | 'templateId'
     | 'templateVersionId'
     | 'draftNumber'
+    | 'fileId'
     | 'clientId'
     | 'recipientName'
     | 'document'
@@ -119,6 +122,7 @@ export interface InvoiceRepositoryPort {
     number: string,
     tx: TransactionContext,
   ): Promise<boolean>;
+  findInvoiceKind(office: InvoiceOfficeRef, id: string): Promise<InvoiceKind | null>;
   insertInvoice(input: NewInvoice, tx: TransactionContext): Promise<InvoiceRecord>;
   /** Applies the changes and moves `lockVersion` up by one. */
   updateInvoice(
