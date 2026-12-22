@@ -17,6 +17,7 @@ This folder defines the pure TypeScript identity model and port contracts for Qr
   - Branded identifier types (`UserId`, `SessionId`) and casting helpers (`asUserId`, `asSessionId`).
   - `AuthenticatedIdentity` interface (`userId`, `sessionId`, `email`, `name`, `emailVerified`, `mfaEnabled`).
   - `SessionResolverPort` (`resolveIdentity`, `requireIdentity` with optional `{ requireVerifiedEmail }`) implemented by `infrastructure/better-auth.ts`.
+  - `AccountCredentialsPort` (credential lookup, two-factor challenge, shared password) implemented by `infrastructure/account-credentials.ts`.
   - `PasswordHasherPort` (`hash`, `verify`, `verifyOrDummy`) implemented by `BetterAuthPasswordHasher` in `infrastructure/better-auth.ts`.
   - `AuthUserSummary` and `AuthUserLookupPort` (`findByEmail` with optional `tx?: TransactionContext`, `findById`, `findByIds`, `provisionVerifiedCredentialUser` with optional `tx?: TransactionContext`, and account-wide `revokeAllSessionsForUser` for password-reset/account-level security events only) implemented by `infrastructure/user-directory-repository.ts`.
   - Re-exported publicly solely via [../index.ts](../index.ts).

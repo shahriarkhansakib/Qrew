@@ -23,8 +23,13 @@ function forwardedChain(headers: Headers): string[] {
     .filter(Boolean);
 }
 
+/** The `x-forwarded-for` entry `hops` from the right, for calls that arrive without the proxy. */
+export function resolveForwardedIp(headers: Headers, hops: number): string | undefined {
+  return forwardedChain(headers).at(-hops);
+}
+
 /** Proxies append to `x-forwarded-for`, so only entries counted from the right can be trusted. */
-function resolveClientIp(headers: Headers, config: ClientIpConfig): string | undefined {
+export function resolveClientIp(headers: Headers, config: ClientIpConfig): string | undefined {
   const { trustedProxyHops, proxySharedSecret } = config;
   // Without the secret a direct caller could write the entry at that position.
   if (!trustedProxyHops || !proxySharedSecret) return undefined;

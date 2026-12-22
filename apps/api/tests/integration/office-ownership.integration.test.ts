@@ -332,6 +332,65 @@ describe('Office ownership (ADR-0011 section 3)', () => {
     });
   });
 
+  describe('assignable office roles', () => {
+    const listRoles = (actor: Person, office: string) =>
+      send(actor, 'GET', `${office}/assignable-roles`);
+
+    it('names the roles of the office for the key holder, without Office Owner', async () => {
+      const ctx = await setup();
+      const { authzRepo } = harness.container;
+      const adderRoleId = await ctx.customRole('tenant', 'adder', ['tenant.office.member.assign']);
+      const adder = await join(ctx.tenantId, 'adder@own.test', adderRoleId);
+      const tenantWide = await authzRepo.insertCustomRole({
+        tenantId: ctx.tenantId,
+        officeId: null,
+        scopeType: 'office',
+        key: 'auditor',
+        name: 'auditor',
+        permissions: ['office.profile.read'],
+      });
+      const secondOfficeId = await ctx.createOffice('second');
+      await authzRepo.insertCustomRole({
+        tenantId: ctx.tenantId,
+        officeId: secondOfficeId,
+        scopeType: 'office',
+        key: 'elsewhere',
+        name: 'elsewhere',
+        permissions: ['office.profile.read'],
+      });
+
+      const res = await listRoles(adder, ctx.office);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual([
+        { id: tenantWide.id, key: 'auditor', name: 'auditor' },
+        { id: ctx.staffRoleId, key: 'staff', name: 'staff' },
+      ]);
+    });
+
+    it('refuses a missing key, an archived office and another tenant', async () => {
+      const ctx = await setup();
+      const readerRoleId = await ctx.customRole('tenant', 'reader', ['tenant.office.read']);
+      const reader = await join(ctx.tenantId, 'reader@own.test', readerRoleId);
+      expect((await listRoles(reader, ctx.office)).status).toBe(403);
+
+      const { tenancyRepo } = harness.container;
+      const otherTenant = await tenancyRepo.insertTenant({ name: 'Else', slug: 'else-co' });
+      const foreignOffice = await tenancyRepo.insertOffice({
+        tenantId: asTenantId(otherTenant.id),
+        name: 'Foreign',
+        slug: 'foreign',
+      });
+      await expectError(
+        await listRoles(ctx.boss, `${ctx.base}/offices/${foreignOffice.id}`),
+        404,
+        'OFFICE_NOT_FOUND',
+      );
+
+      expect((await send(ctx.boss, 'PATCH', ctx.office, { status: 'archived' })).status).toBe(200);
+      await expectError(await listRoles(ctx.boss, ctx.office), 404, 'OFFICE_NOT_FOUND');
+    });
+  });
+
   describe('error cases', () => {
     it('never lets a custom role assign or transfer, whatever grantable keys it holds', async () => {
       const ctx = await setupOwned();

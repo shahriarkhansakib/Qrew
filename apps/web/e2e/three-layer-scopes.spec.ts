@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 
@@ -143,11 +144,14 @@ function bootstrapOfficeForE2e(tenantId: string, officeId: string, ownerEmail: s
       process.exit(1);
     });
   `;
-  execFileSync(
-    process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
-    ['--filter', '@qrew/api', 'exec', 'tsx', '-e', script, '--', tenantId, officeId, ownerEmail],
-    { cwd: ROOT_DIR, stdio: 'pipe', shell: process.platform === 'win32' },
-  );
+  // Run tsx with Node, not through `pnpm.cmd`: that needs a shell, and cmd.exe cuts the
+  // multi-line script at its first newline.
+  const apiDir = path.join(ROOT_DIR, 'apps/api');
+  const tsxCli = createRequire(path.join(apiDir, 'package.json')).resolve('tsx/cli');
+  execFileSync(process.execPath, [tsxCli, '-e', script, '--', tenantId, officeId, ownerEmail], {
+    cwd: apiDir,
+    stdio: 'pipe',
+  });
 }
 
 test('enforces sub-platform login, office scope, forgot/reset password, ownership promotion to universal account, and subdomain routing', async ({

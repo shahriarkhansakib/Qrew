@@ -2,9 +2,11 @@ export {
   type AcceptInvitationResult,
   AcceptTenantInvitationUseCase,
 } from './application/accept-invitation.js';
+export { ActiveClientOrigins } from './application/active-client-origins.js';
 export { AddTenantMemberToOfficeUseCase } from './application/add-tenant-member-to-office.js';
 export { AssignOfficeMemberUseCase } from './application/assign-office-member.js';
 export { AssignOfficeOwnerUseCase } from './application/assign-office-owner.js';
+export { ClientDomainService } from './application/client-domains.js';
 export {
   CreateInvitationUseCase,
   type InvitationSummary,
@@ -15,6 +17,7 @@ export { DeleteMemberPermanentlyUseCase } from './application/delete-member-perm
 export { GetOfficeDetailUseCase } from './application/get-office-detail.js';
 export { GetTenantSummaryUseCase } from './application/get-tenant-summary.js';
 export { ListAccessibleOfficesUseCase } from './application/list-accessible-offices.js';
+export { ListAssignableOfficeRolesUseCase } from './application/list-assignable-office-roles.js';
 export { ListInvitationsUseCase } from './application/list-invitations.js';
 export { ListOfficeMembersUseCase } from './application/list-office-members.js';
 export { ListOfficesUseCase } from './application/list-offices.js';
@@ -37,7 +40,9 @@ export {
   RequestMemberPasswordResetUseCase,
   ResetMemberPasswordUseCase,
   ResolveTenantPortalAccessContextUseCase,
+  StartMemberSessionUseCase,
   type TenantPortalAccessContext,
+  VerifyMemberTwoFactorUseCase,
 } from './application/member-auth.js';
 export {
   GetEffectiveOfficeLabelsUseCase,
@@ -66,6 +71,12 @@ export { UpdateMemberRoleUseCase } from './application/update-member-role.js';
 export { UpdateMemberStatusUseCase } from './application/update-member-status.js';
 export { UpdateOfficeUseCase } from './application/update-office.js';
 export { UpdateOfficeAssignmentUseCase } from './application/update-office-assignment.js';
+export type {
+  ClientDomainRecord,
+  ClientDomainRepositoryPort,
+  DomainProbePort,
+  DomainProbeResult,
+} from './domain/client-domains.js';
 export type {
   ModuleConfigRepositoryPort,
   OfficeModuleConfigEntry,
@@ -106,4 +117,5 @@ export type {
 } from './domain/tenancy.js';
 export { createOfficeConfigRouter } from './http/office-config-routes.js';
 export { createPlatformModuleRouter } from './http/platform-module-routes.js';
+export { createPublicHostRouter } from './http/public-host-routes.js';
 export { createTenancyRouter } from './http/routes.js';

@@ -47,11 +47,11 @@ export function ForgotPasswordForm({ tenant }: ForgotPasswordFormProps) {
 
   return (
     <AuthShell
-      title="Reset member password"
+      title="Reset your password"
       subtitle={`Request a password reset link for your account inside ${tenant.name} (/t/${tenant.slug}).`}
       asideBadge={`${tenant.name} · Recovery`}
-      asideHeadline="Tenant-Local Password Recovery"
-      asideCopy="Password reset tokens are scoped strictly to your membership in this tenant and expire after 60 minutes."
+      asideHeadline="Password Recovery"
+      asideCopy="Reset links expire after 60 minutes. A Qrew account has one password everywhere, so this changes it for every workspace."
       domainBadge={`url: qrew.org/t/${tenant.slug}/forgot-password`}
     >
       <div className="space-y-5">
@@ -70,7 +70,7 @@ export function ForgotPasswordForm({ tenant }: ForgotPasswordFormProps) {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
             <label htmlFor="forgot-password-email" className="qrew-label">
-              Member email
+              Email
             </label>
             <input
               id="forgot-password-email"

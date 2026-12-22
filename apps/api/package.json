@@ -19,6 +19,7 @@
     "db:reset": "tsx src/cli/reset-db.ts",
     "db:seed:demo": "tsx src/cli/seed-demo.ts",
     "onboard": "tsx src/cli/onboard.ts",
+    "domains": "tsx src/cli/domains.ts",
     "bootstrap:admin": "tsx src/cli/bootstrap-super-admin.ts",
     "bootstrap:super-admin": "tsx src/cli/bootstrap-super-admin.ts",
     "invoices:pdf-samples": "tsx src/modules/invoices/infrastructure/pdf/render-samples.ts"

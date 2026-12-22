@@ -1,5 +1,6 @@
 export * from './auth.js';
 export * from './authz.js';
+export * from './client-domains.js';
 export * from './commerce.js';
 export * from './commerce-analytics.js';
 export * from './commerce-customers.js';

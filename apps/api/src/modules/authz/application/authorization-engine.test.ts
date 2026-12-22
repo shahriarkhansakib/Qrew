@@ -484,6 +484,7 @@ describe('AuthorizationEngine', () => {
       kind: 'tenant_member' as const,
       member: {
         membershipId: 'm-local-1',
+        userId: null,
         tenantId,
         email: 'local@dhaka.test',
         name: 'Local Member',
@@ -555,6 +556,7 @@ describe('AuthorizationEngine', () => {
       kind: 'tenant_member' as const,
       member: {
         membershipId: 'm-extra-1',
+        userId: null,
         tenantId,
         email: 'multi@dhaka.test',
         name: 'Multi Role Member',
@@ -595,6 +597,7 @@ describe('AuthorizationEngine', () => {
       kind: 'tenant_member' as const,
       member: {
         membershipId: 'm-modules',
+        userId: null,
         tenantId,
         email: 'manager@dhaka.test',
         name: 'Office Manager',

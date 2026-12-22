@@ -224,6 +224,7 @@ describe('Access snapshot (GET /api/v1/me/access)', () => {
             kind: 'tenant_member',
             member: {
               membershipId,
+              userId: null,
               tenantId: tenant.id,
               email: 'user@alpha.test',
               name: 'user@alpha.test',
