@@ -52,12 +52,18 @@ describe('Database errors in logs', () => {
       name: 'Owner',
       passwordHash: await passwordHasher.hash(PASSWORD),
     });
-    await tenancyRepo.insertMembership({
+    const membership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
       userId: asUserId(user.id),
       email,
       name: 'Owner',
       roleId: roles.tenant_owner,
+    });
+    await tenancyRepo.insertOfficeAssignment({
+      tenantId: tenant.id,
+      officeId: office.id,
+      membershipId: membership.id,
+      roleId: roles.office_owner,
     });
 
     const headers = { origin: harness.env.WEB_PUBLIC_ORIGIN, 'content-type': 'application/json' };
@@ -219,12 +225,18 @@ describe('HTTP 500 error tracking', () => {
       name: 'Owner',
       passwordHash: await passwordHasher.hash(PASSWORD),
     });
-    await tenancyRepo.insertMembership({
+    const membership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
       userId: asUserId(user.id),
       email,
       name: 'Owner',
       roleId: roles.tenant_owner,
+    });
+    await tenancyRepo.insertOfficeAssignment({
+      tenantId: tenant.id,
+      officeId: office.id,
+      membershipId: membership.id,
+      roleId: roles.office_owner,
     });
 
     const headers = { origin: harness.env.WEB_PUBLIC_ORIGIN, 'content-type': 'application/json' };

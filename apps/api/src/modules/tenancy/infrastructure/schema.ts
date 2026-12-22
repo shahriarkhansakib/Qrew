@@ -73,9 +73,7 @@ export const tenantMemberships = pgTable(
     name: text('name').notNull(),
     passwordHash: text('password_hash'),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
-    roleId: uuid('role_id')
-      .notNull()
-      .references(() => roles.id, { onDelete: 'restrict' }),
+    roleId: uuid('role_id').references(() => roles.id, { onDelete: 'restrict' }),
     status: text('status', { enum: ['active', 'suspended', 'revoked'] })
       .notNull()
       .default('active'),
@@ -151,9 +149,7 @@ export const officeAssignments = pgTable(
       .references(() => tenants.id, { onDelete: 'cascade' }),
     officeId: uuid('office_id').notNull(),
     membershipId: uuid('membership_id').notNull(),
-    roleId: uuid('role_id')
-      .notNull()
-      .references(() => roles.id, { onDelete: 'restrict' }),
+    roleId: uuid('role_id').references(() => roles.id, { onDelete: 'restrict' }),
     status: text('status', { enum: ['active', 'revoked'] })
       .notNull()
       .default('active'),

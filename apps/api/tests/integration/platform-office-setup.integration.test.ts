@@ -119,6 +119,12 @@ describe('Platform office setup routes (ADR-0011 §5, #141)', () => {
       name: 'Owner',
       roleId: systemRoles.tenant_owner,
     });
+    await tenancyRepo.insertOfficeAssignment({
+      tenantId: tenant.id,
+      officeId: office.id,
+      membershipId: membership.id,
+      roleId: systemRoles.office_owner,
+    });
     return { tenant, office, owner, membership, systemRoles };
   }
 
@@ -144,12 +150,27 @@ describe('Platform office setup routes (ADR-0011 §5, #141)', () => {
       roleId: role.id,
       permission: PERMISSIONS.OFFICE_EXPENSE_CATEGORY_READ,
     });
-    await harness.container.tenancyRepo.insertOfficeAssignment({
-      tenantId: asTenantId(tenantId),
-      officeId: asOfficeId(officeId),
-      membershipId,
-      roleId: role.id,
-    });
+    const existingAssignment =
+      await harness.container.tenancyRepo.findOfficeAssignmentByOfficeAndMembership(
+        asTenantId(tenantId),
+        asOfficeId(officeId),
+        membershipId,
+      );
+    if (existingAssignment) {
+      await harness.container.tenancyRepo.attachOfficeAssignmentCustomRole({
+        tenantId: asTenantId(tenantId),
+        officeId: asOfficeId(officeId),
+        assignmentId: existingAssignment.id,
+        roleId: role.id,
+      });
+    } else {
+      await harness.container.tenancyRepo.insertOfficeAssignment({
+        tenantId: asTenantId(tenantId),
+        officeId: asOfficeId(officeId),
+        membershipId,
+        roleId: role.id,
+      });
+    }
   }
 
   async function grantOnly(

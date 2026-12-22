@@ -69,6 +69,14 @@ describe('Customers', () => {
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
+    for (const officeItem of [north, south]) {
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: officeItem.id,
+        membershipId: membership.id,
+        roleId: roles.office_owner,
+      });
+    }
     const signIn = await request('', 'POST', '/api/auth/sign-in/email', {
       email,
       password: PASSWORD,
@@ -217,9 +225,17 @@ describe('Customers', () => {
 
     it('lets a tenant member of the office read but not write', async () => {
       const seeded = await seedShop('acme');
-      const { cookie, shop, roles } = seeded;
+      const { cookie, shop } = seeded;
       const created = await createCustomer(cookie, shop);
-      const member = await seedMember(seeded, 'clerk', roles.office_member);
+      const readerRole = await harness.container.authzRepo.insertCustomRole({
+        tenantId: asTenantId(seeded.tenant.id),
+        officeId: asOfficeId(seeded.north.id),
+        scopeType: 'office',
+        key: 'client-reader',
+        name: 'Client Reader',
+        permissions: ['office.client.read'],
+      });
+      const member = await seedMember(seeded, 'clerk', readerRole.id);
 
       expect(await listNames(member, shop)).toEqual(['Rahim Uddin']);
       for (const [method, path, body] of [
@@ -408,7 +424,15 @@ describe('Customers', () => {
         await expectError(res, 404, 'CUSTOMER_NOT_FOUND');
       }
 
-      const member = await seedMember(acme, 'north-only', acme.roles.office_member);
+      const readerRole = await harness.container.authzRepo.insertCustomRole({
+        tenantId: asTenantId(acme.tenant.id),
+        officeId: asOfficeId(acme.north.id),
+        scopeType: 'office',
+        key: 'north-client-reader',
+        name: 'North Client Reader',
+        permissions: ['office.client.read'],
+      });
+      const member = await seedMember(acme, 'north-only', readerRole.id);
       expect((await request(member, 'GET', `${acme.otherShop}/customers`)).status).toBe(403);
 
       const off = await request(

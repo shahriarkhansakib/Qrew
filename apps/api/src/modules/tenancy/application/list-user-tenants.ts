@@ -19,7 +19,9 @@ export class ListUserTenantsUseCase {
     }
 
     const memberships = await this.tenancyRepo.listTenantMembershipsForUser(identity.userId);
-    const roleIds = [...new Set(memberships.map((m) => m.roleId))];
+    const roleIds = [
+      ...new Set(memberships.map((m) => m.roleId).filter((id): id is string => id !== null)),
+    ];
     const roleKeys = await this.authzRepo.findRoleKeysByIds(roleIds);
 
     return memberships.map((m) => ({
@@ -28,7 +30,7 @@ export class ListUserTenantsUseCase {
       slug: m.slug,
       status: m.status,
       createdAt: m.createdAt,
-      roleKey: roleKeys.get(m.roleId) ?? 'unknown',
+      roleKey: m.roleId ? (roleKeys.get(m.roleId) ?? null) : null,
       membershipStatus: m.membershipStatus,
     }));
   }

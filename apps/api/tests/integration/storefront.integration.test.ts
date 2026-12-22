@@ -121,13 +121,21 @@ describe('Storefront API', () => {
       name: 'Owner',
       passwordHash: await passwordHasher.hash(PASSWORD),
     });
-    await tenancyRepo.insertMembership({
+    const membership = await tenancyRepo.insertMembership({
       tenantId,
       userId: asUserId(user.id),
       email,
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
+    for (const officeItem of [main, branch]) {
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId,
+        officeId: officeItem.id,
+        membershipId: membership.id,
+        roleId: roles.office_owner,
+      });
+    }
     const signIn = await admin('', 'POST', '/api/auth/sign-in/email', {
       email,
       password: PASSWORD,

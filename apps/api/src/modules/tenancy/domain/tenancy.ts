@@ -16,7 +16,7 @@ export interface TenantMembershipRow {
   readonly slug: string;
   readonly status: 'active' | 'suspended';
   readonly createdAt: Date;
-  readonly roleId: string;
+  readonly roleId: string | null;
   readonly membershipStatus: 'active' | 'suspended' | 'revoked';
 }
 
@@ -26,7 +26,7 @@ export interface TenantWithRole {
   readonly slug: string;
   readonly status: 'active' | 'suspended';
   readonly createdAt: Date;
-  readonly roleKey: string;
+  readonly roleKey: string | null;
   readonly membershipStatus: 'active' | 'suspended' | 'revoked';
 }
 
@@ -56,8 +56,8 @@ export interface OfficeWithRole {
   readonly slug: string;
   readonly status: 'active' | 'archived';
   readonly createdAt: Date;
-  readonly effectiveRoleKey: string;
-  readonly effectiveRoleName: string;
+  readonly effectiveRoleKey: string | null;
+  readonly effectiveRoleName: string | null;
   readonly officeRoleKey: string | null;
   readonly assignmentId: string | null;
   readonly assignmentStatus: 'active' | 'revoked' | null;
@@ -73,7 +73,7 @@ export interface TenantMembershipRecord {
   readonly name: string;
   readonly passwordHash: string | null;
   readonly emailVerifiedAt: Date | null;
-  readonly roleId: string;
+  readonly roleId: string | null;
   readonly status: 'active' | 'suspended' | 'revoked';
   readonly createdAt: Date;
 }
@@ -121,7 +121,7 @@ export interface OfficeAssignmentRecord {
   readonly tenantId: TenantId;
   readonly officeId: OfficeId;
   readonly membershipId: string;
-  readonly roleId: string;
+  readonly roleId: string | null;
   readonly status: 'active' | 'revoked';
   readonly createdAt: Date;
 }
@@ -170,7 +170,7 @@ export interface PlatformSummaryStatsRecord {
 
 export interface ActiveMembershipOfficeAssignment {
   readonly officeId: OfficeId;
-  readonly roleId: string;
+  readonly roleId: string | null;
   readonly additionalRoleIds: readonly string[];
 }
 
@@ -221,7 +221,7 @@ export interface TenancyRepositoryPort {
       readonly name: string;
       readonly passwordHash?: string | null;
       readonly emailVerifiedAt?: Date | null;
-      readonly roleId: string;
+      readonly roleId: string | null;
       readonly status?: 'active' | 'suspended' | 'revoked';
     },
     tx?: TransactionContext,
@@ -248,7 +248,11 @@ export interface TenancyRepositoryPort {
     tx?: TransactionContext,
   ): Promise<number>;
   updateMembershipRole(
-    input: { readonly tenantId: TenantId; readonly membershipId: string; readonly roleId: string },
+    input: {
+      readonly tenantId: TenantId;
+      readonly membershipId: string;
+      readonly roleId: string | null;
+    },
     tx?: TransactionContext,
   ): Promise<TenantMembershipRecord>;
   updateMembershipStatus(
@@ -316,7 +320,7 @@ export interface TenancyRepositoryPort {
     readonly {
       readonly tenantId: TenantId;
       readonly membershipId: string;
-      readonly tenantRoleId: string;
+      readonly tenantRoleId: string | null;
       readonly tenantAdditionalRoleIds?: readonly string[];
       readonly activeOfficeIds: readonly OfficeId[];
     }[]
@@ -413,7 +417,7 @@ export interface TenancyRepositoryPort {
       readonly tenantId: TenantId;
       readonly officeId: OfficeId;
       readonly membershipId: string;
-      readonly roleId: string;
+      readonly roleId: string | null;
     },
     tx?: TransactionContext,
   ): Promise<OfficeAssignmentRecord>;
@@ -422,7 +426,7 @@ export interface TenancyRepositoryPort {
       readonly tenantId: TenantId;
       readonly officeId: OfficeId;
       readonly assignmentId: string;
-      readonly roleId?: string;
+      readonly roleId?: string | null;
       readonly status?: 'active' | 'revoked';
     },
     tx?: TransactionContext,
@@ -446,7 +450,7 @@ export interface TenancyRepositoryPort {
     input: {
       readonly tenantId: TenantId;
       readonly email: string;
-      readonly roleId: string;
+      readonly roleId: string | null;
       readonly officeId: OfficeId | null;
       readonly officeRoleId: string | null;
       readonly tokenHash: string;

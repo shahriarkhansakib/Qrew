@@ -82,9 +82,7 @@ function makeAuthzRepo(): AuthzRepositoryPort {
     async ensureSystemRolesSeeded() {
       return {
         tenant_owner: 'r1',
-        tenant_admin: 'r2',
-        office_manager: 'r3',
-        office_member: 'r4',
+        office_owner: 'r3',
       };
     },
     async findActivePlatformAssignment() {
@@ -134,14 +132,12 @@ describe('validateAndResolveCustomRolePermissions (office-scope delegation)', ()
     async findActiveOfficeAccess() {
       return {
         membershipId: 'm-1',
-        tenantRoleId: 'tenant-minimal',
         officeRoleId: 'office-role-admin',
       };
     },
     async findActiveOfficeAccessByMembership() {
       return {
         membershipId: 'm-1',
-        tenantRoleId: 'tenant-minimal',
         officeRoleId: 'office-role-admin',
       };
     },
@@ -178,6 +174,21 @@ describe('validateAndResolveCustomRolePermissions (office-scope delegation)', ()
         membershipLookup,
       }),
     ).rejects.toMatchObject({ code: 'DELEGATION_LIMIT_EXCEEDED', statusCode: 403 });
+  });
+
+  it('rejects owner-only permissions in custom roles with 403 PERMISSION_OWNER_ONLY', async () => {
+    await expect(
+      validateAndResolveCustomRolePermissions({
+        requestedPermissions: [PERMISSIONS.OFFICE_OWNER_TRANSFER],
+        roleScopeType: 'office',
+        actorUserId: makeActor().userId,
+        actorRoleKey: 'office_owner',
+        tenantId,
+        officeId,
+        authzRepo: makeAuthzRepo(),
+        membershipLookup,
+      }),
+    ).rejects.toMatchObject({ code: 'PERMISSION_OWNER_ONLY', statusCode: 403 });
   });
 
   it('rejects tenant-scoped permissions on office custom roles', async () => {

@@ -237,9 +237,50 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       isSystem: boolean;
     }>;
     const tenantOwnerRole = roles.find((r) => r.key === 'tenant_owner')!;
-    const tenantAdminRole = roles.find((r) => r.key === 'tenant_admin')!;
-    const officeMemberRole = roles.find((r) => r.key === 'office_member')!;
-    const officeManagerRole = roles.find((r) => r.key === 'office_manager')!;
+    const officeOwnerRole = roles.find((r) => r.key === 'office_owner')!;
+    const seededOwnerMembership =
+      await harness.container.tenancyRepo.findMembershipByTenantAndEmail(
+        asTenantId(tenantA.id),
+        'owner@alpha.test',
+      );
+    if (seededOwnerMembership) {
+      await harness.container.tenancyRepo.insertOfficeAssignment({
+        tenantId: asTenantId(tenantA.id),
+        officeId: asOfficeId(dhaka.id),
+        membershipId: seededOwnerMembership.id,
+        roleId: officeOwnerRole.id,
+      });
+    }
+    const officeManagerRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantA.id),
+      officeId: asOfficeId(dhaka.id),
+      scopeType: 'office',
+      key: 'dhaka-manager',
+      name: 'Dhaka Manager',
+      permissions: [
+        'office.profile.read',
+        'office.profile.update',
+        'office.member.read',
+        'office.member.add',
+        'office.member.update',
+      ],
+    });
+    const tenantAdminRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantA.id),
+      officeId: null,
+      scopeType: 'tenant',
+      key: 'tenant-admin',
+      name: 'Tenant Admin',
+      permissions: ['tenant.read', 'tenant.member.read', 'office.create', 'office.read'],
+    });
+    const officeMemberRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantA.id),
+      officeId: asOfficeId(dhaka.id),
+      scopeType: 'office',
+      key: 'office-member',
+      name: 'Office Member',
+      permissions: ['office.profile.read', 'office.member.read'],
+    });
 
     // Cannot invite directly as tenant_owner
     const ownerInviteDenied = await harness.app.request(
@@ -344,7 +385,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
 
     // System role is immutable
     const patchSystemRoleRes = await harness.app.request(
-      `/api/v1/tenants/${tenantA.id}/roles/${tenantAdminRole.id}`,
+      `/api/v1/tenants/${tenantA.id}/roles/${tenantOwnerRole.id}`,
       {
         method: 'PATCH',
         headers: {
@@ -805,7 +846,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
           origin: harness.env.WEB_PUBLIC_ORIGIN,
           cookie: aliceUniversalJar.toHeader(),
         },
-        body: JSON.stringify({ email: 'shared@multi.test', roleId: tenantAdminRole.id }),
+        body: JSON.stringify({ email: 'shared@multi.test', roleId: null }),
       },
     );
     expect(inviteSharedARes.status).toBe(201);
@@ -832,7 +873,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
           origin: harness.env.WEB_PUBLIC_ORIGIN,
           cookie: bob.jar.toHeader(),
         },
-        body: JSON.stringify({ email: 'shared@multi.test', roleId: tenantAdminRole.id }),
+        body: JSON.stringify({ email: 'shared@multi.test', roleId: null }),
       },
     );
     expect(inviteSharedBRes.status).toBe(201);
@@ -882,7 +923,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
             origin: harness.env.WEB_PUBLIC_ORIGIN,
             cookie: aliceUniversalJar.toHeader(),
           },
-          body: JSON.stringify({ email: 'shared@multi.test', roleId: tenantAdminRole.id }),
+          body: JSON.stringify({ email: 'shared@multi.test', roleId: null }),
         })
       ).status,
     ).toBe(409);
@@ -909,7 +950,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
           origin: harness.env.WEB_PUBLIC_ORIGIN,
           cookie: aliceUniversalJar.toHeader(),
         },
-        body: JSON.stringify({ email: 'shared@multi.test', roleId: tenantAdminRole.id }),
+        body: JSON.stringify({ email: 'shared@multi.test', roleId: null }),
       },
     );
     expect(reinviteAfterDelete.status).toBe(201);
@@ -1285,6 +1326,35 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       permissions: ['office.create'],
     });
 
+    const rolesListRes = await harness.app.request(`/api/v1/tenants/${tenant.id}/roles`, {
+      headers: { cookie: owner.jar.toHeader() },
+    });
+    const allRoles = (await rolesListRes.json()) as Array<{ id: string; key: string }>;
+    const officeOwnerRole = allRoles.find((r) => r.key === 'office_owner')!;
+    const tenantAdminRole = allRoles.find((r) => r.key === 'tenant_owner')!;
+    const ownerMembership2 = await harness.container.tenancyRepo.findMembershipByTenantAndEmail(
+      asTenantId(tenant.id),
+      'multirole-owner@qrew.test',
+    );
+    if (ownerMembership2) {
+      for (const officeItem of [dhaka, sylhet]) {
+        await harness.container.tenancyRepo.insertOfficeAssignment({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(officeItem.id),
+          membershipId: ownerMembership2.id,
+          roleId: officeOwnerRole.id,
+        });
+      }
+    }
+    const officeMemberRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenant.id),
+      officeId: asOfficeId(dhaka.id),
+      scopeType: 'office',
+      key: 'office-member',
+      name: 'Office Member',
+      permissions: ['office.profile.read'],
+    });
+
     // Supplemental office custom roles
     const dhakaRoleReader = await createRole({
       key: 'dhaka-role-reader',
@@ -1300,13 +1370,6 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       officeId: sylhet.id,
       permissions: ['office.profile.read'],
     });
-
-    const rolesListRes = await harness.app.request(`/api/v1/tenants/${tenant.id}/roles`, {
-      headers: { cookie: owner.jar.toHeader() },
-    });
-    const allRoles = (await rolesListRes.json()) as Array<{ id: string; key: string }>;
-    const officeMemberRole = allRoles.find((r) => r.key === 'office_member')!;
-    const tenantAdminRole = allRoles.find((r) => r.key === 'tenant_admin')!;
 
     // Invite & accept Sam with baseRole + officeMemberRole at Dhaka
     harness.emailSpy.clear();

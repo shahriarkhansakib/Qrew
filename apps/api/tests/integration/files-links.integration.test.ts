@@ -62,12 +62,19 @@ describe('File links from wallets, expenses, and payments', () => {
       }
     }
 
-    const fullRole = await authzRepo.insertCustomRole({
+    const staffMember = await tenancyRepo.insertMembership({
+      tenantId: tenant.id,
+      userId: null,
+      email: `staff@${slug}.test`,
+      name: 'Staff',
+      roleId: null,
+    });
+    const officeRole = await authzRepo.insertCustomRole({
       tenantId: asTenantId(tenant.id),
-      officeId: null,
-      scopeType: 'tenant',
-      key: 'full-ops',
-      name: 'Full Ops',
+      officeId: asOfficeId(north.id),
+      scopeType: 'office',
+      key: 'full-office-ops',
+      name: 'Full Office Ops',
       permissions: [
         'office.wallet.read',
         'office.wallet.create',
@@ -88,26 +95,25 @@ describe('File links from wallets, expenses, and payments', () => {
         'office.client.create',
       ],
     });
-    const staffMember = await tenancyRepo.insertMembership({
-      tenantId: tenant.id,
-      userId: null,
-      email: `staff@${slug}.test`,
-      name: 'Staff',
-      roleId: fullRole.id,
-    });
-    const officeRole = await authzRepo.insertCustomRole({
-      tenantId: asTenantId(tenant.id),
-      officeId: asOfficeId(north.id),
-      scopeType: 'office',
-      key: 'full-office-ops',
-      name: 'Full Office Ops',
-      permissions: [],
-    });
     await tenancyRepo.insertOfficeAssignment({
       tenantId: tenant.id,
       officeId: north.id,
       membershipId: staffMember.id,
       roleId: officeRole.id,
+    });
+    const southOfficeRole = await authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenant.id),
+      officeId: asOfficeId(south.id),
+      scopeType: 'office',
+      key: 'full-south-office-ops',
+      name: 'Full South Office Ops',
+      permissions: ['office.ops.file.stages.configure', 'office.ops.file.create'],
+    });
+    await tenancyRepo.insertOfficeAssignment({
+      tenantId: tenant.id,
+      officeId: south.id,
+      membershipId: staffMember.id,
+      roleId: southOfficeRole.id,
     });
     const staffToken = `staff-${staffMember.id}`;
     await tenancyRepo.insertMemberSession({

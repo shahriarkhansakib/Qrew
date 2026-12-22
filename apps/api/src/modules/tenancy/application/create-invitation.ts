@@ -15,6 +15,7 @@ import type { TenancyRepositoryPort, TenantInvitationEntity } from '../domain/te
 import {
   assertActorCanDelegateOfficeRole,
   assertActorCanDelegateTenantRole,
+  assertNotBuiltInOwnerRole,
   resolveEligibleOfficeRole,
   resolveEligibleTenantRole,
 } from './role-validation.js';
@@ -26,8 +27,8 @@ export interface InvitationSummary {
   readonly tenantId: TenantId;
   readonly email: string;
   readonly roleId: string | null;
-  readonly roleKey: string;
-  readonly roleName: string;
+  readonly roleKey: string | null;
+  readonly roleName: string | null;
   readonly officeId: OfficeId | null;
   readonly officeName: string | null;
   readonly officeRoleId: string | null;
@@ -56,21 +57,23 @@ export class CreateInvitationUseCase {
       readonly tenantId: TenantId;
     }>;
     readonly email: string;
-    readonly roleId: string;
+    readonly roleId?: string | null;
     readonly officeId?: OfficeId;
-    readonly officeRoleId?: string;
+    readonly officeRoleId?: string | null;
   }): Promise<InvitationSummary> {
     const tenantId = input.decision.scope.tenantId;
     const normalizedEmail = input.email.trim().toLowerCase();
 
     await this.authzRepo.ensureSystemRolesSeeded();
-    const tenantRole = await resolveEligibleTenantRole({
-      authzRepo: this.authzRepo,
-      tenantId,
-      roleId: input.roleId,
-    });
+    const tenantRole = input.roleId
+      ? await resolveEligibleTenantRole({
+          authzRepo: this.authzRepo,
+          tenantId,
+          roleId: input.roleId,
+        })
+      : null;
 
-    if (tenantRole.key === 'tenant_owner') {
+    if (tenantRole?.key === 'tenant_owner') {
       throw new ForbiddenError(
         'OWNER_INVITE_FORBIDDEN',
         'Cannot invite directly as Tenant Owner; invite as a member first and promote or transfer ownership',
@@ -92,17 +95,15 @@ export class CreateInvitationUseCase {
       }
       officeName = office.name;
 
-      let officeRoleId = input.officeRoleId;
-      if (!officeRoleId) {
-        const systemRoles = await this.authzRepo.ensureSystemRolesSeeded();
-        officeRoleId = systemRoles.office_member;
+      if (input.officeRoleId) {
+        officeRole = await resolveEligibleOfficeRole({
+          authzRepo: this.authzRepo,
+          tenantId,
+          officeId: input.officeId,
+          roleId: input.officeRoleId,
+        });
+        assertNotBuiltInOwnerRole(officeRole);
       }
-      officeRole = await resolveEligibleOfficeRole({
-        authzRepo: this.authzRepo,
-        tenantId,
-        officeId: input.officeId,
-        roleId: officeRoleId,
-      });
     }
 
     const existingMember = await this.tenancyRepo.findMembershipByTenantAndEmail(
@@ -131,15 +132,17 @@ export class CreateInvitationUseCase {
         tx,
       };
       // Re-read the roles inside the transaction so the check sees their current permissions.
-      await assertActorCanDelegateTenantRole({
-        ...actor,
-        targetRole: await resolveEligibleTenantRole({
-          authzRepo: this.authzRepo,
-          tenantId,
-          roleId: tenantRole.id,
-          tx,
-        }),
-      });
+      if (tenantRole) {
+        await assertActorCanDelegateTenantRole({
+          ...actor,
+          targetRole: await resolveEligibleTenantRole({
+            authzRepo: this.authzRepo,
+            tenantId,
+            roleId: tenantRole.id,
+            tx,
+          }),
+        });
+      }
       if (input.officeId && officeRole) {
         await assertActorCanDelegateOfficeRole({
           ...actor,
@@ -186,7 +189,7 @@ export class CreateInvitationUseCase {
         {
           tenantId,
           email: normalizedEmail,
-          roleId: tenantRole.id,
+          roleId: tenantRole?.id ?? null,
           officeId: input.officeId ?? null,
           officeRoleId: officeRole?.id ?? null,
           tokenHash,
@@ -212,7 +215,7 @@ export class CreateInvitationUseCase {
             actorEmail: input.decision.actorEmail,
             actorName: input.decision.actorName,
             email: normalizedEmail,
-            roleKey: tenantRole.key,
+            roleKey: tenantRole?.key ?? null,
             officeId: input.officeId ?? null,
             officeRoleKey: officeRole?.key ?? null,
           },
@@ -225,11 +228,12 @@ export class CreateInvitationUseCase {
 
     const acceptUrl = `${this.webPublicOrigin}/t/${encodeURIComponent(tenant.slug)}/invitations/accept?token=${encodeURIComponent(rawToken)}`;
     const officeText = officeName ? ` and the ${officeName} office` : '';
+    const roleLabel = tenantRole?.name ?? officeRole?.name ?? 'Member';
     await this.emailPort.sendEmail({
       to: normalizedEmail,
       subject: `You're invited to join ${tenant.name} on Qrew`,
-      text: `You have been invited to join ${tenant.name}${officeText} as ${tenantRole.name}. Create your workspace account using this link: ${acceptUrl}`,
-      html: `<p>You have been invited to join <strong>${tenant.name}</strong>${officeText} as <strong>${tenantRole.name}</strong>.</p><p><a href="${acceptUrl}">Create Account &amp; Accept Invitation</a></p>`,
+      text: `You have been invited to join ${tenant.name}${officeText} as ${roleLabel}. Create your workspace account using this link: ${acceptUrl}`,
+      html: `<p>You have been invited to join <strong>${tenant.name}</strong>${officeText} as <strong>${roleLabel}</strong>.</p><p><a href="${acceptUrl}">Create Account &amp; Accept Invitation</a></p>`,
     });
 
     return {
@@ -237,8 +241,8 @@ export class CreateInvitationUseCase {
       tenantId: invitation.tenantId,
       email: invitation.email,
       roleId: invitation.roleId,
-      roleKey: tenantRole.key,
-      roleName: tenantRole.name,
+      roleKey: tenantRole?.key ?? null,
+      roleName: tenantRole?.name ?? null,
       officeId: invitation.officeId,
       officeName,
       officeRoleId: invitation.officeRoleId,

@@ -72,12 +72,18 @@ describe('customers module renamed to clients, crm dropped (#95)', () => {
       name: 'Owner',
       passwordHash: await passwordHasher.hash(PASSWORD),
     });
-    await tenancyRepo.insertMembership({
+    const membership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
       userId: asUserId(user.id),
       email,
       name: 'Owner',
       roleId: roles.tenant_owner,
+    });
+    await tenancyRepo.insertOfficeAssignment({
+      tenantId: tenant.id,
+      officeId: office.id,
+      membershipId: membership.id,
+      roleId: roles.office_owner,
     });
     for (const moduleKey of ['products', 'clients', 'office_config', 'roles'] as const) {
       await harness.container.officeModuleRepo.enableModule({
@@ -267,9 +273,11 @@ describe('customers module renamed to clients, crm dropped (#95)', () => {
       // System roles keep their client access.
       const ownerPermissions = await db.execute<{ permission: string }>(sql`
         SELECT rp.permission FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
-        WHERE r.key = 'tenant_owner' AND r.tenant_id IS NULL AND rp.permission LIKE 'office.client.%'`);
+        WHERE r.key = 'office_owner' AND r.tenant_id IS NULL AND rp.permission LIKE 'office.client.%'`);
       expect(ownerPermissions.rows.map((row) => row.permission).sort()).toEqual(
-        ['read', 'create', 'update', 'archive'].map((verb) => `office.client.${verb}`).sort(),
+        ['read', 'create', 'update', 'archive', 'export', 'import']
+          .map((verb) => `office.client.${verb}`)
+          .sort(),
       );
     });
 

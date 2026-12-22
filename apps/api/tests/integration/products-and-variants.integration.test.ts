@@ -89,6 +89,14 @@ describe('Products and variants', () => {
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
+    for (const officeItem of [north, south]) {
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: officeItem.id,
+        membershipId: membership.id,
+        roleId: roles.office_owner,
+      });
+    }
     const signIn = await request('', 'POST', '/api/auth/sign-in/email', {
       email,
       password: PASSWORD,
@@ -509,7 +517,7 @@ describe('Products and variants', () => {
 
     it('needs set_price to change a price, and only read keys to read', async () => {
       const seeded = await seedShop('acme');
-      const { shop, roles, tenant, north } = seeded;
+      const { shop, tenant, north } = seeded;
       const created = await createProduct(seeded.cookie, shop);
       const variantPath = `${shop}/variants/${created.variants[0]?.id}`;
 
@@ -549,7 +557,15 @@ describe('Products and variants', () => {
         'FORBIDDEN',
       );
 
-      const viewer = await seedMember(seeded, 'viewer', roles.office_member);
+      const viewerRole = await harness.container.authzRepo.insertCustomRole({
+        tenantId: asTenantId(seeded.tenant.id),
+        officeId: asOfficeId(seeded.north.id),
+        scopeType: 'office',
+        key: 'product-viewer',
+        name: 'Product Viewer',
+        permissions: ['office.commerce.product.read', 'office.commerce.variant.read'],
+      });
+      const viewer = await seedMember(seeded, 'viewer', viewerRole.id);
       expect(await listNames(viewer, shop)).toEqual(['Cotton T-shirt']);
       for (const [method, path, body] of [
         ['POST', `${shop}/products`, single('Mug', 'MUG')],

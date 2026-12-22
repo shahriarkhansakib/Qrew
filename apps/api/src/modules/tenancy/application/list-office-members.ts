@@ -44,7 +44,7 @@ export class ListOfficeMembersUseCase {
     return assignments.flatMap((assignment) => {
       const membership = membershipsById.get(assignment.membershipId);
       if (!membership) return [];
-      const role = rolesById.get(assignment.roleId);
+      const role = assignment.roleId ? rolesById.get(assignment.roleId) : undefined;
       return [
         {
           id: assignment.id,
@@ -57,8 +57,8 @@ export class ListOfficeMembersUseCase {
           userName: membership.name,
           userEmail: membership.email,
           roleId: assignment.roleId,
-          roleKey: role?.key ?? 'unknown',
-          roleName: role?.name ?? 'Unknown role',
+          roleKey: assignment.roleId ? (role?.key ?? 'unknown') : null,
+          roleName: assignment.roleId ? (role?.name ?? 'Unknown role') : null,
           customRoles: resolveAttachedRoleRecords(
             assignmentCustomMap.get(assignment.id) ?? [],
             rolesById,
