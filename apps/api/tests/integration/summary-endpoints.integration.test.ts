@@ -440,7 +440,14 @@ describe('Summary endpoints', () => {
         tenantId: alpha.tenant.id,
         email: 'north@alpha.test',
         tenantRoleId: emptyTenantRoleId,
-        officeAssignments: [{ officeId: alpha.north.id, roleId: alpha.roles.office_owner }],
+        officeAssignments: [
+          {
+            officeId: alpha.north.id,
+            roleId: await createCustomRole(alpha.tenant.id, alpha.north.id, 'north-staff', [
+              'office.profile.read',
+            ]),
+          },
+        ],
       });
 
       // Owner sees all 4 counts isolated to Alpha

@@ -11,18 +11,15 @@ import type {
   TenantScopeMembershipLookupPort,
 } from '../domain/policy.js';
 
-export async function validateAndResolveCustomRolePermissions(input: {
-  readonly requestedPermissions: readonly string[];
-  readonly roleScopeType: 'tenant' | 'office';
-  readonly actorUserId: UserId | null;
-  readonly actorMembershipId?: string | null;
-  readonly actorRoleKey: string;
-  readonly tenantId: TenantId;
-  readonly officeId?: OfficeId;
-  readonly authzRepo: AuthzRepositoryPort;
-  readonly membershipLookup: TenantScopeMembershipLookupPort;
-}): Promise<readonly string[]> {
-  const uniquePermissions = [...new Set(input.requestedPermissions)].sort();
+/**
+ * The limits no actor can lift: a custom role holds only active, non-owner-only keys of its own
+ * scope. Returns the keys de-duplicated and sorted.
+ */
+export function resolveEligibleCustomRolePermissions(
+  requestedPermissions: readonly string[],
+  roleScopeType: 'tenant' | 'office',
+): readonly string[] {
+  const uniquePermissions = [...new Set(requestedPermissions)].sort();
 
   for (const permission of uniquePermissions) {
     const entry = PERMISSION_CATALOG_BY_KEY.get(permission);
@@ -41,13 +38,32 @@ export async function validateAndResolveCustomRolePermissions(input: {
         `Permission '${permission}' is owner-only and cannot be granted to a custom role`,
       );
     }
-    if (!isPermissionEligibleForCustomRole(permission, input.roleScopeType)) {
+    if (!isPermissionEligibleForCustomRole(permission, roleScopeType)) {
       throw new ForbiddenError(
         'PERMISSION_SCOPE_INELIGIBLE',
-        `Permission '${permission}' is not eligible for ${input.roleScopeType}-scoped custom roles`,
+        `Permission '${permission}' is not eligible for ${roleScopeType}-scoped custom roles`,
       );
     }
   }
+
+  return uniquePermissions;
+}
+
+export async function validateAndResolveCustomRolePermissions(input: {
+  readonly requestedPermissions: readonly string[];
+  readonly roleScopeType: 'tenant' | 'office';
+  readonly actorUserId: UserId | null;
+  readonly actorMembershipId?: string | null;
+  readonly actorRoleKey: string;
+  readonly tenantId: TenantId;
+  readonly officeId?: OfficeId;
+  readonly authzRepo: AuthzRepositoryPort;
+  readonly membershipLookup: TenantScopeMembershipLookupPort;
+}): Promise<readonly string[]> {
+  const uniquePermissions = resolveEligibleCustomRolePermissions(
+    input.requestedPermissions,
+    input.roleScopeType,
+  );
 
   // Owner holds root authority within their own scope only; other roles are bounded by
   // their active permissions in that same scope to prevent privilege escalation.

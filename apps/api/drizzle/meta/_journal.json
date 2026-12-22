@@ -239,6 +239,13 @@
       "when": 1797883286755,
       "tag": "0033_separate_access_scopes",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797903976166,
+      "tag": "0034_office_owner",
+      "breakpoints": true
     }
   ]
 }
