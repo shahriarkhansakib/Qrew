@@ -97,6 +97,15 @@ export const OfficeOwnershipResponseDtoSchema = z.object({
 
 export type OfficeOwnershipResponseDto = z.infer<typeof OfficeOwnershipResponseDtoSchema>;
 
+/** A role the tenant side can give in one office, for the add-to-office picker. */
+export const AssignableOfficeRoleDtoSchema = z.object({
+  id: UuidV7Schema,
+  key: z.string(),
+  name: z.string(),
+});
+
+export type AssignableOfficeRoleDto = z.infer<typeof AssignableOfficeRoleDtoSchema>;
+
 export const AddTenantMemberToOfficeRequestSchema = z.object({
   membershipId: UuidV7Schema,
   roleId: UuidV7Schema,
