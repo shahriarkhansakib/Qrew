@@ -269,7 +269,7 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
         }
         return {
           actorKind: 'tenant_member',
-          actorUserId: null as AuthorizationDecision<TScope>['actorUserId'],
+          actorUserId: member.userId as AuthorizationDecision<TScope>['actorUserId'],
           actorMembershipId: member.membershipId,
           actorEmail: member.email,
           actorName: member.name,
@@ -299,7 +299,7 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
         await this.assertOfficeRoleWriteAllowed(scope, officeRoleIds, permission);
         return {
           actorKind: 'tenant_member',
-          actorUserId: null as AuthorizationDecision<TScope>['actorUserId'],
+          actorUserId: member.userId as AuthorizationDecision<TScope>['actorUserId'],
           actorMembershipId: member.membershipId,
           actorEmail: member.email,
           actorName: member.name,

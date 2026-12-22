@@ -38,7 +38,9 @@ export {
   RequestMemberPasswordResetUseCase,
   ResetMemberPasswordUseCase,
   ResolveTenantPortalAccessContextUseCase,
+  StartMemberSessionUseCase,
   type TenantPortalAccessContext,
+  VerifyMemberTwoFactorUseCase,
 } from './application/member-auth.js';
 export {
   GetEffectiveOfficeLabelsUseCase,

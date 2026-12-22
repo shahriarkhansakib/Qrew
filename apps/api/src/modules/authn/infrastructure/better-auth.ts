@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import { twoFactor } from 'better-auth/plugins';
 import type { AppDatabase } from '../../../db/client.js';
@@ -54,6 +55,14 @@ export interface CreateBetterAuthDeps {
    * container's `passwordHasher`. Unset everywhere else, which keeps Better Auth's default.
    */
   readonly passwordHasher?: PasswordHasherPort;
+  /** Runs after an account's row changes, so copies of its name and email can follow. */
+  readonly onAccountProfileChanged?: (profile: {
+    readonly userId: string;
+    readonly name: string;
+    readonly email: string;
+  }) => Promise<void>;
+  /** Runs after an account's password is reset or changed through Better Auth. */
+  readonly onAccountPasswordChanged?: (userId: string) => Promise<void>;
 }
 
 export function createBetterAuth(deps: CreateBetterAuthDeps) {
@@ -114,6 +123,9 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
           }
         : {}),
       revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user }) => {
+        await deps.onAccountPasswordChanged?.(user.id);
+      },
       sendResetPassword: async ({ user, url }) => {
         const formatter = resetPasswordEmailOverride.getStore();
         const content = formatter
@@ -140,6 +152,31 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
           html: `<p>Verify your Qrew email address: <a href="${url}">${url}</a></p>`,
         });
       },
+    },
+    databaseHooks: {
+      user: {
+        update: {
+          after: async (user) => {
+            await deps.onAccountProfileChanged?.({
+              userId: user.id,
+              name: user.name,
+              email: user.email,
+            });
+          },
+        },
+      },
+    },
+    hooks: {
+      after: createAuthMiddleware(async (ctx) => {
+        const returned = ctx.context.returned;
+        if (ctx.path !== '/change-password' || returned instanceof APIError) {
+          return;
+        }
+        const userId = (returned as { user?: { id?: string } } | undefined)?.user?.id;
+        if (userId) {
+          await deps.onAccountPasswordChanged?.(userId);
+        }
+      }),
     },
     socialProviders:
       env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET

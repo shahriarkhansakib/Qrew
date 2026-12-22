@@ -150,6 +150,7 @@ function memberActor(tenantId: TenantId): ActorPrincipal {
     kind: 'tenant_member',
     member: {
       membershipId: 'membership-1',
+      userId: null,
       tenantId,
       email: 'member@qrew.test',
       name: 'Member',
