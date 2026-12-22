@@ -3,7 +3,7 @@ import type { InvoiceDto, IssueInvoiceRequest, VoidInvoiceRequest } from '@qrew/
 import { AppError, ConflictError, ValidationError } from '../../../shared/errors.js';
 import { getTodayDateString } from '../../../shared/timezone.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
-import { loadInvoiceFile } from './invoice-file.js';
+import { assertFileClient, loadInvoiceFile } from './invoice-file.js';
 import { takeInvoiceNumber } from './invoice-numbers.js';
 import {
   assertVersion,
@@ -82,6 +82,8 @@ export class IssueInvoiceUseCase {
       }
       assertDueDate(issueDate, invoice.dueDate);
       const file = await loadInvoiceFile(deps, decision, invoice, tx);
+      /* The file may have moved to another client since the draft was made. */
+      if (file) assertFileClient(file.record, invoice.clientId);
       /* Locks the client, so the balance and the printed values cannot move under the issue. */
       const client = await readClient(deps, decision, invoice.clientId, { choosing: false, tx });
       const dated = { ...invoice, issueDate };
@@ -177,7 +179,8 @@ export class VoidInvoiceUseCase {
           voidedAt: new Date(),
           voidedBy: decision.actorMembershipId,
           computedSnapshot: computed,
-          totalMinor: computed?.totalMinor ?? invoice.totalMinor,
+          /* A file draft that does not compute shows 0, so that is what stays. */
+          totalMinor: computed?.totalMinor ?? (file ? 0 : invoice.totalMinor),
         },
         tx,
       );

@@ -69,7 +69,6 @@ import {
   assertFileBillable,
   assertFileClient,
   findInvoiceFile,
-  type LoadedFile,
   loadInvoiceFile,
   readFileValues,
 } from './invoice-file.js';
@@ -90,7 +89,7 @@ export interface InvoiceUseCaseDeps {
   readonly numbering: Pick<NumberingService, 'take'>;
   readonly offices: Pick<TenancyRepositoryPort, 'findOfficeById'>;
   readonly officeModules: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>;
-  readonly files: Pick<FilesRepositoryPort, 'findFile'>;
+  readonly files: Pick<FilesRepositoryPort, 'findFile' | 'findFilesByIds'>;
   readonly expenses: ExpenseTotalsPort;
   readonly renderer: InvoiceRendererPort;
   readonly ledgerService: Pick<LedgerService, 'post'>;
@@ -148,6 +147,18 @@ function clientFields(document: InvoiceDocument): string[] {
   return document.header.cells.flatMap((cell) =>
     cell.source.kind === 'client' ? [cell.source.field] : [],
   );
+}
+
+/** `next` without the rows that carry a formula of the stored catalog as it is. */
+function withoutCatalogRows(stored: InvoiceDocument, next: InvoiceDocument): InvoiceDocument {
+  const catalog = new Set(stored.reservedRows.map((row) => row.formula));
+  return {
+    ...next,
+    sections: next.sections.map((section) => ({
+      ...section,
+      rows: section.rows.filter((row) => row.origin !== 'reserved' || !catalog.has(row.formula)),
+    })),
+  };
 }
 
 export async function readInvoice(
@@ -291,8 +302,13 @@ export async function toDto(
   client: CustomerRecord | null,
   tx?: TransactionContext,
 ): Promise<InvoiceDto> {
-  const file = await loadInvoiceFile(deps, decision, invoice, tx);
-  const { computed, problems } = printedOrComputed(invoice, client, file?.values ?? null);
+  const file = invoice.fileId ? await findInvoiceFile(deps, decision, invoice.fileId, tx) : null;
+  /* Only a draft reads the live values. */
+  const values =
+    file && invoice.status === 'draft'
+      ? await readFileValues(deps, decision, file, invoice.currency, tx)
+      : null;
+  const { computed, problems } = printedOrComputed(invoice, client, values);
   const pdfWarnings = computed
     ? deps.renderer.unsupportedTextFields(
         computed,
@@ -300,7 +316,7 @@ export async function toDto(
       )
     : [];
   return {
-    ...toListItem(invoice, client?.name ?? null, file?.record.displayNumber ?? null),
+    ...toListItem(invoice, client?.name ?? null, file?.displayNumber ?? null),
     /* A file draft's stored total is as old as its last save. */
     totalMinor:
       invoice.status === 'draft' && file ? (computed?.totalMinor ?? 0) : invoice.totalMinor,
@@ -361,11 +377,7 @@ export class ListInvoicesUseCase {
     const names = await this.deps.customers.findCustomerNamesByIds(decision.scope as OfficeRef, [
       ...new Set(items.flatMap((invoice) => invoice.clientId ?? [])),
     ]);
-    const rows: InvoiceListItemDto[] = [];
-    for (const invoice of items) {
-      const client = (invoice.clientId && names.get(invoice.clientId)) || null;
-      rows.push(await this.listItem(decision, invoice, client));
-    }
+    const rows = await this.listItems(decision, items, names);
     return {
       items: rows,
       meta: {
@@ -377,21 +389,48 @@ export class ListInvoicesUseCase {
     };
   }
 
-  /** A file draft is computed here too, so the list shows what reading it would. */
-  private async listItem(
+  /**
+   * File drafts are computed here too, so the list shows what reading one would. Files, clients
+   * and categories are read once for the page; only the expense totals are read per file.
+   */
+  private async listItems(
     decision: InvoiceOfficeDecision,
-    invoice: InvoiceRecord,
-    clientName: string | null,
-  ): Promise<InvoiceListItemDto> {
-    if (!invoice.fileId) return toListItem(invoice, clientName, null);
-    if (invoice.status !== 'draft') {
-      const file = await findInvoiceFile(this.deps, decision, invoice.fileId);
-      return toListItem(invoice, clientName, file.displayNumber);
+    items: readonly InvoiceRecord[],
+    names: ReadonlyMap<string, string>,
+  ): Promise<InvoiceListItemDto[]> {
+    const fileIds = [...new Set(items.flatMap((invoice) => invoice.fileId ?? []))];
+    const found = await this.deps.files.findFilesByIds(decision.scope, fileIds);
+    const files = new Map(found.map((file) => [file.id, file]));
+    const categories = items.some((invoice) => invoice.fileId && invoice.status === 'draft')
+      ? await this.deps.expenses.listCategories(decision.scope as OfficeRef)
+      : [];
+    const clients = new Map<string, CustomerRecord | null>();
+    const values = new Map<string, InvoiceFile>();
+
+    const rows: InvoiceListItemDto[] = [];
+    for (const invoice of items) {
+      const clientName = (invoice.clientId && names.get(invoice.clientId)) || null;
+      const file = invoice.fileId ? files.get(invoice.fileId) : undefined;
+      const item = toListItem(invoice, clientName, file?.displayNumber ?? null);
+      if (!file || invoice.status !== 'draft') {
+        rows.push(item);
+        continue;
+      }
+      const key = `${file.id}:${invoice.currency}`;
+      const read =
+        values.get(key) ??
+        (await readFileValues(this.deps, decision, file, invoice.currency, undefined, categories));
+      values.set(key, read);
+      let client: CustomerRecord | null = null;
+      if (invoice.clientId) {
+        client = clients.has(invoice.clientId)
+          ? (clients.get(invoice.clientId) ?? null)
+          : await readClient(this.deps, decision, invoice.clientId, { choosing: false });
+        clients.set(invoice.clientId, client);
+      }
+      rows.push({ ...item, totalMinor: compute(invoice, client, read).computed?.totalMinor ?? 0 });
     }
-    const file = (await loadInvoiceFile(this.deps, decision, invoice)) as LoadedFile;
-    const client = await readClient(this.deps, decision, invoice.clientId, { choosing: false });
-    const totalMinor = compute(invoice, client, file.values).computed?.totalMinor ?? 0;
-    return { ...toListItem(invoice, clientName, file.record.displayNumber), totalMinor };
+    return rows;
   }
 }
 
@@ -690,8 +729,16 @@ export class PreviewInvoiceUseCase {
       await demand(input.requirePermission, PERMISSIONS.OFFICE_INVOICE_STRUCTURE_SECTIONS);
     }
     const read = referencedTokens(stored.document);
-    if (expenseTokens(referencedTokens(next.document)).some((token) => !read.has(token))) {
-      await demand(input.requirePermission, PERMISSIONS.OFFICE_INVOICE_STRUCTURE_FORMULAS);
+    const isNew = (token: string) => !read.has(token);
+    if (expenseTokens(referencedTokens(next.document)).some(isNew)) {
+      /* A token that only inserted catalog rows bring needs what inserting them needs. */
+      const written = referencedTokens(withoutCatalogRows(stored.document, next.document));
+      await demand(
+        input.requirePermission,
+        expenseTokens(written).some(isNew)
+          ? PERMISSIONS.OFFICE_INVOICE_STRUCTURE_FORMULAS
+          : PERMISSIONS.OFFICE_INVOICE_ROWS_RESERVED,
+      );
     }
     const file = await loadInvoiceFile(this.deps, input.decision, stored);
     if (file && next.clientId !== stored.clientId) assertFileClient(file.record, next.clientId);

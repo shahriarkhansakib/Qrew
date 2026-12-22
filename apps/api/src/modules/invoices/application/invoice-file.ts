@@ -1,6 +1,7 @@
 /**
  * The file of a `file` invoice. Inside a transaction `findFile` locks the row, so a use case
- * takes it after the invoice and before the client, the order recording an expense locks in.
+ * takes it after the invoice and before the client, the order expenses, payments and file
+ * edits lock in.
  */
 import { AppError, ConflictError, NotFoundError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
@@ -55,9 +56,10 @@ export async function readFileValues(
   file: FileRecord,
   currency: string,
   tx?: TransactionContext,
+  known?: readonly { readonly token: string }[],
 ): Promise<InvoiceFile> {
   const office = decision.scope as OfficeRef;
-  const categories = await deps.expenses.listCategories(office, tx);
+  const categories = known ?? (await deps.expenses.listCategories(office, tx));
   const totals = await deps.expenses.totalsByCategoryForFile(office, file.id, {}, tx);
   const totalOf = new Map(totals.map((total) => [total.token, total.totalMinor]));
   const names = file.clientId

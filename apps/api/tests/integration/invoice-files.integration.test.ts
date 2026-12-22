@@ -8,7 +8,7 @@ import {
   InvoiceRevisionPreviewDtoSchema,
   type InvoiceTemplateDto,
 } from '@qrew/contracts';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asOfficeId, asTenantId, type Permission } from '../../src/modules/authz/index.js';
 import {
@@ -17,6 +17,7 @@ import {
 } from '../../src/modules/commerce/infrastructure/schema.js';
 import { opsFiles } from '../../src/modules/files/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
+import { officeModules } from '../../src/modules/tenancy/infrastructure/schema.js';
 import { createTestHarness, type TestHarness } from '../helpers/test-harness.js';
 
 const id = (n: number) => `01900000-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -109,6 +110,7 @@ const SHARED_KEYS = [
   'office.invoice_template.create',
   'office.invoice_template.header_fields',
   'office.invoice_template.rows',
+  'office.invoice_template.reserved_items',
   'office.invoice_template.layout',
   'office.invoice_template.publish',
   'office.invoice_template.numbering',
@@ -122,6 +124,9 @@ const FILE_KEYS = [
   'office.invoice.file.issue',
   'office.invoice.file.revise.values',
   'office.invoice.file.void',
+  'office.invoice.rows.reserved',
+  'office.finance.ledger.record_payment',
+  'office.finance.payment_methods.manage',
   'office.ops.file.create',
   'office.ops.file.stages.configure',
   'office.client.create',
@@ -197,6 +202,7 @@ describe('invoices of a file', () => {
       'office_config',
       'invoices',
       'invoice_templates',
+      'finances',
     ] as const;
     for (const slug of ['north', 'south']) {
       const office = await tenancyRepo.insertOffice({ tenantId: tenant.id, name: slug, slug });
@@ -324,6 +330,8 @@ describe('invoices of a file', () => {
       templates,
       templateId,
       publish,
+      tenantId: tenant.id,
+      officeId: north,
       fileId,
       looseFileId,
       southFileId,
@@ -531,9 +539,87 @@ describe('invoices of a file', () => {
       if (cell) cell.source = { kind: 'file', field: 'stage' };
       await expectError(await preview(peeking), 403, 'FORBIDDEN');
     });
+
+    it('previews an inserted catalog row with an expense token the invoice did not read', async () => {
+      const world = await seed();
+      await world.spend(5_000);
+      const document = fileDocument();
+      const row = document.sections[0]?.rows[0];
+      if (row) row.formula = '1';
+      document.reservedRows.push({
+        id: id(30),
+        origin: 'reserved',
+        locked: false,
+        cells: { [DESCRIPTION]: 'Filing' },
+        formula: '{{$tok:EXP_FILING}}',
+      });
+      const templateId = await world.publish('file', 'CAT', document);
+      const created = await draft(world, { templateId });
+      const body = bodyOf(created);
+      body.document.sections[0]?.rows.push({
+        id: id(31),
+        origin: 'reserved',
+        locked: false,
+        cells: { [DESCRIPTION]: 'Filing' },
+        formula: '{{$tok:EXP_FILING}}',
+      });
+      const preview = InvoicePreviewDtoSchema.parse(
+        await ok(request(world.cookie, 'POST', `${world.invoices}/${created.id}/preview`, body)),
+      );
+      expect(preview.computed?.totalMinor).toBe(5_100);
+    });
+
+    it('records payments on a file while its invoice is saved, without a deadlock', async () => {
+      const world = await seed();
+      const method = await ok<{ id: string }>(
+        request(world.cookie, 'POST', `${world.url}/finances/payment-methods`, {
+          name: 'Courier cheque',
+        }),
+        201,
+      );
+      let invoice = await draft(world);
+      for (let round = 0; round < 15; round += 1) {
+        const [payment, saved] = await Promise.all([
+          request(
+            world.cookie,
+            'POST',
+            `${world.url}/finances/clients/${world.clientId}/payments`,
+            {
+              amountMinor: 100,
+              paidOn: '2026-01-01',
+              methodId: method.id,
+              fileId: world.fileId,
+            },
+          ),
+          request(world.cookie, 'PUT', `${world.invoices}/${invoice.id}`, bodyOf(invoice)),
+        ]);
+        expect([payment.status, saved.status]).toEqual([201, 200]);
+        invoice = InvoiceDtoSchema.parse(await saved.json());
+      }
+    });
   });
 
   describe('error cases', () => {
+    it('does not issue once the file has moved to another client', async () => {
+      const world = await seed();
+      const created = await draft(world);
+      await db()
+        .update(opsFiles)
+        .set({ clientId: world.otherClientId })
+        .where(eq(opsFiles.id, world.fileId));
+      await expectError(await issue(world, created), 422, 'FILE_CLIENT_MISMATCH');
+    });
+
+    it('needs the ops_files module for a new file invoice', async () => {
+      const world = await seed();
+      await db()
+        .delete(officeModules)
+        .where(
+          and(eq(officeModules.officeId, world.officeId), eq(officeModules.moduleKey, 'ops_files')),
+        );
+      await expectError(await create(world), 403, 'MODULE_NOT_ENABLED');
+    });
+
     it('refuses file values in a general template and a general invoice', async () => {
       const world = await seed();
       const created = await ok<InvoiceTemplateDto>(
@@ -618,6 +704,18 @@ describe('invoices of a file', () => {
       const invoice = `${world.invoices}/${created.id}`;
       const cookie = world.generalCookie;
       await expectError(await request(cookie, 'PUT', invoice, bodyOf(created)), 403, 'FORBIDDEN');
+      for (const [method, path] of [
+        ['GET', 'template-upgrade'],
+        ['POST', 'revisions'],
+        ['POST', 'revisions/preview'],
+      ] as const) {
+        const body = method === 'GET' ? undefined : revisionOf(created, false);
+        await expectError(
+          await request(cookie, method, `${invoice}/${path}`, body),
+          403,
+          'FORBIDDEN',
+        );
+      }
       for (const action of ['issue', 'void']) {
         const body = {
           lockVersion: created.lockVersion,

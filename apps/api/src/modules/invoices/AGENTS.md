@@ -40,8 +40,8 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
   - A missing custom field is `FILE_VALUE_MISSING` on its cell; it, or `FILE_VALUE_NOT_NUMERIC`, stops the computation only when a formula reads the cell.
   - Drafts compute on read, in the list too (the stored `total_minor` is as of the last save, and is what `sort=total` uses). Issue freezes the values: cells and `computed.expenseValues`. A revision keeps them unless `refreshHeader`.
   - Keys are `office.invoice.file.*`; `rows.*` and `structure.*` are shared. Routes admit either kind's key, then demand the one of the invoice ([application/kind-permissions.ts](application/kind-permissions.ts)).
-  - Creating needs `ops_files` on and a file of the office that is not cancelled or archived; later changes to the file do not block issue. The invoice takes the file's client, and can only be moved to it while the file has one.
-  - Lock order: invoice, file, client. Recording an expense locks the file first too ([application/invoice-file.ts](application/invoice-file.ts)).
+  - Creating needs `ops_files` on and a file of the office that is not cancelled or archived; a file cancelled or archived later does not block issue. The invoice takes the file's client, and can only be moved to it while the file has one; issue refuses a draft whose file has another client by then (`FILE_CLIENT_MISMATCH`).
+  - Lock order: invoice, file, client. Expenses, payments and file edits lock the file first too ([application/invoice-file.ts](application/invoice-file.ts)).
   - `{FILE_NO}` in a number format is the file's display number. `GET /invoices?fileId=` lists a file's invoices.
 - **Templates:**
   - Routes authorize the permission, then `requireModule('invoice_templates')`. The list (no documents) also opens with `office.invoice.general.create`, so invoice staff can pick a template. A draft save needs one permission per changed part: header table `header_fields`; rows, charges and every formula (column, subtotal, grand total) `rows`; reserved rows `reserved_items`; columns, sections, constants and total label `layout`. Removing a column is `layout` only.
