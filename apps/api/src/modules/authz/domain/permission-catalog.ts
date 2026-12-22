@@ -11,7 +11,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '4.3.0';
+export const PERMISSION_CATALOG_VERSION = '4.4.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
