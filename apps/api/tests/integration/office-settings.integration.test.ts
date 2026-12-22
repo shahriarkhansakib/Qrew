@@ -19,7 +19,11 @@ import {
   products,
   productVariants,
 } from '../../src/modules/commerce/infrastructure/schema.js';
-import { ledgerEntries } from '../../src/modules/finances/infrastructure/schema.js';
+import {
+  ledgerEntries,
+  paymentMethods,
+  payments,
+} from '../../src/modules/finances/infrastructure/schema.js';
 import {
   invoices,
   invoiceTemplates,
@@ -287,7 +291,7 @@ describe('Office currency settings', () => {
     return `qrew_member_session=${token}`;
   }
 
-  async function publishInvoiceTemplate(_cookie: string, tenantId: string, officeId: string) {
+  async function publishInvoiceTemplate(tenantId: string, officeId: string) {
     const db = harness.container.db;
     const [created] = await db
       .insert(invoiceTemplates)
@@ -381,7 +385,7 @@ describe('Office currency settings', () => {
       expect(order.totalMinor).toBe(30000);
 
       // Create draft invoice and issued invoice in BDT
-      const templateId = await publishInvoiceTemplate(s.cookie, s.tenant.id, s.north.id);
+      const templateId = await publishInvoiceTemplate(s.tenant.id, s.north.id);
       const draftRes = await request(s.cookie, 'POST', `${officeBase}/invoices`, {
         templateId,
         clientId: customer.id,
@@ -520,6 +524,45 @@ describe('Office currency settings', () => {
       await expectCurrency(s.cookie, settingsPath(s.tenant.id, s.north.id), 'BDT');
     });
 
+    it("relabels only the chosen office and leaves another office's rows alone", async () => {
+      const s = await seedShop('one-office');
+      const adminCookie = await seedPlatformAdmin('one-office-admin');
+      const db = harness.container.db;
+      for (const officeId of [s.north.id, s.south.id]) {
+        const [client] = await db
+          .insert(customers)
+          .values({ tenantId: s.tenant.id, officeId, name: 'Client' })
+          .returning();
+        await db.insert(orders).values({
+          tenantId: s.tenant.id,
+          officeId,
+          number: 1,
+          customerId: client!.id,
+          customerName: 'Client',
+          subtotalMinor: 1000,
+          discountMinor: 0,
+          deliveryFeeMinor: 0,
+          totalMinor: 1000,
+          currency: officeId === s.north.id ? 'BDT' : 'USD',
+        });
+      }
+
+      const res = await request(adminCookie, 'PUT', platformCurrencyPath(s.tenant.id, s.north.id), {
+        currency: 'EUR',
+      });
+      expect(res.status).toBe(200);
+
+      await expectCurrency(s.cookie, settingsPath(s.tenant.id, s.south.id), 'USD');
+      const stored = await db
+        .select({ officeId: orders.officeId, currency: orders.currency })
+        .from(orders)
+        .where(eq(orders.tenantId, s.tenant.id));
+      expect(Object.fromEntries(stored.map((row) => [row.officeId, row.currency]))).toEqual({
+        [s.north.id]: 'EUR',
+        [s.south.id]: 'USD',
+      });
+    });
+
     it('lets an empty office switch to a currency with different decimals (JPY, KWD)', async () => {
       const s = await seedShop('empty-decimals');
       const adminCookie = await seedPlatformAdmin('empty-decimals-admin');
@@ -617,7 +660,7 @@ describe('Office currency settings', () => {
         })
       ).json()) as { variants: Array<{ id: string }> };
       const variantId = product.variants[0]?.id as string;
-      const templateId = await publishInvoiceTemplate(s.cookie, s.tenant.id, s.north.id);
+      const templateId = await publishInvoiceTemplate(s.tenant.id, s.north.id);
 
       // Fire currency change simultaneously with multiple order and invoice creations
       const results = await Promise.all([
@@ -668,6 +711,9 @@ describe('Office currency settings', () => {
       'wallet_requisition',
       'wallet_transaction',
       'expense',
+      'order',
+      'invoice',
+      'payment',
     ] as const)(
       'refuses BDT to JPY when the office already has an amount in %s and changes nothing',
       async (source) => {
@@ -702,6 +748,58 @@ describe('Office currency settings', () => {
             occurredOn: '2026-12-22',
             reason: 'Opening balance',
           });
+        } else if (source === 'order' || source === 'invoice' || source === 'payment') {
+          const [client] = await db
+            .insert(customers)
+            .values({ tenantId: s.tenant.id, officeId: s.north.id, name: 'Client' })
+            .returning();
+
+          if (source === 'order') {
+            await db.insert(orders).values({
+              tenantId: s.tenant.id,
+              officeId: s.north.id,
+              number: 1,
+              customerId: client!.id,
+              customerName: 'Client',
+              subtotalMinor: 1000,
+              discountMinor: 0,
+              deliveryFeeMinor: 0,
+              totalMinor: 1000,
+              currency: 'BDT',
+            });
+          } else if (source === 'invoice') {
+            const templateId = await publishInvoiceTemplate(s.tenant.id, s.north.id);
+            const [version] = await db
+              .select({ id: invoiceTemplateVersions.id })
+              .from(invoiceTemplateVersions)
+              .where(eq(invoiceTemplateVersions.templateId, templateId));
+            await db.insert(invoices).values({
+              tenantId: s.tenant.id,
+              officeId: s.north.id,
+              kind: 'general',
+              templateId,
+              templateVersionId: version!.id,
+              draftNumber: 'DRAFT-1',
+              document: SAMPLE_INVOICE_DOC,
+              totalMinor: 1000,
+              currency: 'BDT',
+            });
+          } else {
+            const [method] = await db
+              .insert(paymentMethods)
+              .values({ tenantId: s.tenant.id, officeId: s.north.id, name: 'Cash', sortOrder: 0 })
+              .returning();
+            await db.insert(payments).values({
+              tenantId: s.tenant.id,
+              officeId: s.north.id,
+              clientId: client!.id,
+              number: 'MR-0001',
+              amountMinor: 500,
+              paidOn: '2026-12-22',
+              methodId: method!.id,
+              methodName: 'Cash',
+            });
+          }
         } else {
           const [wallet] = await db
             .insert(wallets)
@@ -768,6 +866,21 @@ describe('Office currency settings', () => {
         await expectCurrency(s.cookie, settingsPath(s.tenant.id, s.north.id), 'BDT');
       },
     );
+
+    it('answers 404 on the platform route for an office of another tenant', async () => {
+      const s = await seedShop('platform-mine');
+      const other = await seedShop('platform-theirs');
+      const adminCookie = await seedPlatformAdmin('platform-cross-admin');
+      const path = platformCurrencyPath(s.tenant.id, other.north.id);
+
+      await expectError(await request(adminCookie, 'GET', path), 404, 'OFFICE_NOT_FOUND');
+      await expectError(
+        await request(adminCookie, 'PUT', path, { currency: 'USD' }),
+        404,
+        'OFFICE_NOT_FOUND',
+      );
+      await expectCurrency(other.cookie, settingsPath(other.tenant.id, other.north.id), 'BDT');
+    });
 
     it('refuses unknown currency codes and customer accounts on the platform route', async () => {
       const s = await seedShop('platform-guard');
