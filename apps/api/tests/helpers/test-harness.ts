@@ -71,6 +71,7 @@ export async function createTestHarness(
   const container = createContainer(env, {
     emailPort: overrides.useSmtp ? undefined : emailSpy,
     enableRateLimit: overrides.enableRateLimit,
+    enforceSectionSwitches: overrides.enforceSectionSwitches ?? false,
     // Never the developer's real bucket, whatever `.env` holds.
     objectStorage: overrides.objectStorage === null ? null : objectStorage,
     privateStorage: overrides.privateStorage === null ? null : privateStorage,

@@ -171,6 +171,7 @@ export class OfficeSectionAccessService implements OfficeSectionAccessPort {
   constructor(
     private readonly modules: OfficeModuleRepositoryPort,
     private readonly configs: ModuleConfigRepositoryPort,
+    private readonly enforceSectionSwitches = true,
   ) {}
 
   async assertSectionEditable(
@@ -193,6 +194,9 @@ export class OfficeSectionAccessService implements OfficeSectionAccessPort {
       officeId: asOfficeId(office.officeId),
     };
     await assertCustomerModuleConfigAccess(this.modules, scope, moduleKey, tx);
+    if (!this.enforceSectionSwitches) {
+      return;
+    }
     const entry = await this.configs.findSectionSwitches(scope, moduleKey, tx);
     if (entry?.sections[section] !== true) {
       throw new ForbiddenError(

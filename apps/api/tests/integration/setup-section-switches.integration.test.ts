@@ -5,8 +5,10 @@ import {
   OfficeModuleSectionSwitchesDtoSchema,
   PaymentMethodDtoSchema,
 } from '@qrew/contracts';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
+import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
@@ -16,7 +18,7 @@ describe('Setup section switches ("client can change this", #144)', () => {
   let harness: TestHarness;
 
   beforeAll(async () => {
-    harness = await createTestHarness();
+    harness = await createTestHarness({ enforceSectionSwitches: true });
   }, 60_000);
 
   beforeEach(async () => {
@@ -57,12 +59,11 @@ describe('Setup section switches ("client can change this", #144)', () => {
 
     // Platform super admin
     const adminEmail = `admin-${slug}@qrew.test`;
-    await userDirectory.provisionVerifiedCredentialUser({
+    const adminUser = await userDirectory.provisionVerifiedCredentialUser({
       email: adminEmail,
       name: 'Admin',
       passwordHash: await passwordHasher.hash(PASSWORD),
     });
-    await bootstrapSuperAdmin.execute({ email: adminEmail });
     const adminSignIn = await request('', 'POST', '/api/auth/sign-in/email', {
       email: adminEmail,
       password: PASSWORD,
@@ -70,6 +71,11 @@ describe('Setup section switches ("client can change this", #144)', () => {
     expect(adminSignIn.status).toBe(200);
     const adminJar = new TestCookieJar();
     adminJar.ingest(adminSignIn);
+    await harness.container.db
+      .update(authUsers)
+      .set({ twoFactorEnabled: true })
+      .where(eq(authUsers.id, adminUser.id));
+    await bootstrapSuperAdmin.execute({ email: adminEmail });
     const adminCookie = adminJar.toHeader();
 
     // Tenant + Office + Owner
@@ -171,7 +177,7 @@ describe('Setup section switches ("client can change this", #144)', () => {
       const { adminCookie, ownerCookie, platformBase, officeBase } = await seedShop('edge-sec');
 
       // Daily work works with all switches off: create client, list payment methods, record payment
-      const clientRes = await request(ownerCookie, 'POST', `${officeBase}/clients`, {
+      const clientRes = await request(ownerCookie, 'POST', `${officeBase}/customers`, {
         name: 'Daily Client',
         phone: '01700000002',
       });

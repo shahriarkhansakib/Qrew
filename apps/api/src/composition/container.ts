@@ -295,6 +295,8 @@ export interface ContainerOverrides {
   /** `null` runs without private storage, as an unset `R2_PRIVATE_BUCKET` does. */
   readonly privateStorage?: PrivateObjectStoragePort | null;
   readonly enableRateLimit?: boolean;
+  /** Tests only: defaults to true in production; test-harness disables unless testing section switches. */
+  readonly enforceSectionSwitches?: boolean;
   readonly defaultRequirePlatformMfa?: boolean;
   readonly turnstile?: TurnstileVerifierPort;
   readonly errorTracker?: ErrorTracker;
@@ -667,7 +669,11 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   );
-  const sectionAccess = new OfficeSectionAccessService(officeModuleRepo, moduleConfigRepo);
+  const sectionAccess = new OfficeSectionAccessService(
+    officeModuleRepo,
+    moduleConfigRepo,
+    overrides.enforceSectionSwitches ?? true,
+  );
   const getOfficeModuleConfig = new GetOfficeModuleConfigUseCase(
     officeModuleRepo,
     moduleConfigRepo,
