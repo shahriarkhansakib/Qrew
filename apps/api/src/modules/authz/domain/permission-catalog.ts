@@ -2303,6 +2303,27 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     true,
     false,
   ],
+  [
+    'PER_000383',
+    'office.expense.receipt.upload',
+    'office',
+    'Expenses',
+    'Attach a receipt to an expense.',
+  ],
+  [
+    'PER_000384',
+    'office.expense.receipt.read',
+    'office',
+    'Expenses',
+    'View the receipts attached to expenses.',
+  ],
+  [
+    'PER_000385',
+    'office.expense.receipt.delete',
+    'office',
+    'Expenses',
+    'Delete a receipt from an expense.',
+  ],
 ];
 
 export const PERMISSION_CATALOG: readonly PermissionCatalogEntry[] = [

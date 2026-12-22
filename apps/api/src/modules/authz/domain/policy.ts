@@ -164,6 +164,9 @@ export const PERMISSIONS = {
   OFFICE_EXPENSE_READ: 'office.expense.read',
   OFFICE_EXPENSE_CREATE: 'office.expense.create',
   OFFICE_EXPENSE_VOID: 'office.expense.void',
+  OFFICE_EXPENSE_RECEIPT_UPLOAD: 'office.expense.receipt.upload',
+  OFFICE_EXPENSE_RECEIPT_READ: 'office.expense.receipt.read',
+  OFFICE_EXPENSE_RECEIPT_DELETE: 'office.expense.receipt.delete',
   OFFICE_EXPENSE_CATEGORY_READ: 'office.expense_category.read',
   OFFICE_EXPENSE_CATEGORY_MANAGE: 'office.expense_category.manage',
 } as const;

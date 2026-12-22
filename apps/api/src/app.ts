@@ -53,6 +53,7 @@ import {
 import {
   createExpenseRouter,
   createPlatformExpenseCategoryRouter,
+  createReceiptRouter,
   createWalletRouter,
 } from './modules/wallets/index.js';
 import { AppError, BadRequestError, PayloadTooLargeError } from './shared/errors.js';
@@ -567,6 +568,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
   };
   app.route('/', createWalletRouter({ ...walletGuardDeps, ...container.wallets }));
   app.route('/', createExpenseRouter({ ...walletGuardDeps, ...container.expenses }));
+  app.route('/', createReceiptRouter({ ...walletGuardDeps, ...container.receipts }));
   app.route(
     '/',
     createAnalyticsRouter({

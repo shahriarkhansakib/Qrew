@@ -202,6 +202,34 @@ export const expenses = pgTable(
   ],
 );
 
+/** Files attached to an expense, kept in the private bucket. */
+export const expenseReceipts = pgTable(
+  'expense_receipts',
+  {
+    id: uuid('id').primaryKey(),
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').notNull(),
+    expenseId: uuid('expense_id').notNull(),
+    storageKey: text('storage_key').notNull(),
+    contentType: text('content_type', {
+      enum: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+    }).notNull(),
+    bytes: integer('bytes').notNull(),
+    uploadedBy: uuid('uploaded_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'expense_receipts_expense_fk',
+      columns: [t.tenantId, t.officeId, t.expenseId],
+      foreignColumns: [expenses.tenantId, expenses.officeId, expenses.id],
+    }).onDelete('restrict'),
+    unique('expense_receipts_storage_key_uq').on(t.storageKey),
+    index('expense_receipts_expense_idx').on(t.officeId, t.expenseId),
+    check('expense_receipts_bytes_check', sql`${t.bytes} > 0`),
+  ],
+);
+
 /** Append-only ledger: every change of a wallet's balance has a row here, none is ever updated. */
 export const walletTransactions = pgTable(
   'wallet_transactions',

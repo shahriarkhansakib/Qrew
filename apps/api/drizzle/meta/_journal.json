@@ -250,8 +250,15 @@
     {
       "idx": 35,
       "version": "7",
-      "when": 1797910132639,
-      "tag": "0035_perpetual_gargoyle",
+      "when": 1797909676119,
+      "tag": "0035_chunky_the_hunter",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797918235355,
+      "tag": "0036_exotic_tenebrous",
       "breakpoints": true
     }
   ]
