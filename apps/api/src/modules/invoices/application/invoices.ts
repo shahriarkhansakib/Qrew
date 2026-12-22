@@ -26,6 +26,7 @@ import { addCalendarDays, getTodayDateString } from '../../../shared/timezone.js
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import {
   type AuthorizationDecision,
+  type AuthorizationEnginePort,
   type OfficeId,
   PERMISSIONS,
   type Permission,
@@ -41,7 +42,7 @@ import {
 import type { FilesRepositoryPort } from '../../files/index.js';
 import type { LedgerService } from '../../finances/index.js';
 import type { NumberingService } from '../../numbering/index.js';
-import type { OfficeModuleRepositoryPort, TenancyRepositoryPort } from '../../tenancy/index.js';
+import type { TenancyRepositoryPort } from '../../tenancy/index.js';
 import type { ExpenseTotalsPort } from '../../wallets/index.js';
 import {
   classifyInvoiceChanges,
@@ -88,7 +89,7 @@ export interface InvoiceUseCaseDeps {
   readonly officeSettings: Pick<OfficeSettingsRepositoryPort, 'lockCurrencyForRead'>;
   readonly numbering: Pick<NumberingService, 'take'>;
   readonly offices: Pick<TenancyRepositoryPort, 'findOfficeById'>;
-  readonly officeModules: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>;
+  readonly authorizationEngine: Pick<AuthorizationEnginePort, 'assertModuleUsable'>;
   readonly files: Pick<FilesRepositoryPort, 'findFile' | 'findFilesByIds'>;
   readonly expenses: ExpenseTotalsPort;
   readonly renderer: InvoiceRendererPort;
@@ -585,14 +586,8 @@ export class CreateInvoiceUseCase {
         : 'Only a file template takes a file';
       throw new ValidationError('Request validation failed', [{ field: 'fileId', message }]);
     }
-    if (
-      needsFile &&
-      !(await this.deps.officeModules.isModuleEnabled(decision.scope, 'ops_files'))
-    ) {
-      throw new ForbiddenError(
-        'MODULE_NOT_ENABLED',
-        'The ops_files module is not enabled for this office',
-      );
+    if (needsFile) {
+      await this.deps.authorizationEngine.assertModuleUsable(decision.scope, 'ops_files');
     }
   }
 }

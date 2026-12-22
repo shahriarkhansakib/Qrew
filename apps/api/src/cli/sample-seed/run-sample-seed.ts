@@ -102,7 +102,7 @@ async function ownerDecision(
     );
   }
   const officeId = asOfficeId(office.id);
-  const modules = await officeModuleRepo.listEnabledModulesByTenant(tenantId);
+  const modules = await officeModuleRepo.listUsableModulesByTenant(tenantId);
   if (!modules.get(officeId)?.includes('products')) {
     throw new ValidationError(`Office '${officeSlug}' does not have the products module enabled`);
   }

@@ -19,7 +19,11 @@ const UNIVERSAL_ACTOR = {
   },
 };
 
-function makeUseCase(options: { perms?: readonly string[]; accessFound?: boolean }) {
+function makeUseCase(options: {
+  perms?: readonly string[];
+  accessFound?: boolean;
+  disabled?: readonly string[];
+}) {
   const summaryRepo = {
     getOfficeOrderSummary: vi.fn().mockResolvedValue({
       todayOrdersByStatus: { pending: 2, confirmed: 1, shipped: 0, delivered: 3, cancelled: 1 },
@@ -48,7 +52,10 @@ function makeUseCase(options: { perms?: readonly string[]; accessFound?: boolean
   const useCase = new GetOfficeSummaryUseCase(
     summaryRepo,
     { findRolesWithPermissionsByIds: vi.fn().mockResolvedValue(roleMap) },
-    { assertCustomerPrincipal: vi.fn().mockResolvedValue(undefined) },
+    {
+      assertCustomerPrincipal: vi.fn().mockResolvedValue(undefined),
+      isModuleUsable: vi.fn(async (_office, moduleKey) => !options.disabled?.includes(moduleKey)),
+    },
     {
       findActiveOfficeAccess: vi.fn().mockResolvedValue(access),
       findActiveOfficeAccessByMembership: vi.fn().mockResolvedValue(access),
@@ -82,6 +89,23 @@ describe('GetOfficeSummaryUseCase', () => {
   });
 
   describe('edge cases', () => {
+    it('leaves out the counts of a module the office cannot use', async () => {
+      const { useCase, summaryRepo } = makeUseCase({
+        perms: [PERMISSIONS.OFFICE_COMMERCE_ORDER_READ, PERMISSIONS.OFFICE_COMMERCE_STOCK_READ],
+        disabled: ['inventory'],
+      });
+
+      const res = await useCase.execute({
+        actor: UNIVERSAL_ACTOR,
+        tenantId: TENANT_ID,
+        officeId: OFFICE_ID,
+      });
+
+      expect(res.pendingOrders).toBe(5);
+      expect(res).not.toHaveProperty('lowStockVariantCount');
+      expect(summaryRepo.countLowStockVariants).not.toHaveBeenCalled();
+    });
+
     it('omits stock count when caller lacks stock.read and skips its query', async () => {
       const { useCase, summaryRepo } = makeUseCase({
         perms: [PERMISSIONS.OFFICE_COMMERCE_ORDER_READ],

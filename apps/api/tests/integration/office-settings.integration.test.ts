@@ -342,6 +342,8 @@ describe('Office currency settings', () => {
 
       for (const moduleKey of [
         'products',
+        'inventory',
+        'orders',
         'clients',
         'finances',
         'invoices',
@@ -637,6 +639,8 @@ describe('Office currency settings', () => {
 
       for (const moduleKey of [
         'products',
+        'inventory',
+        'orders',
         'clients',
         'invoices',
         'invoice_templates',

@@ -9,7 +9,7 @@ Operational files/jobs (`ops_files` module) with office-configured stages, allow
 - [infrastructure/files-repository.ts](infrastructure/files-repository.ts): `DrizzleFilesRepository` scoping every query and mutation to `(tenantId, officeId)`.
 - [application/stages.ts](application/stages.ts): workflow configuration use cases (`GetFileWorkflowUseCase`, `CreateFileStageUseCase`, `UpdateFileStageUseCase`, `ReorderFileStagesUseCase`, `RetireFileStageUseCase`, `ReplaceFileStageTransitionsUseCase`, `SetStageRequiredFieldsUseCase`).
 - [application/files.ts](application/files.ts): file CRUD, `NumberingService` integration, stage moves, `complete`, `cancel`, `archive`, and `ListFileHistoryUseCase`.
-- [http/routes.ts](http/routes.ts): OpenAPI routes under `/api/v1/tenants/{tenantId}/offices/{officeId}/files` and `/modules/ops_files/*`, gated by `office.ops.file.*` permissions and `requireModule('ops_files')`.
+- [http/routes.ts](http/routes.ts): OpenAPI routes under `/api/v1/tenants/{tenantId}/offices/{officeId}/files` and `/modules/ops_files/*`, gated by `office.ops.file.*` permissions, which need the `ops_files` module.
 - [http/platform-stage-routes.ts](http/platform-stage-routes.ts): platform setup mirror of `/modules/ops_files/*` under `/api/v1/platform/tenants/{tenantId}/offices/{officeId}/modules/ops_files/*`, gated by `PLATFORM_OFFICE_MODULE_READ`/`UPDATE` and `requireGrantedModule('ops_files')`.
 
 ## How

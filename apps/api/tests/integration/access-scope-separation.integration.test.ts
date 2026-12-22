@@ -60,15 +60,19 @@ describe('Access scope separation & two owner roles (ADR-0011)', () => {
     });
     const officeId = asOfficeId(office.id);
 
-    await harness.container.officeModuleRepo.grantTenantModules(tenantId, ['office_config'], null);
+    await harness.container.officeModuleRepo.grantTenantModules(
+      tenantId,
+      ['office_config', 'members', 'roles'],
+      null,
+    );
     await harness.container.officeModuleRepo.grantOfficeModules(
       { tenantId, officeId },
-      ['office_config'],
+      ['office_config', 'members', 'roles'],
       null,
     );
     await harness.container.officeModuleRepo.enableOfficeModules(
       { tenantId, officeId },
-      ['office_config'],
+      ['office_config', 'members', 'roles'],
       null,
     );
 

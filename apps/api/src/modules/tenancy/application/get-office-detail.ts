@@ -1,6 +1,7 @@
 import { NotFoundError } from '../../../shared/errors.js';
 import type {
   AuthorizationDecision,
+  AuthorizationEnginePort,
   AuthzRepositoryPort,
   OfficeId,
   TenantId,
@@ -10,12 +11,13 @@ import type {
   OfficeWithRole,
   TenancyRepositoryPort,
 } from '../domain/tenancy.js';
-import { buildOfficeWithRole } from './office-access.js';
+import { buildOfficeWithRole, withUsablePermissions } from './office-access.js';
 
 export class GetOfficeDetailUseCase {
   constructor(
     private readonly tenancyRepo: TenancyRepositoryPort,
     private readonly authzRepo: AuthzRepositoryPort,
+    private readonly authorizationEngine: Pick<AuthorizationEnginePort, 'isModuleUsable'>,
   ) {}
 
   async execute(
@@ -65,13 +67,16 @@ export class GetOfficeDetailUseCase {
             .filter((r): r is NonNullable<typeof r> => Boolean(r))
         : [];
 
-    const detail = buildOfficeWithRole({
-      tenant,
-      office,
-      assignment,
-      officeRole,
-      officeAdditionalRoles,
-    });
+    const detail = await withUsablePermissions(
+      this.authorizationEngine,
+      buildOfficeWithRole({
+        tenant,
+        office,
+        assignment,
+        officeRole,
+        officeAdditionalRoles,
+      }),
+    );
     const owner = await this.tenancyRepo.findActiveOfficeOwner(tenantId, officeId);
     return { ...detail, owner };
   }

@@ -31,8 +31,6 @@ import {
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
-import { createRequireModule } from '../../commerce/index.js';
-import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 import type { ExportInvoicePdfUseCase } from '../application/export.js';
 import {
   type ApplyTemplateUpgradeUseCase,
@@ -222,7 +220,6 @@ const attachment = (filename: string) =>
 export interface InvoicesRouterDeps {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
-  readonly officeModuleRepo: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>;
   readonly invoiceKinds: Pick<InvoiceRepositoryPort, 'findInvoiceKind'>;
   readonly listInvoices: ListInvoicesUseCase;
   readonly getInvoice: GetInvoiceUseCase;
@@ -245,8 +242,6 @@ export function createInvoicesRouter(deps: InvoicesRouterDeps) {
     defaultHook: openApiDefaultHook,
   });
 
-  const requireInvoices = createRequireModule(deps.officeModuleRepo)('invoices');
-
   /** Asks the engine for a further key, for the actor already authorized on this request. */
   const permissionCheck =
     (actor: AuthzEnvVariables['actor'], { scope }: InvoiceOfficeDecision) =>
@@ -254,7 +249,7 @@ export function createInvoicesRouter(deps: InvoicesRouterDeps) {
       await deps.authorizationEngine.authorize({ actor, scope, permission });
     };
 
-  /** Admits the actor with the first of `permissions` they hold, then checks the module. */
+  /** Admits the actor with the first of `permissions` they hold. */
   const guard = (
     method: 'GET' | 'POST' | 'PUT',
     path: string,
@@ -280,7 +275,7 @@ export function createInvoicesRouter(deps: InvoicesRouterDeps) {
           await authorize(c, async () => {
             authorized = true;
           });
-          return authorized ? requireInvoices(c, next) : undefined;
+          return authorized ? next() : undefined;
         } catch (error) {
           if (!(error instanceof ForbiddenError && error.code === 'FORBIDDEN')) throw error;
           denied = error;

@@ -24,6 +24,11 @@ export {
   type PermissionCatalogEntry,
 } from './domain/permission-catalog.js';
 export {
+  CORE_OFFICE_PERMISSIONS,
+  moduleOfPermission,
+  OFFICE_MODULE_PERMISSIONS,
+} from './domain/permission-modules.js';
+export {
   type AccessContext,
   type AccessSnapshotLookupPort,
   type ActiveOfficeAccessRecord,
@@ -37,9 +42,7 @@ export {
   asOfficeId,
   asTenantId,
   type EntryScope,
-  OFFICE_CONFIG_GATED_PERMISSIONS,
   OFFICE_CONFIG_MODULE_KEY,
-  OFFICE_ROLE_WRITE_PERMISSIONS,
   type OfficeId,
   type OfficeModuleLookupPort,
   PERMISSIONS,

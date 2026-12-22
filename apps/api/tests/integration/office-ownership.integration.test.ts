@@ -100,6 +100,13 @@ describe('Office ownership (ADR-0011 section 3)', () => {
     };
     const officeId = await createOffice('main');
     const office = `${base}/offices/${officeId}`;
+    // Managing members from inside the office needs the members module.
+    await harness.container.officeModuleRepo.enableModule({
+      tenantId,
+      officeId,
+      moduleKey: 'members',
+      enabledBy: null,
+    });
 
     const customRole = async (
       scopeType: 'tenant' | 'office',

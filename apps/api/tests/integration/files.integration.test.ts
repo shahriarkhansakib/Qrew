@@ -613,7 +613,7 @@ describe('Files module (ops_files)', () => {
       expect(err.details?.some((d) => d.field === 'case_code')).toBe(true);
     });
 
-    it('returns 404 when reading a file from another office, 403 on missing permission, 403 MODULE_NOT_ENABLED, and 401 unauthenticated', async () => {
+    it('returns 404 when reading a file from another office, 403 on missing permission, 403 MODULE_DISABLED, and 401 unauthenticated', async () => {
       const seeded = await seedOffice('files-err-3');
       await setupWorkflow(seeded.cookie, seeded.northBase);
 
@@ -640,14 +640,14 @@ describe('Files module (ops_files)', () => {
       const unauth = await request('', 'GET', `${seeded.northBase}/files`);
       await expectError(unauth, 401, 'UNAUTHORIZED');
 
-      // Disabled ops_files module -> 403 MODULE_NOT_ENABLED
+      // Disabled ops_files module -> 403 MODULE_DISABLED
       const disabledSeeded = await seedOffice('files-err-disabled', { enableOpsFiles: false });
       const moduleDisabled = await request(
         disabledSeeded.cookie,
         'GET',
         `${disabledSeeded.northBase}/files`,
       );
-      await expectError(moduleDisabled, 403, 'MODULE_NOT_ENABLED');
+      await expectError(moduleDisabled, 403, 'MODULE_DISABLED');
     });
   });
 });

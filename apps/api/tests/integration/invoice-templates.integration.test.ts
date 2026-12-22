@@ -589,7 +589,7 @@ describe('Invoice templates', () => {
       }
     });
 
-    it('refuses other kinds, and everything when the module is off', async () => {
+    it('refuses other kinds, and template work when the module is off', async () => {
       const seeded = await seed();
       await expectError(
         await request(seeded.cookie, 'POST', seeded.url, { name: 'F', code: 'F', kind: 'order' }),
@@ -598,7 +598,13 @@ describe('Invoice templates', () => {
       );
       await harness.resetDatabase();
       const off = await seed({ enableTemplates: false });
-      await expectError(await request(off.cookie, 'GET', off.url), 403, 'MODULE_NOT_ENABLED');
+      // Invoice staff still pick from the list; managing templates needs the module.
+      expect((await request(off.cookie, 'GET', off.url)).status).toBe(200);
+      await expectError(
+        await request(off.cookie, 'POST', off.url, { name: 'F', code: 'F', kind: 'general' }),
+        403,
+        'MODULE_DISABLED',
+      );
     });
   });
 });

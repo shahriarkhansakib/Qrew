@@ -24,7 +24,6 @@ export class GetPlatformTenantModulesUseCase {
     }
     return {
       tenantId: input.tenantId,
-      allowModuleToggle: config.allowModuleToggle,
       granted: [...config.granted],
     };
   }
@@ -119,30 +118,8 @@ export class UpdatePlatformTenantModulesUseCase {
         finalGranted = [...nextSet].sort();
       }
 
-      let finalAllowModuleToggle = current.allowModuleToggle;
-      if (
-        changes.allowModuleToggle !== undefined &&
-        changes.allowModuleToggle !== current.allowModuleToggle
-      ) {
-        await this.modules.updateTenantAllowModuleToggle(tenantId, changes.allowModuleToggle, tx);
-        await this.auditLog.record(
-          {
-            actorUserId: decision.actorUserId,
-            tenantId,
-            scopeType: 'platform',
-            action: 'tenant.module_toggle.updated',
-            targetType: 'tenant',
-            targetId: tenantId,
-            metadata: { allowModuleToggle: changes.allowModuleToggle },
-          },
-          tx,
-        );
-        finalAllowModuleToggle = changes.allowModuleToggle;
-      }
-
       return {
         tenantId,
-        allowModuleToggle: finalAllowModuleToggle,
         granted: [...finalGranted],
       };
     });
@@ -208,13 +185,7 @@ export class UpdatePlatformOfficeModulesUseCase {
       }
 
       const currentEnabledSet = new Set<OfficeModuleKey>(current.enabled);
-      const nextEnabledSet =
-        changes.enabled !== undefined
-          ? new Set<OfficeModuleKey>(changes.enabled)
-          : new Set<OfficeModuleKey>([
-              ...[...currentEnabledSet].filter((k) => nextGrantedSet.has(k)),
-              ...[...nextGrantedSet].filter((k) => !currentGrantedSet.has(k)),
-            ]);
+      const nextEnabledSet = new Set<OfficeModuleKey>(changes.enabled);
 
       const notGrantedToOffice = [...nextEnabledSet].filter((k) => !nextGrantedSet.has(k)).sort();
       if (notGrantedToOffice.length > 0) {
