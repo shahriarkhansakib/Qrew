@@ -10,6 +10,14 @@ export {
   VoidExpenseUseCase,
 } from './application/expenses.js';
 export {
+  ConfirmReceiptUseCase,
+  DeleteReceiptUseCase,
+  GetReceiptLinkUseCase,
+  ListReceiptsUseCase,
+  type ReceiptUseCaseDeps,
+  RequestReceiptUploadUseCase,
+} from './application/receipts.js';
+export {
   ApproveRequisitionUseCase,
   CreateRequisitionUseCase,
   DisburseRequisitionUseCase,
@@ -32,4 +40,5 @@ export {
   createPlatformExpenseCategoryRouter,
   type PlatformExpenseCategoryRouterDeps,
 } from './http/platform-expense-category-routes.js';
+export { createReceiptRouter } from './http/receipt-routes.js';
 export { createWalletRouter } from './http/wallet-routes.js';

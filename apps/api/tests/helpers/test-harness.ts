@@ -19,6 +19,8 @@ export interface TestHarness {
   readonly emailSpy: InMemoryEmailSpy;
   /** Unused when the harness is created with `objectStorage: null`. */
   readonly objectStorage: InMemoryObjectStorage;
+  /** Unused when the harness is created with `privateStorage: null`. */
+  readonly privateStorage: InMemoryObjectStorage;
   readonly app: ReturnType<typeof createApp>;
   resetDatabase(): Promise<void>;
   close(): Promise<void>;
@@ -64,12 +66,14 @@ export async function createTestHarness(
   const env = loadEnv();
   const emailSpy = new InMemoryEmailSpy();
   const objectStorage = new InMemoryObjectStorage();
+  const privateStorage = new InMemoryObjectStorage();
 
   const container = createContainer(env, {
     emailPort: overrides.useSmtp ? undefined : emailSpy,
     enableRateLimit: overrides.enableRateLimit,
     // Never the developer's real bucket, whatever `.env` holds.
     objectStorage: overrides.objectStorage === null ? null : objectStorage,
+    privateStorage: overrides.privateStorage === null ? null : privateStorage,
     turnstile: overrides.turnstile,
     passwordHasher: overrides.realPasswordHasher ? undefined : new FastTestPasswordHasher(),
   });
@@ -103,6 +107,7 @@ export async function createTestHarness(
         "storefront_channels",
         "stock_movements",
         "product_images",
+        "expense_receipts",
         "product_variants",
         "products",
         "field_definitions",
@@ -137,6 +142,7 @@ export async function createTestHarness(
     container,
     emailSpy,
     objectStorage,
+    privateStorage,
     app,
     resetDatabase,
     close: async () => {

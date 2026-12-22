@@ -274,3 +274,50 @@ export const ExpenseTotalsDtoSchema = z.object({
   ),
 });
 export type ExpenseTotalsDto = z.infer<typeof ExpenseTotalsDtoSchema>;
+
+/** What a receipt may be. The bytes are checked against it. */
+export const ReceiptContentTypeSchema = z.enum([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+]);
+export type ReceiptContentType = z.infer<typeof ReceiptContentTypeSchema>;
+
+export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
+export const MAX_EXPENSE_RECEIPTS = 10;
+
+export const CreateReceiptUploadRequestSchema = z.object({
+  /** One of `ReceiptContentType`; anything else is `415`. */
+  contentType: z.string().min(1).max(100),
+  /** At most `MAX_RECEIPT_BYTES`; more is `413`. */
+  bytes: z.number().int().positive(),
+});
+export type CreateReceiptUploadRequest = z.infer<typeof CreateReceiptUploadRequestSchema>;
+
+export const ReceiptUploadDtoSchema = z.object({
+  /** Accepts one `PUT` with the same `Content-Type` and length. */
+  uploadUrl: z.string(),
+  storageKey: z.string(),
+  expiresAt: IsoTimestampSchema,
+});
+export type ReceiptUploadDto = z.infer<typeof ReceiptUploadDtoSchema>;
+
+export const ConfirmReceiptRequestSchema = z.object({ storageKey: z.string().min(1).max(300) });
+export type ConfirmReceiptRequest = z.infer<typeof ConfirmReceiptRequestSchema>;
+
+export const ReceiptDtoSchema = z.object({
+  id: UuidV7Schema,
+  expenseId: UuidV7Schema,
+  contentType: ReceiptContentTypeSchema,
+  bytes: z.number().int(),
+  uploadedBy: UuidV7Schema.nullable(),
+  createdAt: IsoTimestampSchema,
+});
+export type ReceiptDto = z.infer<typeof ReceiptDtoSchema>;
+
+export const ReceiptListDtoSchema = z.object({ items: z.array(ReceiptDtoSchema) });
+export type ReceiptListDto = z.infer<typeof ReceiptListDtoSchema>;
+
+export const ReceiptLinkDtoSchema = z.object({ url: z.string(), expiresAt: IsoTimestampSchema });
+export type ReceiptLinkDto = z.infer<typeof ReceiptLinkDtoSchema>;

@@ -20,6 +20,7 @@ export const OfficeParamsSchema = z.object({ tenantId: UuidV7Schema, officeId: U
 export const WalletParamsSchema = OfficeParamsSchema.extend({ walletId: UuidV7Schema });
 export const RequisitionParamsSchema = OfficeParamsSchema.extend({ requisitionId: UuidV7Schema });
 export const ExpenseParamsSchema = OfficeParamsSchema.extend({ expenseId: UuidV7Schema });
+export const ReceiptParamsSchema = ExpenseParamsSchema.extend({ receiptId: UuidV7Schema });
 export const CategoryParamsSchema = OfficeParamsSchema.extend({ categoryId: UuidV7Schema });
 
 export const json = <T extends z.ZodType>(schema: T, description: string) => ({
@@ -77,7 +78,7 @@ export function createModuleGuard(
     await next();
   });
 
-  return (method: 'GET' | 'POST' | 'PATCH', path: string, permission: Permission) => {
+  return (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, permission: Permission) => {
     router.on(method, `/api/v1/tenants/:tenantId/offices/:officeId${path}`, async (c, next) => {
       const parsed = OfficeParamsSchema.safeParse(c.req.param());
       if (!parsed.success) return next();

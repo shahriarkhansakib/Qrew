@@ -246,6 +246,13 @@
       "when": 1797903976166,
       "tag": "0034_office_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797909676119,
+      "tag": "0035_chunky_the_hunter",
+      "breakpoints": true
     }
   ]
 }
