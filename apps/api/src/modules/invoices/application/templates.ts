@@ -4,6 +4,7 @@ import {
   type CreateInvoiceTemplateRequest,
   DEFAULT_INVOICE_NUMBERING,
   type InvoiceDocument,
+  type InvoiceDocumentType,
   type InvoiceKind,
   type InvoiceNumbering,
   type InvoiceNumberPreviewDto,
@@ -14,6 +15,7 @@ import {
   type InvoiceTemplateVersionListDto,
   type InvoiceTemplateVersionListItemDto,
   numberFormatNeedsFileNo,
+  numberResetProblem,
   type PublishInvoiceTemplateRequest,
   parseNumberFormat,
   type UpdateInvoiceTemplateDraftRequest,
@@ -30,17 +32,23 @@ import {
   type Permission,
   type TenantId,
 } from '../../authz/index.js';
+import type { OfficeRef, OfficeSettingsRepositoryPort } from '../../commerce/index.js';
+import { officeSettingsNotFound } from '../../commerce/index.js';
 import type { NumberingService } from '../../numbering/index.js';
 import { blankInvoiceDocument, copyInvoiceDocument, problemPath } from '../domain/documents.js';
 import { changedDraftParts, type DraftPart } from '../domain/draft-changes.js';
 import { toValidationDocument, usesFileValues } from '../domain/file-values.js';
+import type { InvoiceRepositoryPort } from '../domain/invoices.js';
 import { numberingsConflict } from '../domain/number-overlap.js';
 import type {
   InvoiceTemplatePatch,
   InvoiceTemplateRecord,
   InvoiceTemplatesRepositoryPort,
   InvoiceTemplateVersionRecord,
+  NumberSeriesRecord,
 } from '../domain/templates.js';
+import { invoiceNumberRequest } from './invoice-numbers.js';
+import { templateLockKey } from './office-locks.js';
 
 export type InvoiceOfficeDecision = AuthorizationDecision<{
   readonly kind: 'office';
@@ -62,7 +70,9 @@ export type RequirePermission = (permission: Permission) => Promise<unknown>;
 
 export interface InvoiceTemplatesUseCaseDeps {
   readonly templates: InvoiceTemplatesRepositoryPort;
-  readonly numbering: Pick<NumberingService, 'previewNext'>;
+  readonly numbering: Pick<NumberingService, 'previewNext' | 'nextSequence' | 'setNextSequence'>;
+  readonly invoices: Pick<InvoiceRepositoryPort, 'isNumberUsed'>;
+  readonly officeSettings: Pick<OfficeSettingsRepositoryPort, 'findCurrency'>;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
 }
@@ -111,10 +121,23 @@ function assertKindAllows(kind: InvoiceKind, document: InvoiceDocument): void {
   }
 }
 
-function toListItemDto(t: InvoiceTemplateRecord): InvoiceTemplateListItemDto {
+/** What a template's DTO needs beside its row. */
+interface TemplateContext {
+  readonly officeCurrency: string;
+  readonly withInvoices: ReadonlySet<string>;
+}
+
+function toListItemDto(
+  t: InvoiceTemplateRecord,
+  context: TemplateContext,
+): InvoiceTemplateListItemDto {
   return {
     id: t.id,
     kind: t.kind,
+    documentType: t.documentType,
+    currency: t.currency ?? context.officeCurrency,
+    canChangeCurrencyAndType: !context.withInvoices.has(t.id),
+    numberSeriesId: t.numberSeriesId,
     name: t.name,
     code: t.code,
     description: t.description,
@@ -127,9 +150,9 @@ function toListItemDto(t: InvoiceTemplateRecord): InvoiceTemplateListItemDto {
   };
 }
 
-function toTemplateDto(t: InvoiceTemplateRecord): InvoiceTemplateDto {
+function toTemplateDto(t: InvoiceTemplateRecord, context: TemplateContext): InvoiceTemplateDto {
   return {
-    ...toListItemDto(t),
+    ...toListItemDto(t, context),
     document: t.document,
     numbering: t.numbering,
     defaultPaymentTerms: t.defaultPaymentTerms,
@@ -153,25 +176,17 @@ function toVersionDto(v: InvoiceTemplateVersionRecord): InvoiceTemplateVersionDt
   return { ...toVersionListItemDto(v), document: v.document };
 }
 
-/** One lock per office, so the code, default and number-format checks cannot race each other. */
-function officeLockKey(officeId: string): number {
-  let hash = 0x811c9dc5;
-  for (const char of `invoice_templates:${officeId}`) {
-    hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
-  }
-  return hash | 0;
-}
-
 export class InvoiceTemplatesService {
   constructor(private readonly deps: InvoiceTemplatesUseCaseDeps) {}
 
   async list(decision: InvoiceTemplateActor): Promise<InvoiceTemplateListDto> {
     const templates = await this.deps.templates.listTemplates(decision.scope);
-    return { items: templates.map(toListItemDto) };
+    const context = await this.context(decision);
+    return { items: templates.map((template) => toListItemDto(template, context)) };
   }
 
   async get(decision: InvoiceTemplateActor, templateId: string): Promise<InvoiceTemplateDto> {
-    return toTemplateDto(await this.require(decision, templateId));
+    return this.dto(decision, await this.require(decision, templateId));
   }
 
   async listVersions(
@@ -201,17 +216,18 @@ export class InvoiceTemplatesService {
     templateId: string,
   ): Promise<InvoiceNumberPreviewDto> {
     const template = await this.require(decision, templateId);
-    const preview = async (series: keyof InvoiceNumbering) => {
-      const { format, resetPeriod } = template.numbering[series];
-      const next = await this.deps.numbering.previewNext(decision.scope, {
-        scope: `invoice_template:${template.id}:${series}`,
-        format,
-        resetPeriod,
-        prefix: template.code,
+    const series = await this.seriesOf(decision, template.numberSeriesId);
+    const preview = async (which: keyof InvoiceNumbering) => {
+      const request = invoiceNumberRequest(
+        this.deps.invoices,
+        decision.scope,
+        template,
+        which,
+        series,
         /* A sample: the real value is the number of the invoice's file. */
-        ...(template.kind === 'file' ? { fileNo: 'FILE-0001' } : {}),
-      });
-      return next.number;
+        template.kind === 'file' ? { fileNo: 'FILE-0001' } : {},
+      );
+      return (await this.deps.numbering.previewNext(decision.scope, request)).number;
     };
     return { draft: await preview('draft'), issued: await preview('issued') };
   }
@@ -236,11 +252,17 @@ export class InvoiceTemplatesService {
         { id: null, code: request.code, numbering: DEFAULT_INVOICE_NUMBERING },
         tx,
       );
+      const officeCurrency = await this.officeCurrency(decision, tx);
+      const documentType = request.documentType ?? source?.documentType ?? 'bill';
+      const currency = request.currency ?? source?.currency ?? null;
       const created = await this.deps.templates.insertTemplate(
         {
           tenantId: decision.scope.tenantId,
           officeId: decision.scope.officeId,
           kind: request.kind,
+          documentType,
+          /* The office currency is stored as none, so a relabel moves it. */
+          currency: currency === officeCurrency ? null : currency,
           name: request.name,
           code: request.code,
           description: request.description ?? source?.description ?? '',
@@ -253,9 +275,11 @@ export class InvoiceTemplatesService {
       );
       await this.audit(decision, 'create', created.id, tx, {
         code: created.code,
+        documentType,
+        currency: created.currency ?? officeCurrency,
         ...(source ? { sourceTemplateId: source.id } : {}),
       });
-      return toTemplateDto(created);
+      return this.dto(decision, created, tx);
     });
   }
 
@@ -283,7 +307,7 @@ export class InvoiceTemplatesService {
       assertActive(existing);
       assertLockVersion(existing, request.lockVersion);
       if (isDeepStrictEqual(existing.document, request.document)) {
-        return toTemplateDto(existing);
+        return this.dto(decision, existing, tx);
       }
       const saved = await this.update(
         decision,
@@ -295,7 +319,7 @@ export class InvoiceTemplatesService {
         changed: parts,
         lockVersion: saved.lockVersion,
       });
-      return toTemplateDto(saved);
+      return this.dto(decision, saved, tx);
     });
   }
 
@@ -303,9 +327,41 @@ export class InvoiceTemplatesService {
     decision: InvoiceTemplateActor,
     templateId: string,
     request: UpdateInvoiceTemplateRequest,
+    requirePermission: RequirePermission,
   ): Promise<InvoiceTemplateDto> {
+    /* The code is the prefix of the numbers, and the series is what they count on. */
+    const seen = await this.require(decision, templateId);
+    const renumbers =
+      (request.code !== undefined && request.code !== seen.code) ||
+      (request.numberSeriesId !== undefined && request.numberSeriesId !== seen.numberSeriesId);
+    if (renumbers) {
+      await requirePermission(PERMISSIONS.OFFICE_INVOICE_TEMPLATE_NUMBERING);
+    }
     return this.write(decision, async (tx) => {
+      await this.deps.templates.lockTemplateForUpdate(decision.scope, templateId, tx);
       const existing = await this.require(decision, templateId, tx);
+      /* What was authorized is what gets saved. */
+      if (!renumbers && request.code !== undefined && request.code !== existing.code) {
+        throw new ConflictError('STALE_TEMPLATE', 'The template changed. Reload and try again');
+      }
+      const officeCurrency = await this.officeCurrency(decision, tx);
+      const documentType = request.documentType ?? existing.documentType;
+      const retyped = documentType !== existing.documentType;
+      const recurrency =
+        request.currency !== undefined &&
+        request.currency !== (existing.currency ?? officeCurrency);
+      if (retyped || recurrency) {
+        const used = await this.deps.templates.templateIdsWithInvoices(decision.scope, tx);
+        if (used.has(templateId)) {
+          const what = retyped ? 'type (bill or estimate)' : 'currency';
+          throw new ConflictError(
+            'TEMPLATE_HAS_INVOICES',
+            `The ${what} cannot change: this template already has invoices`,
+          );
+        }
+      }
+      const numberSeriesId =
+        request.numberSeriesId === undefined ? existing.numberSeriesId : request.numberSeriesId;
       if (request.isDefault) {
         assertActive(existing);
         if (existing.latestVersionNo === 0) {
@@ -315,17 +371,25 @@ export class InvoiceTemplatesService {
           );
         }
       }
-      if (request.code !== undefined && request.code !== existing.code) {
+      const code = request.code ?? existing.code;
+      if (code !== existing.code || numberSeriesId !== existing.numberSeriesId) {
+        await this.assertSeriesFits(decision, numberSeriesId, existing.numbering, tx);
         await this.assertCodeAndNumbersFree(
           decision,
-          { id: templateId, code: request.code, numbering: existing.numbering },
+          { id: templateId, code, numbering: existing.numbering, numberSeriesId },
           tx,
         );
       }
-      if (request.isDefault && !existing.isDefault) {
-        const current = await this.findDefault(decision, existing.kind, tx);
-        if (current) {
-          await this.update(decision, current.id, { isDefault: false }, tx);
+      /* One default per kind and type, so a moved or newly chosen default replaces it. */
+      let isDefault = request.isDefault ?? existing.isDefault;
+      if (isDefault && (!existing.isDefault || retyped)) {
+        const current = await this.findDefault(decision, existing.kind, documentType, tx);
+        if (current && current.id !== templateId) {
+          if (request.isDefault) {
+            await this.update(decision, current.id, { isDefault: false }, tx);
+          } else {
+            isDefault = false;
+          }
         }
       }
       const saved = await this.update(
@@ -341,12 +405,24 @@ export class InvoiceTemplatesService {
           ...(request.defaultDueDays !== undefined
             ? { defaultDueDays: request.defaultDueDays }
             : {}),
-          ...(request.isDefault !== undefined ? { isDefault: request.isDefault } : {}),
+          ...(isDefault !== existing.isDefault ? { isDefault } : {}),
+          ...(retyped ? { documentType } : {}),
+          ...(recurrency
+            ? {
+                currency: request.currency === officeCurrency ? null : (request.currency ?? null),
+              }
+            : {}),
+          ...(request.numberSeriesId !== undefined ? { numberSeriesId } : {}),
         },
         tx,
       );
-      await this.audit(decision, 'update', templateId, tx, { fields: Object.keys(request) });
-      return toTemplateDto(saved);
+      await this.audit(decision, 'update', templateId, tx, {
+        fields: Object.keys(request),
+        ...(recurrency ? { currency: request.currency } : {}),
+        ...(retyped ? { documentType } : {}),
+        ...(numberSeriesId !== existing.numberSeriesId ? { numberSeriesId } : {}),
+      });
+      return this.dto(decision, saved, tx);
     });
   }
 
@@ -393,7 +469,12 @@ export class InvoiceTemplatesService {
         },
         tx,
       );
-      const becomesDefault = !(await this.findDefault(decision, existing.kind, tx));
+      const becomesDefault = !(await this.findDefault(
+        decision,
+        existing.kind,
+        existing.documentType,
+        tx,
+      ));
       await this.update(
         decision,
         templateId,
@@ -423,14 +504,16 @@ export class InvoiceTemplatesService {
           ]);
         }
       }
+      const { numberSeriesId } = existing;
+      await this.assertSeriesFits(decision, numberSeriesId, numbering, tx);
       await this.assertCodeAndNumbersFree(
         decision,
-        { id: templateId, code: existing.code, numbering },
+        { id: templateId, code: existing.code, numbering, numberSeriesId },
         tx,
       );
       const saved = await this.update(decision, templateId, { numbering }, tx);
       await this.audit(decision, 'numbering', templateId, tx, { numbering });
-      return toTemplateDto(saved);
+      return this.dto(decision, saved, tx);
     });
   }
 
@@ -443,7 +526,7 @@ export class InvoiceTemplatesService {
     return this.write(decision, async (tx) => {
       const existing = await this.require(decision, templateId, tx);
       if (existing.status === status) {
-        return toTemplateDto(existing);
+        return this.dto(decision, existing, tx);
       }
       const saved = await this.update(
         decision,
@@ -453,7 +536,7 @@ export class InvoiceTemplatesService {
       );
       const action = status === 'archived' ? 'archive' : 'restore';
       await this.audit(decision, action, templateId, tx, {});
-      return toTemplateDto(saved);
+      return this.dto(decision, saved, tx);
     });
   }
 
@@ -461,10 +544,8 @@ export class InvoiceTemplatesService {
     decision: InvoiceTemplateActor,
     work: (tx: TransactionContext) => Promise<T>,
   ): Promise<T> {
-    return this.deps.unitOfWork.executeWithAdvisoryLock(
-      officeLockKey(decision.scope.officeId),
-      work,
-    );
+    const lock = templateLockKey(decision.scope.officeId);
+    return this.deps.unitOfWork.executeWithAdvisoryLock(lock, work);
   }
 
   private async require(
@@ -492,27 +573,96 @@ export class InvoiceTemplatesService {
     return saved;
   }
 
+  private async officeCurrency(
+    decision: InvoiceTemplateActor,
+    tx?: TransactionContext,
+  ): Promise<string> {
+    const currency = await this.deps.officeSettings.findCurrency(decision.scope as OfficeRef, tx);
+    if (!currency) throw officeSettingsNotFound();
+    return currency;
+  }
+
+  private async context(
+    decision: InvoiceTemplateActor,
+    tx?: TransactionContext,
+  ): Promise<TemplateContext> {
+    return {
+      officeCurrency: await this.officeCurrency(decision, tx),
+      withInvoices: await this.deps.templates.templateIdsWithInvoices(decision.scope, tx),
+    };
+  }
+
+  private async dto(
+    decision: InvoiceTemplateActor,
+    template: InvoiceTemplateRecord,
+    tx?: TransactionContext,
+  ): Promise<InvoiceTemplateDto> {
+    return toTemplateDto(template, await this.context(decision, tx));
+  }
+
+  private async seriesOf(
+    decision: InvoiceTemplateActor,
+    seriesId: string | null,
+    tx?: TransactionContext,
+  ): Promise<NumberSeriesRecord | null> {
+    if (!seriesId) return null;
+    const all = await this.deps.templates.listSeries(decision.scope, tx);
+    const series = all.find((candidate) => candidate.id === seriesId);
+    if (!series) {
+      throw new NotFoundError('INVOICE_SERIES_NOT_FOUND', 'Number series was not found');
+    }
+    return series;
+  }
+
+  /** The issued format must work with the reset period of the series it counts on. */
+  private async assertSeriesFits(
+    decision: InvoiceTemplateActor,
+    seriesId: string | null,
+    numbering: InvoiceNumbering,
+    tx: TransactionContext,
+  ): Promise<void> {
+    const series = await this.seriesOf(decision, seriesId, tx);
+    const parsed = parseNumberFormat(numbering.issued.format);
+    const problem =
+      series && parsed.ok ? numberResetProblem(parsed.parts, series.resetPeriod) : null;
+    if (problem) {
+      throw new ValidationError(problem, [{ field: 'issued.format', message: problem }]);
+    }
+  }
+
   private async findDefault(
     decision: InvoiceTemplateActor,
     kind: InvoiceKind,
+    documentType: InvoiceDocumentType,
     tx: TransactionContext,
   ): Promise<InvoiceTemplateRecord | undefined> {
     const templates = await this.deps.templates.listTemplates(decision.scope, tx);
-    return templates.find((t) => t.kind === kind && t.isDefault);
+    return templates.find((t) => t.kind === kind && t.documentType === documentType && t.isDefault);
   }
 
   /** Numbers are unique per office, so no other template, archived or not, may print the same. */
   private async assertCodeAndNumbersFree(
     decision: InvoiceTemplateActor,
-    candidate: { id: string | null; code: string; numbering: InvoiceNumbering },
+    candidate: {
+      id: string | null;
+      code: string;
+      numbering: InvoiceNumbering;
+      numberSeriesId?: string | null;
+    },
     tx: TransactionContext,
   ): Promise<void> {
     const templates = await this.deps.templates.listTemplates(decision.scope, tx);
+    const series = await this.deps.templates.listSeries(decision.scope, tx);
+    const numbered = (t: {
+      code: string;
+      numbering: InvoiceNumbering;
+      numberSeriesId?: string | null;
+    }) => ({ ...t, series: series.find((candidate) => candidate.id === t.numberSeriesId) });
     const others = templates.filter((t) => t.id !== candidate.id);
     if (others.some((t) => t.code.toLowerCase() === candidate.code.toLowerCase())) {
       throw new ConflictError('TEMPLATE_CODE_TAKEN', 'Another template already uses this code');
     }
-    const clash = others.find((t) => numberingsConflict(candidate, t));
+    const clash = others.find((t) => numberingsConflict(numbered(candidate), numbered(t)));
     if (clash) {
       throw new ConflictError(
         'INVOICE_NUMBER_FORMAT_CONFLICT',

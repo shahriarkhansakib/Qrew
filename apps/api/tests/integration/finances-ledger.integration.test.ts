@@ -14,6 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DrizzleUnitOfWork } from '../../src/db/client.js';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
+import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import { fileStages, opsFiles } from '../../src/modules/files/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
@@ -66,6 +67,11 @@ describe('Finances client ledger', () => {
       ),
     );
     if (!north || !south) throw new Error('offices were not seeded');
+    await harness.container.db
+      .insert(officeSettings)
+      .values(
+        [north, south].map((o) => ({ tenantId: tenant.id, officeId: o.id, currency: 'BDT' })),
+      );
 
     const email = `owner@${slug}.test`;
     const user = await userDirectory.provisionVerifiedCredentialUser({
@@ -499,6 +505,14 @@ describe('Finances client ledger', () => {
         totalOwedMinor: 4_700,
         totalCreditMinor: 900,
         collectedThisMonthMinor: 900,
+        byCurrency: [
+          {
+            currency: 'BDT',
+            totalOwedMinor: 4_700,
+            totalCreditMinor: 900,
+            collectedThisMonthMinor: 900,
+          },
+        ],
       });
     });
 

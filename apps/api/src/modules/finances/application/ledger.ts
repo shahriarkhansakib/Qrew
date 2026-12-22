@@ -17,11 +17,13 @@ import {
   type LedgerEntryView,
   type LedgerRepositoryPort,
   methodNotFound,
+  type OfficeCurrencyReaderPort,
   type PaymentMethodRepositoryPort,
-  type PaymentRecord,
+  type PaymentView,
   paymentNotFound,
   type StatementQuery,
 } from '../domain/ledger.js';
+import { requireOfficeCurrency, storedCurrency } from './currency.js';
 import type { OfficeDecision, PaymentMethodActor } from './decision.js';
 import type { LedgerService } from './ledger-service.js';
 import { type NumberDeps, takePaymentNumber } from './numbers.js';
@@ -34,6 +36,7 @@ export interface LedgerUseCaseDeps extends NumberDeps {
   readonly clients: ClientDirectoryPort;
   readonly methods: PaymentMethodRepositoryPort;
   readonly files: FileLookupPort;
+  readonly currencies: OfficeCurrencyReaderPort;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
   /** The clock; replaced in tests. */
@@ -41,7 +44,7 @@ export interface LedgerUseCaseDeps extends NumberDeps {
 }
 
 export interface PaymentResult {
-  readonly payment: PaymentRecord;
+  readonly payment: PaymentView;
   readonly entry: LedgerEntryView;
 }
 
@@ -93,11 +96,27 @@ export class GetClientLedgerUseCase {
     if (!(await this.deps.clients.clientExists(scope, clientId))) {
       throw clientNotFound();
     }
-    const [statement, balanceMinor] = await Promise.all([
-      this.deps.ledger.statement(scope, clientId, query),
-      this.deps.ledger.balance(scope, clientId),
+    const officeCurrency = await requireOfficeCurrency(this.deps.currencies, scope);
+    const currency = query.currency ?? officeCurrency;
+    const [statement, found] = await Promise.all([
+      this.deps.ledger.statement(scope, clientId, { ...query, currency, officeCurrency }),
+      this.deps.ledger.balances(scope, clientId, officeCurrency),
     ]);
-    return { ...statement, balanceMinor, availableCreditMinor: availableCredit(balanceMinor) };
+    /* The office currency and the one asked for are listed even with no entry. */
+    const balances = [...new Set([officeCurrency, currency, ...found.map((row) => row.currency)])]
+      .map(
+        (code) => found.find((row) => row.currency === code) ?? { currency: code, balanceMinor: 0 },
+      )
+      .map((row) => ({ ...row, availableCreditMinor: availableCredit(row.balanceMinor) }));
+    const balanceMinor = balances.find((row) => row.currency === currency)?.balanceMinor ?? 0;
+    return {
+      ...statement,
+      entries: statement.entries.map((entry) => ({ ...entry, currency })),
+      currency,
+      balances,
+      balanceMinor,
+      availableCreditMinor: availableCredit(balanceMinor),
+    };
   }
 }
 
@@ -105,14 +124,20 @@ export class ListBalancesUseCase {
   constructor(private readonly deps: LedgerUseCaseDeps) {}
 
   async execute(input: { readonly decision: OfficeDecision; readonly query: ListBalancesQuery }) {
-    const { items, totalItems } = await this.deps.ledger.listBalances(
-      input.decision.scope,
-      input.query,
-    );
+    const { scope } = input.decision;
+    const officeCurrency = await requireOfficeCurrency(this.deps.currencies, scope);
+    const { items, totalItems } = await this.deps.ledger.listBalances(scope, {
+      ...input.query,
+      officeCurrency,
+    });
     return {
       items: items.map((row) => ({
         ...row,
         availableCreditMinor: availableCredit(row.balanceMinor),
+        balances: row.balances.map((balance) => ({
+          ...balance,
+          availableCreditMinor: availableCredit(balance.balanceMinor),
+        })),
       })),
       totalItems,
     };
@@ -122,8 +147,20 @@ export class ListBalancesUseCase {
 export class ListPaymentsUseCase {
   constructor(private readonly deps: LedgerUseCaseDeps) {}
 
-  execute(input: { readonly decision: OfficeDecision; readonly query: ListPaymentsQuery }) {
-    return this.deps.ledger.listPayments(input.decision.scope, input.query);
+  async execute(input: { readonly decision: OfficeDecision; readonly query: ListPaymentsQuery }) {
+    const { scope } = input.decision;
+    const officeCurrency = await requireOfficeCurrency(this.deps.currencies, scope);
+    const { items, totalItems, totals } = await this.deps.ledger.listPayments(scope, {
+      ...input.query,
+      officeCurrency,
+    });
+    const shown = input.query.currency ?? officeCurrency;
+    return {
+      items: items.map((item) => ({ ...item, currency: item.currency ?? officeCurrency })),
+      totalItems,
+      totalMinor: totals.find((total) => total.currency === shown)?.totalMinor ?? 0,
+      totals: [...totals],
+    };
   }
 }
 
@@ -131,14 +168,29 @@ export class GetFinanceSummaryUseCase {
   constructor(private readonly deps: LedgerUseCaseDeps) {}
 
   async execute(input: { readonly decision: OfficeDecision }) {
+    const { scope } = input.decision;
     const from = `${today(this.deps).slice(0, 7)}-01`;
     // 31 days past the first of the month always lands in the next month; snap back to its 1st.
     const before = `${addCalendarDays(from, 31).slice(0, 7)}-01`;
-    const totals = await this.deps.ledger.summary(input.decision.scope, { from, before });
+    const officeCurrency = await requireOfficeCurrency(this.deps.currencies, scope);
+    const found = await this.deps.ledger.summary(scope, { from, before }, officeCurrency);
+    const byCurrency = [...new Set([officeCurrency, ...found.map((row) => row.currency)])].map(
+      (currency) => {
+        const row = found.find((candidate) => candidate.currency === currency);
+        return {
+          currency,
+          totalOwedMinor: row?.totalOwedMinor ?? 0,
+          totalCreditMinor: row?.totalCreditMinor ?? 0,
+          collectedThisMonthMinor: row?.collectedMinor ?? 0,
+        };
+      },
+    );
+    const [office] = byCurrency;
     return {
-      totalOwedMinor: totals.totalOwedMinor,
-      totalCreditMinor: totals.totalCreditMinor,
-      collectedThisMonthMinor: totals.collectedMinor,
+      totalOwedMinor: office?.totalOwedMinor ?? 0,
+      totalCreditMinor: office?.totalCreditMinor ?? 0,
+      collectedThisMonthMinor: office?.collectedThisMonthMinor ?? 0,
+      byCurrency,
     };
   }
 }
@@ -155,6 +207,8 @@ export class RecordPaymentUseCase {
     const { scope } = decision;
     const { deps } = this;
     return deps.unitOfWork.execute(async (tx) => {
+      const officeCurrency = await requireOfficeCurrency(deps.currencies, scope, tx, 'lock');
+      const currency = storedCurrency(request.currency, officeCurrency);
       /* File before client, the order file and invoice writes lock in; checked below. */
       if (request.fileId) await deps.files.findFile(scope, request.fileId, tx);
       if (!(await deps.clients.lockClient(scope, clientId, tx))) {
@@ -191,6 +245,7 @@ export class RecordPaymentUseCase {
           number,
           fileId: request.fileId ?? null,
           amountMinor: request.amountMinor,
+          currency,
           paidOn: request.paidOn,
           methodId: method.id,
           methodName: method.name,
@@ -204,6 +259,7 @@ export class RecordPaymentUseCase {
         clientId,
         kind: 'payment',
         amountMinor: -request.amountMinor,
+        currency,
         occurredOn: request.paidOn,
         paymentId: payment.id,
         createdBy: decision.actorMembershipId,
@@ -220,12 +276,13 @@ export class RecordPaymentUseCase {
             number,
             entryId: entry.id,
             amountMinor: request.amountMinor,
+            currency: entry.currency,
             method: method.name,
           },
         },
         tx,
       );
-      return { payment, entry };
+      return { payment: { ...payment, currency: entry.currency }, entry };
     });
   }
 }
@@ -261,6 +318,7 @@ export class VoidPaymentUseCase {
         clientId: existing.clientId,
         kind: 'payment_reversal',
         amountMinor: existing.amountMinor,
+        currency: existing.currency,
         occurredOn: today(deps),
         reason: request.reason,
         paymentId,
@@ -282,7 +340,7 @@ export class VoidPaymentUseCase {
         },
         tx,
       );
-      return { payment, entry };
+      return { payment: { ...payment, currency: entry.currency }, entry };
     });
   }
 }
@@ -309,6 +367,7 @@ export class AdjustLedgerUseCase {
           },
         ]);
       }
+      const officeCurrency = await requireOfficeCurrency(deps.currencies, scope, tx, 'lock');
       if (!(await deps.clients.lockClient(scope, clientId, tx))) {
         throw clientNotFound();
       }
@@ -316,6 +375,7 @@ export class AdjustLedgerUseCase {
         clientId,
         kind: 'adjustment',
         amountMinor: adjustment.amountMinor,
+        currency: storedCurrency(adjustment.currency, officeCurrency),
         occurredOn: adjustment.occurredOn ?? todayDate,
         reason: adjustment.reason,
         createdBy: decision.actorMembershipId,
@@ -327,7 +387,11 @@ export class AdjustLedgerUseCase {
           action: 'office.finance.ledger.adjusted',
           targetType: 'client',
           targetId: clientId,
-          metadata: { entryId: entry.id, amountMinor: adjustment.amountMinor },
+          metadata: {
+            entryId: entry.id,
+            amountMinor: adjustment.amountMinor,
+            currency: entry.currency,
+          },
         },
         tx,
       );

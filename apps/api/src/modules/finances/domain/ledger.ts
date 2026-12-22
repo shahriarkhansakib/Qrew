@@ -18,6 +18,8 @@ export interface NewLedgerEntry {
   readonly kind: LedgerEntryKind;
   /** Signed from the client's side: positive, the client owes more. */
   readonly amountMinor: number;
+  /** `null` or left out: the office currency. */
+  readonly currency?: string | null;
   /** Statement date (`YYYY-MM-DD`). */
   readonly occurredOn: string;
   readonly reason?: string | null;
@@ -33,6 +35,8 @@ export interface LedgerEntryRecord {
   readonly clientId: string;
   readonly kind: LedgerEntryKind;
   readonly amountMinor: number;
+  /** As stored: `null` is the office currency. */
+  readonly currency: string | null;
   readonly occurredOn: string;
   readonly reason: string | null;
   readonly paymentId: string | null;
@@ -42,8 +46,9 @@ export interface LedgerEntryRecord {
   readonly createdAt: Date;
 }
 
-/** An entry with the balance once it is counted, in statement order. */
-export interface LedgerEntryView extends LedgerEntryRecord {
+/** An entry in its currency, with the balance of that currency once it is counted. */
+export interface LedgerEntryView extends Omit<LedgerEntryRecord, 'currency'> {
+  readonly currency: string;
   readonly balanceAfterMinor: number;
 }
 
@@ -52,6 +57,7 @@ export interface NewPayment {
   readonly number: string;
   readonly fileId: string | null;
   readonly amountMinor: number;
+  readonly currency: string | null;
   readonly paidOn: string;
   readonly methodId: string;
   readonly methodName: string;
@@ -66,6 +72,8 @@ export interface PaymentRecord {
   readonly number: string;
   readonly fileId: string | null;
   readonly amountMinor: number;
+  /** As stored: `null` is the office currency. */
+  readonly currency: string | null;
   readonly paidOn: string;
   readonly methodId: string;
   readonly methodName: string;
@@ -79,17 +87,34 @@ export interface PaymentRecord {
   readonly voidReason: string | null;
 }
 
+/** A payment with its currency resolved. */
+export type PaymentView = Omit<PaymentRecord, 'currency'> & { readonly currency: string };
+
+/** The office currency, which is what an amount stored without a currency is in. */
+export interface OfficeCurrencyReaderPort {
+  findCurrency(office: FinanceOfficeRef, tx?: TransactionContext): Promise<string | null>;
+  /** Holds the office currency until the transaction ends. */
+  lockCurrencyForRead(office: FinanceOfficeRef, tx: TransactionContext): Promise<string | null>;
+}
+
 export interface StatementQuery {
+  readonly currency?: string | undefined;
   readonly from?: string | undefined;
   readonly to?: string | undefined;
   readonly page: number;
   readonly pageSize: number;
 }
 
+/** A query in one currency; `officeCurrency` says what rows without a currency are in. */
+export interface CurrencyStatementQuery extends Omit<StatementQuery, 'currency'> {
+  readonly currency: string;
+  readonly officeCurrency: string;
+}
+
 export interface Statement {
   readonly openingBalanceMinor: number;
   readonly closingBalanceMinor: number;
-  readonly entries: readonly LedgerEntryView[];
+  readonly entries: readonly (LedgerEntryRecord & { readonly balanceAfterMinor: number })[];
   readonly totalItems: number;
 }
 
@@ -98,14 +123,29 @@ export interface BalancesQuery {
   readonly pageSize: number;
   readonly search?: string | undefined;
   readonly filter?: BalanceFilter | undefined;
+  readonly currency?: string | undefined;
   readonly sort: 'balance' | 'name';
   readonly order?: 'asc' | 'desc' | undefined;
+}
+
+export interface CurrencyAmount {
+  readonly currency: string;
+  readonly balanceMinor: number;
+}
+
+export interface CurrencySummary {
+  readonly currency: string;
+  readonly totalOwedMinor: number;
+  readonly totalCreditMinor: number;
+  readonly collectedMinor: number;
 }
 
 export interface ClientBalanceRow {
   readonly clientId: string;
   readonly clientName: string;
   readonly balanceMinor: number;
+  /** Currencies with a balance that is not zero. */
+  readonly balances: readonly CurrencyAmount[];
   readonly lastPaymentOn: string | null;
 }
 
@@ -118,6 +158,7 @@ export interface PaymentsQuery {
   readonly clientId?: string | undefined;
   readonly fileId?: string | undefined;
   readonly status?: PaymentStatus | undefined;
+  readonly currency?: string | undefined;
 }
 
 export interface PaymentMethodRecord {
@@ -134,27 +175,35 @@ export interface LedgerRepositoryPort {
     entry: NewLedgerEntry,
     tx: TransactionContext,
   ): Promise<LedgerEntryRecord>;
-  /** The balance counting entries up to and including `entry` in statement order. */
+  /** The balance of `entry`'s currency up to and including it, in statement order. */
   balanceThrough(
     office: FinanceOfficeRef,
     entry: LedgerEntryRecord,
+    officeCurrency: string,
     tx: TransactionContext,
   ): Promise<number>;
-  balance(office: FinanceOfficeRef, clientId: string): Promise<number>;
-  statement(office: FinanceOfficeRef, clientId: string, query: StatementQuery): Promise<Statement>;
-  /** Clients whose balance is not zero. */
+  /** One balance per currency the client has entries in. */
+  balances(
+    office: FinanceOfficeRef,
+    clientId: string,
+    officeCurrency: string,
+  ): Promise<readonly CurrencyAmount[]>;
+  statement(
+    office: FinanceOfficeRef,
+    clientId: string,
+    query: CurrencyStatementQuery,
+  ): Promise<Statement>;
+  /** Clients with a balance that is not zero in some currency. */
   listBalances(
     office: FinanceOfficeRef,
-    query: BalancesQuery,
+    query: BalancesQuery & { readonly officeCurrency: string },
   ): Promise<{ readonly items: readonly ClientBalanceRow[]; readonly totalItems: number }>;
+  /** One entry per currency in use. */
   summary(
     office: FinanceOfficeRef,
     month: { readonly from: string; readonly before: string },
-  ): Promise<{
-    readonly totalOwedMinor: number;
-    readonly totalCreditMinor: number;
-    readonly collectedMinor: number;
-  }>;
+    officeCurrency: string,
+  ): Promise<readonly CurrencySummary[]>;
   /** Whether a payment of this office already has the number. */
   isPaymentNumberUsed(
     office: FinanceOfficeRef,
@@ -178,14 +227,14 @@ export interface LedgerRepositoryPort {
     change: { readonly voidedBy: string | null; readonly reason: string },
     tx: TransactionContext,
   ): Promise<PaymentRecord>;
-  /** Newest first; `totalMinor` sums the recorded payments of the whole filtered set. */
+  /** Newest first; `totals` sums the recorded payments of the whole filtered set. */
   listPayments(
     office: FinanceOfficeRef,
-    query: PaymentsQuery,
+    query: PaymentsQuery & { readonly officeCurrency: string },
   ): Promise<{
     readonly items: readonly PaymentRecord[];
     readonly totalItems: number;
-    readonly totalMinor: number;
+    readonly totals: readonly { readonly currency: string; readonly totalMinor: number }[];
   }>;
 }
 

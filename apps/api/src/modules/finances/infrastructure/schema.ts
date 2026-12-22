@@ -61,6 +61,8 @@ export const payments = pgTable(
     /** The file the payment is for. */
     fileId: uuid('file_id'),
     amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
+    /** `null`: the office currency, whatever it is at the time. */
+    currency: text('currency'),
     paidOn: date('paid_on', { mode: 'string' }).notNull(),
     methodId: uuid('method_id').notNull(),
     /** The method's name when the payment was recorded. */
@@ -97,6 +99,7 @@ export const payments = pgTable(
     index('payments_client_idx').on(t.officeId, t.clientId, t.id),
     index('payments_office_paid_idx').on(t.officeId, t.paidOn, t.id),
     check('payments_amount_check', sql`${t.amountMinor} > 0`),
+    check('payments_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check(
       'payments_void_check',
       sql`(${t.status} = 'voided') = (${t.voidedAt} IS NOT NULL AND ${t.voidReason} IS NOT NULL)`,
@@ -119,6 +122,8 @@ export const ledgerEntries = pgTable(
       enum: ['charge', 'charge_reversal', 'payment', 'payment_reversal', 'adjustment'],
     }).notNull(),
     amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
+    /** `null`: the office currency, whatever it is at the time. */
+    currency: text('currency'),
     occurredOn: date('occurred_on', { mode: 'string' }).notNull(),
     reason: text('reason'),
     paymentId: uuid('payment_id'),
@@ -140,6 +145,7 @@ export const ledgerEntries = pgTable(
       foreignColumns: [payments.tenantId, payments.officeId, payments.id],
     }).onDelete('cascade'),
     index('ledger_entries_client_idx').on(t.officeId, t.clientId, t.occurredOn, t.id),
+    check('ledger_entries_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check(
       'ledger_entries_sign_check',
       sql`(${t.kind} IN ('charge', 'payment_reversal') AND ${t.amountMinor} > 0)

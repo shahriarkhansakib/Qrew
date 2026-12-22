@@ -3,6 +3,8 @@ import { CURRENCY_MINOR_UNITS, DecimalStringSchema, type InvoiceDocument } from 
 
 /** The live values of the invoice's file. */
 export interface InvoiceFile {
+  /** The office currency, which `expenses` are in. */
+  readonly currency: string;
   readonly number: string;
   readonly title: string;
   readonly stage: string;

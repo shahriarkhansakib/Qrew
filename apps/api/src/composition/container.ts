@@ -150,6 +150,7 @@ import {
   GetInvoiceRevisionUseCase,
   GetInvoiceUseCase,
   GetTemplateUpgradeUseCase,
+  InvoiceSeriesService,
   type InvoicesRouterDeps,
   InvoiceTemplatesService,
   IssueInvoiceUseCase,
@@ -453,6 +454,7 @@ export interface AppContainer {
   readonly replaceFileStageTransitions: ReplaceFileStageTransitionsUseCase;
   readonly setFileStageRequiredFields: SetStageRequiredFieldsUseCase;
   readonly invoiceTemplates: InvoiceTemplatesService;
+  readonly invoiceSeries: InvoiceSeriesService;
   readonly listFiles: ListFilesUseCase;
   readonly getFile: GetFileUseCase;
   readonly createFile: CreateFileUseCase;
@@ -825,7 +827,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const orderRepo = new DrizzleOrderRepository(db);
   const customerRepo = new DrizzleCustomerRepository(db);
   const ledgerRepo = new DrizzleLedgerRepository(db);
-  const ledgerService = new LedgerService(ledgerRepo);
+  const ledgerService = new LedgerService(ledgerRepo, officeSettingsRepo);
   const invoiceDeps = {
     invoices: new DrizzleInvoiceRepository(db),
     templates: new DrizzlePublishedTemplateReader(db),
@@ -878,6 +880,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     clients: clientDirectory,
     methods: paymentMethodRepo,
     files: filesRepo,
+    currencies: officeSettingsRepo,
     unitOfWork,
     auditLog,
     moduleConfig: moduleConfigRepo,
@@ -975,12 +978,16 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   };
-  const invoiceTemplates = new InvoiceTemplatesService({
+  const invoiceTemplateDeps = {
     templates: new DrizzleInvoiceTemplatesRepository(db),
     numbering: numberingService,
+    invoices: invoiceDeps.invoices,
+    officeSettings: officeSettingsRepo,
     unitOfWork,
     auditLog,
-  });
+  };
+  const invoiceTemplates = new InvoiceTemplatesService(invoiceTemplateDeps);
+  const invoiceSeries = new InvoiceSeriesService(invoiceTemplateDeps);
   const listFiles = new ListFilesUseCase(filesRepo, customerRepo);
   const getFile = new GetFileUseCase(filesRepo, customerRepo);
   const createFile = new CreateFileUseCase(filesDeps);
@@ -1432,6 +1439,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     replaceFileStageTransitions,
     setFileStageRequiredFields,
     invoiceTemplates,
+    invoiceSeries,
     listFiles,
     getFile,
     createFile,

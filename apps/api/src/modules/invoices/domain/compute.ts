@@ -2,6 +2,7 @@
 import {
   type ComputedInvoice,
   CURRENCY_MINOR_UNITS,
+  convertToInvoiceCurrency,
   type InvoiceDocument,
   type InvoiceHeaderValues,
   type InvoiceProblem,
@@ -47,7 +48,7 @@ export interface FrozenValues {
   readonly billedTo: string | null;
   /** Header cell id to the printed value of a `client` or `file` cell. */
   readonly cells: Readonly<Record<string, string>>;
-  /** `EXP_<TOKEN>` to the total the formulas read. */
+  /** `EXP_<TOKEN>` to its total in the office currency. */
   readonly expenses: Readonly<Record<string, string>>;
 }
 
@@ -77,7 +78,7 @@ export function frozenValues(
         .filter((cell) => before.has(cell.id) && before.get(cell.id) === after.get(cell.id))
         .map((cell) => [cell.id, cell.value]),
     ),
-    expenses: printed.expenseValues ?? {},
+    expenses: printed.officeExpenseValues ?? printed.expenseValues ?? {},
   };
 }
 
@@ -175,8 +176,30 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
   const fileCells = fillFileCells(input, headerValues);
   if (fileCells.blocked) return { computed: null, problems: fileCells.problems };
   const expenses = { ...input.file?.expenses, ...input.frozen?.expenses };
-  const expenseOf = (token: string) =>
+  const minorDigits = CURRENCY_MINOR_UNITS[input.currency] ?? 2;
+  /* Expenses are in the office currency; another invoice currency needs the rate. */
+  const foreign = input.file ? input.file.currency !== input.currency : false;
+  const rate = input.exchangeRate;
+  if (foreign && !rate && expenseTokens(fileCells.read).length > 0) {
+    return {
+      computed: null,
+      problems: [
+        ...fileCells.problems,
+        {
+          code: 'EXCHANGE_RATE_MISSING',
+          message: `Enter the exchange rate (${input.file?.currency} per 1 ${input.currency}) to bill expenses`,
+          location: { kind: 'document' },
+        },
+      ],
+    };
+  }
+  const officeExpenseOf = (token: string) =>
     Object.hasOwn(expenses, token) ? (expenses[token] as string) : undefined;
+  const expenseOf = (token: string) => {
+    const value = officeExpenseOf(token);
+    if (value === undefined || !foreign || !rate) return value;
+    return convertToInvoiceCurrency(value, rate, minorDigits);
+  };
   for (const cell of document.header.cells) {
     if (cell.source.kind === 'client') {
       headerValues[cell.id] =
@@ -190,7 +213,7 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
   const result = computeDocument(engineDocument, {
     headerValues,
     resolveExpenseCategory: expenseOf,
-    minorDigits: CURRENCY_MINOR_UNITS[input.currency] ?? 2,
+    minorDigits,
     invoiceFields: {
       number: input.number,
       issue_date: input.issueDate ?? '',
@@ -209,12 +232,14 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
     return { computed: null, problems: [...fileCells.problems, ...errors] };
   }
 
-  const expenseValues = Object.fromEntries(
-    expenseTokens(fileCells.read).flatMap((token) => {
-      const value = expenseOf(token);
-      return value === undefined ? [] : [[token, value] as const];
-    }),
-  );
+  const valuesOf = (read: (token: string) => string | undefined) =>
+    Object.fromEntries(
+      expenseTokens(fileCells.read).flatMap((token) => {
+        const value = read(token);
+        return value === undefined ? [] : [[token, value] as const];
+      }),
+    );
+  const expenseValues = valuesOf(expenseOf);
 
   return {
     computed: {
@@ -226,6 +251,9 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
       paymentTerms: input.paymentTerms,
       exchangeRate: input.exchangeRate,
       ...(Object.keys(expenseValues).length > 0 ? { expenseValues } : {}),
+      ...(foreign && Object.keys(expenseValues).length > 0
+        ? { officeExpenseValues: valuesOf(officeExpenseOf) }
+        : {}),
     },
     problems: fileCells.problems,
   };

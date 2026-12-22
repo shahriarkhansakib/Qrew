@@ -22,6 +22,7 @@ import {
   rolePermissions,
   roles as rolesTable,
 } from '../../src/modules/authz/infrastructure/schema.js';
+import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import { ForbiddenError } from '../../src/shared/errors.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
@@ -111,6 +112,9 @@ describe('Platform office setup routes (ADR-0011 §5, #141)', () => {
       name: 'Main Office',
       slug: 'main',
     });
+    await harness.container.db
+      .insert(officeSettings)
+      .values({ tenantId: tenant.id, officeId: office.id, currency: 'BDT' });
     const owner = await signInUser(`owner@${slug}.test`, 'Owner');
     const membership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,

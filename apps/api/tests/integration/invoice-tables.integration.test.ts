@@ -222,7 +222,7 @@ describe('invoice tables', () => {
       );
       await insertTemplate(seeded.north, 'A', { isDefault: true });
       expect(await violation(insertTemplate(seeded.north, 'B', { isDefault: true }))).toBe(
-        'invoice_templates_office_kind_default_uq',
+        'invoice_templates_office_kind_type_default_uq',
       );
     });
 

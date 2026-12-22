@@ -1,4 +1,5 @@
 import {
+  type NumberResetPeriod,
   numberFormatNeedsFileNo,
   numberPeriodKey,
   numberResetProblem,
@@ -6,6 +7,7 @@ import {
   renderNumber,
 } from '@qrew/contracts';
 import { BadRequestError, ConflictError } from '../../../shared/errors.js';
+import { getTodayDateString } from '../../../shared/timezone.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import {
   NUMBERING_SCOPE_PATTERN,
@@ -16,6 +18,9 @@ import {
 } from '../domain/numbering.js';
 
 /** `scope` must come from trusted code (e.g. `invoice_template:<uuid>:draft`), never raw input. */
+/** Today in office time, as the date parts and the period key are read from it. */
+const officeDate = () => new Date(`${getTodayDateString()}T00:00:00Z`);
+
 function prepare(request: NumberingRequest) {
   if (!NUMBERING_SCOPE_PATTERN.test(request.scope)) {
     throw new Error(`Invalid numbering scope: ${request.scope}`);
@@ -32,7 +37,7 @@ function prepare(request: NumberingRequest) {
   if (resetProblem) {
     throw new BadRequestError('INVALID_NUMBER_FORMAT', resetProblem);
   }
-  const now = request.now ?? new Date();
+  const now = request.now ?? officeDate();
   return {
     parts: parsed.parts,
     now,
@@ -40,6 +45,12 @@ function prepare(request: NumberingRequest) {
     seedFromScope: resetPeriod === 'never',
   };
 }
+
+const numbersTaken = () =>
+  new ConflictError(
+    'NUMBERS_TAKEN',
+    'The next numbers are already used; change the prefix or number format',
+  );
 
 /** Two queries per skipped number, so the search has to stop somewhere. */
 const MAX_ATTEMPTS = 1000;
@@ -67,7 +78,7 @@ export class NumberingService {
         office,
         request.scope,
         periodKey,
-        seedFromScope || attempt > 0,
+        seedFromScope || attempt > (request.stepLimit ?? 0),
         tx,
       );
       const number = renderNumber(parts, {
@@ -78,25 +89,62 @@ export class NumberingService {
       });
       if (!(await request.isUsed?.(number, tx))) return { seq, periodKey, number };
     }
-    throw new ConflictError(
-      'NUMBERS_TAKEN',
-      'The next numbers are already used; change the prefix or number format',
-    );
+    throw numbersTaken();
   }
 
-  /** What the next number would be. It is not reserved: another take may get it first. */
+  /**
+   * What `take` would give now, used numbers skipped. It is not reserved: another take may get
+   * it first.
+   */
   async previewNext(
     office: NumberingOfficeRef,
     request: NumberingRequest,
     tx?: TransactionContext,
   ): Promise<TakenNumber> {
     const { parts, now, periodKey, seedFromScope } = prepare(request);
-    const last = await this.counters.peekLast(office, request.scope, periodKey, seedFromScope, tx);
-    const seq = last + 1;
-    return {
-      seq,
-      periodKey,
-      number: renderNumber(parts, { seq, now, prefix: request.prefix, fileNo: request.fileNo }),
-    };
+    let last = await this.counters.peekLast(office, request.scope, periodKey, seedFromScope, tx);
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+      /* Past the step limit, jump where `take` would. */
+      if (!seedFromScope && attempt === (request.stepLimit ?? 0) + 1) {
+        const highest = await this.counters.peekLast(office, request.scope, periodKey, true, tx);
+        last = Math.max(last, highest);
+      }
+      const seq = last + 1;
+      const number = renderNumber(parts, {
+        seq,
+        now,
+        prefix: request.prefix,
+        fileNo: request.fileNo,
+      });
+      if (!(await request.isUsed?.(number, tx))) return { seq, periodKey, number };
+      last = seq;
+    }
+    throw numbersTaken();
+  }
+
+  /** The `{SEQ}` the next take of today's period would try first. */
+  async nextSequence(
+    office: NumberingOfficeRef,
+    scope: string,
+    resetPeriod: NumberResetPeriod,
+    tx?: TransactionContext,
+  ): Promise<number> {
+    const periodKey = numberPeriodKey(resetPeriod, officeDate());
+    const seed = resetPeriod === 'never';
+    return (await this.counters.peekLast(office, scope, periodKey, seed, tx)) + 1;
+  }
+
+  /** Makes `next` the `{SEQ}` of the next take in today's period. */
+  async setNextSequence(
+    office: NumberingOfficeRef,
+    scope: string,
+    resetPeriod: NumberResetPeriod,
+    next: number,
+    tx: TransactionContext,
+  ): Promise<void> {
+    const periodKey = numberPeriodKey(resetPeriod, officeDate());
+    /* A `never` counter continues from the highest of the scope, so the others have to go. */
+    const clearOthers = resetPeriod === 'never';
+    await this.counters.setLast(office, scope, periodKey, next - 1, clearOthers, tx);
   }
 }

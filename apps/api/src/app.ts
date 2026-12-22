@@ -527,6 +527,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
       invoiceTemplates: container.invoiceTemplates,
+      invoiceSeries: container.invoiceSeries,
     }),
   );
   app.route(
@@ -668,6 +669,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       authorizationEngine: container.authorizationEngine,
       officeModuleRepo: container.officeModuleRepo,
       invoiceTemplates: container.invoiceTemplates,
+      invoiceSeries: container.invoiceSeries,
     }),
   );
   app.route(

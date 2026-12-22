@@ -25,9 +25,9 @@ export class DrizzleOfficeCurrencyRelabelAdapter implements OfficeCurrencyRelabe
       SELECT (
         EXISTS (SELECT 1 FROM ${productVariants} WHERE ${productVariants.tenantId} = ${tenantId} AND ${productVariants.officeId} = ${officeId})
         OR EXISTS (SELECT 1 FROM ${orders} WHERE ${orders.tenantId} = ${tenantId} AND ${orders.officeId} = ${officeId})
-        OR EXISTS (SELECT 1 FROM ${invoices} WHERE ${invoices.tenantId} = ${tenantId} AND ${invoices.officeId} = ${officeId})
-        OR EXISTS (SELECT 1 FROM ${ledgerEntries} WHERE ${ledgerEntries.tenantId} = ${tenantId} AND ${ledgerEntries.officeId} = ${officeId})
-        OR EXISTS (SELECT 1 FROM ${payments} WHERE ${payments.tenantId} = ${tenantId} AND ${payments.officeId} = ${officeId})
+        OR EXISTS (SELECT 1 FROM ${invoices} WHERE ${invoices.tenantId} = ${tenantId} AND ${invoices.officeId} = ${officeId} AND ${invoices.inOfficeCurrency})
+        OR EXISTS (SELECT 1 FROM ${ledgerEntries} WHERE ${ledgerEntries.tenantId} = ${tenantId} AND ${ledgerEntries.officeId} = ${officeId} AND ${ledgerEntries.currency} IS NULL)
+        OR EXISTS (SELECT 1 FROM ${payments} WHERE ${payments.tenantId} = ${tenantId} AND ${payments.officeId} = ${officeId} AND ${payments.currency} IS NULL)
         OR EXISTS (SELECT 1 FROM ${requisitions} WHERE ${requisitions.tenantId} = ${tenantId} AND ${requisitions.officeId} = ${officeId})
         OR EXISTS (SELECT 1 FROM ${walletTransactions} WHERE ${walletTransactions.tenantId} = ${tenantId} AND ${walletTransactions.officeId} = ${officeId})
         OR EXISTS (SELECT 1 FROM ${expenses} WHERE ${expenses.tenantId} = ${tenantId} AND ${expenses.officeId} = ${officeId})
@@ -46,9 +46,20 @@ export class DrizzleOfficeCurrencyRelabelAdapter implements OfficeCurrencyRelabe
       .update(orders)
       .set({ currency })
       .where(and(eq(orders.tenantId, tenantId), eq(orders.officeId, officeId)));
+    /*
+     * Ledger entries, payments and templates in the office currency name no currency, so they
+     * follow by themselves. Issued and void invoices keep what they printed.
+     */
     await executor
       .update(invoices)
       .set({ currency })
-      .where(and(eq(invoices.tenantId, tenantId), eq(invoices.officeId, officeId)));
+      .where(
+        and(
+          eq(invoices.tenantId, tenantId),
+          eq(invoices.officeId, officeId),
+          eq(invoices.status, 'draft'),
+          eq(invoices.inOfficeCurrency, true),
+        ),
+      );
   }
 }

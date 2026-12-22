@@ -281,6 +281,13 @@
       "when": 1797922861183,
       "tag": "0039_ambitious_blue_marvel",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797933845237,
+      "tag": "0040_slim_the_leader",
+      "breakpoints": true
     }
   ]
 }

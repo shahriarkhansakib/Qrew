@@ -1,4 +1,4 @@
-import type { ComputedInvoice, InvoiceStatus } from '@qrew/contracts';
+import type { ComputedInvoice, InvoiceDocumentType, InvoiceStatus } from '@qrew/contracts';
 
 /** What a printed invoice says that its computed form does not. */
 export interface InvoiceRenderMeta {
@@ -7,6 +7,8 @@ export interface InvoiceRenderMeta {
   /** The draft reference while a draft, the issued number after. */
   number: string;
   status: InvoiceStatus;
+  /** An estimate prints as one. */
+  documentType?: InvoiceDocumentType;
   /** ISO `YYYY-MM-DD`. */
   issueDate: string | null;
   dueDate: string | null;
