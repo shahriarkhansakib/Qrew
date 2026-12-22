@@ -62,13 +62,14 @@ const EnvShape = z.object({
   ),
   /**
    * The CNAME values a client address may point to, comma-separated: what Vercel shows for the
-   * client app's project. `domains check` refuses anything else.
+   * client app's project. `domains check` refuses anything else, and everything while unset: the
+   * shared `cname.vercel-dns.com` would not tell this project from another one.
    */
   CLIENT_DOMAIN_CNAME_TARGETS: z.preprocess(
     (value) => (value === '' ? undefined : value),
     z
       .string()
-      .default('cname.vercel-dns.com')
+      .default('')
       .transform((value) =>
         value
           .split(',')

@@ -61,6 +61,9 @@ export class DnsHttpsDomainProbe implements DomainProbePort {
   }
 
   async probe(hostname: string): Promise<DomainProbeResult> {
+    if (this.targets.length === 0) {
+      return fail('CLIENT_DOMAIN_CNAME_TARGETS is not set');
+    }
     const expected = this.targets.join(' or ');
     let records: readonly string[];
     try {

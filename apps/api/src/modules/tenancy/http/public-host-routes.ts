@@ -20,7 +20,7 @@ const lookupRoute = createRoute({
   path: '/api/v1/public/hosts/{hostname}',
   tags: ['Public'],
   summary: 'Look up which tenant an active client address belongs to',
-  request: { params: z.object({ hostname: z.string().max(260) }) },
+  request: { params: z.object({ hostname: z.string() }) },
   responses: {
     200: {
       content: { 'application/json': { schema: PublicHostDtoSchema } },

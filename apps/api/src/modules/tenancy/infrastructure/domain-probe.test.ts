@@ -44,6 +44,14 @@ describe('DnsHttpsDomainProbe', () => {
       expect(await probe(io)).toEqual({ ok: false, reason: expect.stringContaining(why) });
     });
 
+    it('passes nothing while no CNAME target is configured', async () => {
+      const unset = new DnsHttpsDomainProbe([], {
+        resolveCname: async () => ['cname.vercel-dns.com'],
+        head: async () => ({ status: 200 }),
+      });
+      expect(await unset.probe('app.client.com')).toMatchObject({ ok: false });
+    });
+
     it('does not open HTTPS before DNS points at the app', async () => {
       let opened = false;
       await probe({

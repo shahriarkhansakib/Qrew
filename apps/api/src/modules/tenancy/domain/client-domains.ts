@@ -47,7 +47,11 @@ export interface ClientDomainRepositoryPort {
     input: { readonly tenantId: TenantId; readonly id: string },
     tx: TransactionContext,
   ): Promise<boolean>;
-  markRemoved(id: string, tx?: TransactionContext): Promise<void>;
+  /** `false` when the row is already removed or has moved to another tenant. */
+  markRemoved(
+    input: { readonly tenantId: TenantId; readonly id: string },
+    tx?: TransactionContext,
+  ): Promise<boolean>;
   listActiveHostnames(): Promise<readonly string[]>;
   isActiveHostname(hostname: string): Promise<boolean>;
   /** `null` unless the hostname is active. */

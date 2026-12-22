@@ -66,7 +66,7 @@ export class ClientDomainService {
   async check(input: {
     readonly hostname: string;
   }): Promise<{ readonly domain: ClientDomainRecord; readonly passed: boolean }> {
-    const domain = await this.existing(this.hostname(input.hostname));
+    const domain = await this.registered(input.hostname);
     const outcome = await this.deps.probe.probe(domain.hostname);
     const result = outcome.ok ? 'ok' : outcome.reason;
 
@@ -109,9 +109,15 @@ export class ClientDomainService {
   }
 
   async remove(input: { readonly hostname: string }): Promise<ClientDomainRecord> {
-    const domain = await this.existing(this.hostname(input.hostname));
+    const domain = await this.registered(input.hostname);
     await this.deps.unitOfWork.execute(async (tx) => {
-      await this.deps.domains.markRemoved(domain.id, tx);
+      const removed = await this.deps.domains.markRemoved(
+        { tenantId: domain.tenantId, id: domain.id },
+        tx,
+      );
+      if (!removed) {
+        throw new ConflictError('DOMAIN_CHANGED', 'The address changed while it was removed');
+      }
       await this.audit(tx, domain.tenantId, 'tenant.domain.removed', domain.hostname);
     });
     this.deps.origins.invalidate();
@@ -163,6 +169,15 @@ export class ClientDomainService {
   async tenantPublicOrigin(tenantId: TenantId): Promise<string> {
     const primary = await this.deps.domains.findPrimaryHostname(tenantId);
     return primary ? `https://${primary}` : this.deps.webPublicOrigin;
+  }
+
+  /** An address that is pending or active. */
+  private async registered(value: string): Promise<ClientDomainRecord> {
+    const domain = await this.existing(this.hostname(value));
+    if (domain.status === 'removed') {
+      throw new ConflictError('DOMAIN_REMOVED', `'${domain.hostname}' is removed; add it again`);
+    }
+    return domain;
   }
 
   private hostname(value: string): string {

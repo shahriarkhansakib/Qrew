@@ -105,6 +105,12 @@ export class DrizzleClientDomainRepository implements ClientDomainRepositoryPort
     tx: TransactionContext,
   ): Promise<boolean> {
     const executor = resolveDbExecutor(this.db, tx);
+    // One primary change per tenant at a time, so two cannot collide on the unique index.
+    await executor
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.id, input.tenantId))
+      .for('no key update');
     await executor
       .update(tenantDomains)
       .set({ isPrimary: false, updatedAt: new Date() })
@@ -130,11 +136,22 @@ export class DrizzleClientDomainRepository implements ClientDomainRepositoryPort
     return rows.length > 0;
   }
 
-  async markRemoved(id: string, tx?: TransactionContext): Promise<void> {
-    await resolveDbExecutor(this.db, tx)
+  async markRemoved(
+    input: { readonly tenantId: TenantId; readonly id: string },
+    tx?: TransactionContext,
+  ): Promise<boolean> {
+    const rows = await resolveDbExecutor(this.db, tx)
       .update(tenantDomains)
       .set({ status: 'removed', isPrimary: false, updatedAt: new Date() })
-      .where(eq(tenantDomains.id, id));
+      .where(
+        and(
+          eq(tenantDomains.id, input.id),
+          eq(tenantDomains.tenantId, input.tenantId),
+          ne(tenantDomains.status, 'removed'),
+        ),
+      )
+      .returning({ id: tenantDomains.id });
+    return rows.length > 0;
   }
 
   async listActiveHostnames(): Promise<readonly string[]> {

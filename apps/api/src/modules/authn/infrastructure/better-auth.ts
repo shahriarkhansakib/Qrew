@@ -100,13 +100,33 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
       return trusted;
     },
     hooks: {
-      // Google sign-in is for Qrew's own address only: its callback would pass through it.
       before: createAuthMiddleware(async (ctx) => {
+        const own = [env.WEB_PUBLIC_ORIGIN, env.API_INTERNAL_URL].map(originOf);
+
+        // The reset link carries its token to `redirectTo`, and anyone may ask for a link for any
+        // account. So a client address, which its owner or whoever holds its DNS controls, must
+        // not be named there. Judged on the URL alone, so it says nothing about the email.
+        if (ctx.path === '/request-password-reset') {
+          const redirectTo: unknown = ctx.body?.redirectTo;
+          if (typeof redirectTo !== 'string') return;
+          let target: string | null = null;
+          try {
+            target = new URL(redirectTo, env.WEB_PUBLIC_ORIGIN).origin;
+          } catch {}
+          if (!target || !own.includes(target)) {
+            throw new APIError('FORBIDDEN', {
+              code: 'INVALID_REDIRECT_URL',
+              message: 'A password reset cannot redirect to this address',
+            });
+          }
+          return;
+        }
+
+        // Google sign-in is for Qrew's own address only: its callback would pass through it.
         if (ctx.path !== '/sign-in/social' && ctx.path !== '/link-social') return;
         const sent = ctx.headers?.get('origin') ?? ctx.headers?.get('referer');
         if (!sent) return;
         const origin = originOf(sent);
-        const own = [env.WEB_PUBLIC_ORIGIN, env.API_INTERNAL_URL].map(originOf);
         if (!origin || !own.includes(origin)) {
           throw new APIError('FORBIDDEN', {
             code: 'GOOGLE_SIGN_IN_UNAVAILABLE',

@@ -279,6 +279,72 @@ describe('Client domains', () => {
       }
     });
 
+    it('never redirects a password reset to a client address', async () => {
+      await activate(HOST);
+      const reset = (origin: string, redirectTo: string) =>
+        signIn(origin, '/api/auth/request-password-reset', {
+          email: 'nobody@client.com',
+          redirectTo,
+        });
+      const own = harness.env.WEB_PUBLIC_ORIGIN;
+
+      for (const origin of [own, `https://${HOST}`]) {
+        for (const target of [
+          `https://${HOST}/reset-password`,
+          'https://evil.example/reset-password',
+          '//evil.example/reset-password',
+        ]) {
+          expect((await reset(origin, target)).status).toBe(403);
+        }
+        expect((await reset(origin, '/reset-password')).status).toBe(200);
+      }
+    });
+
+    it('trusts a callback link to an active host only', async () => {
+      await activate(HOST);
+      await cli('add', 'client', 'pending.client.com');
+      // A link opened from an email: no `Origin`, only the callback in the query.
+      const open = async (callbackURL: string) =>
+        (
+          await harness.app.request(
+            `/api/auth/reset-password/some-token?callbackURL=${encodeURIComponent(callbackURL)}`,
+          )
+        ).status;
+
+      expect(await open(`https://${HOST}/reset-password`)).toBe(302);
+      for (const refused of [
+        'https://pending.client.com/reset-password',
+        `https://${HOST}.evil.example/reset-password`,
+        `http://${HOST}/reset-password`,
+      ]) {
+        expect(await open(refused)).toBe(403);
+      }
+    });
+
+    it('lets only one of two tenants claim a hostname at the same time', async () => {
+      const results = await Promise.allSettled([
+        cli('add', 'client', HOST),
+        cli('add', 'other', HOST),
+      ]);
+      expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect((await cli('list')).domains).toHaveLength(1);
+    });
+
+    it('leaves one primary after two changes at the same time', async () => {
+      await activate(HOST);
+      await activate(SECOND);
+      await Promise.all([cli('primary', HOST), cli('primary', SECOND)]);
+      const primaries = (await cli('list')).domains.filter((domain) => domain.isPrimary);
+      expect(primaries).toHaveLength(1);
+    });
+
+    it('does not check or remove a removed address', async () => {
+      await activate(HOST);
+      await cli('remove', HOST);
+      await expect(cli('check', HOST)).rejects.toMatchObject({ code: 'DOMAIN_REMOVED' });
+      await expect(cli('remove', HOST)).rejects.toMatchObject({ code: 'DOMAIN_REMOVED' });
+    });
+
     it('refuses Google sign-in from a client address only', async () => {
       await activate(HOST);
       const body = { provider: 'google', callbackURL: '/' };

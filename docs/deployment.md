@@ -32,7 +32,7 @@ Run the `domains` commands against production as in [step 4](#4-first-admin-and-
 node --env-file=../../.env.production.local --import tsx src/cli/domains.ts <command>
 ```
 
-1. **DNS:** the client adds one `CNAME` record for `app.<their-domain>` with the value Vercel shows for the domain. Put that value in `CLIENT_DOMAIN_CNAME_TARGETS` in `.env.production.local` (comma-separated; empty means `cname.vercel-dns.com`).
+1. **DNS:** the client adds one `CNAME` record for `app.<their-domain>` with the value Vercel shows for the domain. Put that value in `CLIENT_DOMAIN_CNAME_TARGETS` in `.env.production.local` (comma-separated). While it is empty, `check` passes nothing.
 2. **Vercel:** add the domain to the client app's project in Vercel's dashboard.
 3. `domains add <tenant-slug> app.<their-domain>` (the address is `pending`).
 4. `domains check app.<their-domain>`. It reads the `CNAME` and opens `https://`; on success the address is `active`, otherwise it prints why and stays `pending`. The running API picks it up within 10 seconds.
@@ -45,7 +45,7 @@ node --env-file=../../.env.production.local --import tsx src/cli/domains.ts <com
 
 **Removing one:** `domains remove app.<their-domain>` stops Qrew trusting it at once (the public lookup may be cached for a minute). Then delete the domain from the Vercel project **and** delete the DNS record: a record left behind is how an abandoned domain gets taken over. A removed address can be added again, to any tenant, and starts as `pending`.
 
-Google sign-in is not available on a client address.
+Google sign-in is not available on a client address, and a password reset cannot redirect to one until Qrew builds those links itself (#148).
 
 ## Accounts and shops
 
