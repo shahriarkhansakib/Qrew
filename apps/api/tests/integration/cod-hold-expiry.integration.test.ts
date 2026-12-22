@@ -150,7 +150,7 @@ describe('Unconfirmed storefront COD stock hold expiry (#119)', () => {
           sku: 'SHIRT-M',
           options: { Size: 'M' },
           priceMinor: 150000,
-          openingStock: initialStock,
+          initialStock,
           lowStockThreshold: 2,
           fields: {},
         },
@@ -174,7 +174,9 @@ describe('Unconfirmed storefront COD stock hold expiry (#119)', () => {
     const res = await checkout(
       publishableKey,
       {
-        customer: { name: 'Shopper', phone, district: 'Dhaka', address: 'House 1' },
+        customer: { name: 'Shopper', phone },
+        address: 'House 1',
+        district: 'Dhaka',
         lines: [{ variantId, quantity }],
         turnstileToken: 'human',
       },
