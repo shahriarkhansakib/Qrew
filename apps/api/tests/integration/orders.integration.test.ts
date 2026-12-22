@@ -70,6 +70,10 @@ describe('Orders', () => {
       ),
     );
     if (!north || !south) throw new Error('offices were not seeded');
+    await harness.container.db.insert(officeSettings).values([
+      { tenantId: tenant.id, officeId: north.id, currency: 'BDT' },
+      { tenantId: tenant.id, officeId: south.id, currency: 'BDT' },
+    ]);
 
     const email = `owner@${slug}.test`;
     const user = await userDirectory.provisionVerifiedCredentialUser({
@@ -523,7 +527,8 @@ describe('Orders', () => {
       const s = await seedCatalog('currency');
       await harness.container.db
         .insert(officeSettings)
-        .values({ tenantId: s.tenant.id, officeId: s.north.id, currency: 'USD' });
+        .values({ tenantId: s.tenant.id, officeId: s.north.id, currency: 'USD' })
+        .onConflictDoUpdate({ target: officeSettings.officeId, set: { currency: 'USD' } });
 
       expect((await createOrder(s.cookie, s.shop, s.oneShirt)).currency).toBe('USD');
     });

@@ -123,7 +123,17 @@ export interface OfficeAssignmentRecord {
   readonly membershipId: string;
   readonly roleId: string | null;
   readonly status: 'active' | 'revoked';
+  /** True for the office's one Office Owner. */
+  readonly isOwner: boolean;
   readonly createdAt: Date;
+}
+
+export interface OfficeOwnerRecord {
+  readonly officeId: OfficeId;
+  readonly assignmentId: string;
+  readonly membershipId: string;
+  readonly name: string;
+  readonly email: string;
 }
 
 export interface TenantInvitationEntity {
@@ -444,6 +454,16 @@ export interface TenancyRepositoryPort {
     },
     tx?: TransactionContext,
   ): Promise<OfficeAssignmentRecord>;
+  findActiveOfficeOwner(
+    tenantId: TenantId,
+    officeId: OfficeId,
+    tx?: TransactionContext,
+  ): Promise<OfficeOwnerRecord | null>;
+  /** The active owner of every office in the tenant that has one. */
+  listOfficeOwners(
+    tenantId: TenantId,
+    tx?: TransactionContext,
+  ): Promise<readonly OfficeOwnerRecord[]>;
   findPendingInvitationByEmail(
     tenantId: TenantId,
     email: string,
@@ -533,13 +553,12 @@ export interface TenantCommerceSummaryPort {
 
 /** Implemented by `modules/commerce`, which owns office settings. */
 export interface OfficeCurrencyPort {
-  /** Without `currency`, the office inherits the tenant's. Returns what was set, if anything. */
+  /** Initializes the office's currency to `BDT` and returns it. */
   setInitialCurrency(
     input: {
       readonly tenantId: TenantId;
       readonly officeId: OfficeId;
-      readonly currency?: string;
     },
     tx?: TransactionContext,
-  ): Promise<string | null>;
+  ): Promise<string>;
 }

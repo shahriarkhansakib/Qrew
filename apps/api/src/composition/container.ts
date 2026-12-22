@@ -59,6 +59,7 @@ import {
   GetOfficeSettingsUseCase,
   GetOfficeSummaryUseCase,
   GetOrderUseCase,
+  GetPlatformOfficeCurrencyUseCase,
   GetProductUseCase,
   GetStorefrontCatalogUseCase,
   GetStorefrontProductUseCase,
@@ -82,6 +83,7 @@ import {
   type TurnstileVerifierPort,
   UpdateCustomerUseCase,
   UpdateFieldDefinitionUseCase,
+  UpdateOfficeCurrencyUseCase,
   UpdateOrderStatusUseCase,
   UpdateProductImageUseCase,
   UpdateProductUseCase,
@@ -182,7 +184,9 @@ import {
 } from '../modules/platform-admin/index.js';
 import {
   AcceptTenantInvitationUseCase,
+  AddTenantMemberToOfficeUseCase,
   AssignOfficeMemberUseCase,
+  AssignOfficeOwnerUseCase,
   AttachMemberCustomRoleUseCase,
   AttachOfficeMemberCustomRoleUseCase,
   CreateInvitationUseCase,
@@ -216,6 +220,7 @@ import {
   ResolveTenantPortalAccessContextUseCase,
   RevokeInvitationUseCase,
   StartMemberSessionUseCase,
+  TransferOfficeOwnershipUseCase,
   TransferTenantOwnershipUseCase,
   UpdateMemberRoleUseCase,
   UpdateMemberStatusUseCase,
@@ -262,6 +267,7 @@ import type { AppEnv } from '../shared/env.js';
 import { createNoopErrorTracker, type ErrorTracker } from '../shared/error-tracker.js';
 import { type AppLogger, createLogger } from '../shared/logger.js';
 import { createObjectStorage, type ObjectStoragePort } from '../shared/object-storage-port.js';
+import { DrizzleOfficeCurrencyRelabelAdapter } from './office-currency-relabel-adapter.js';
 
 export interface ContainerOverrides {
   readonly emailPort?: EmailOutboundPort;
@@ -328,6 +334,9 @@ export interface AppContainer {
   readonly listAccessibleOffices: ListAccessibleOfficesUseCase;
   readonly getOfficeDetail: GetOfficeDetailUseCase;
   readonly updateOffice: UpdateOfficeUseCase;
+  readonly addTenantMemberToOffice: AddTenantMemberToOfficeUseCase;
+  readonly transferOfficeOwnership: TransferOfficeOwnershipUseCase;
+  readonly assignOfficeOwner: AssignOfficeOwnerUseCase;
   readonly createInvitation: CreateInvitationUseCase;
   readonly listInvitations: ListInvitationsUseCase;
   readonly revokeInvitation: RevokeInvitationUseCase;
@@ -379,6 +388,8 @@ export interface AppContainer {
   readonly updateFieldDefinition: UpdateFieldDefinitionUseCase;
   readonly retireFieldDefinition: RetireFieldDefinitionUseCase;
   readonly getOfficeSettings: GetOfficeSettingsUseCase;
+  readonly getPlatformOfficeCurrency: GetPlatformOfficeCurrencyUseCase;
+  readonly updateOfficeCurrency: UpdateOfficeCurrencyUseCase;
   readonly listCustomers: ListCustomersUseCase;
   readonly getCustomer: GetCustomerUseCase;
   readonly createCustomer: CreateCustomerUseCase;
@@ -854,7 +865,23 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   };
-  const getOfficeSettings = new GetOfficeSettingsUseCase(officeSettingsRepo);
+  const getOfficeSettings = new GetOfficeSettingsUseCase(
+    officeSettingsRepo,
+    authorizationEngine,
+    tenancyRepo,
+  );
+  const officeCurrencyRelabelAdapter = new DrizzleOfficeCurrencyRelabelAdapter(db);
+  const getPlatformOfficeCurrency = new GetPlatformOfficeCurrencyUseCase(
+    officeModuleRepo,
+    officeSettingsRepo,
+  );
+  const updateOfficeCurrency = new UpdateOfficeCurrencyUseCase(
+    officeModuleRepo,
+    officeSettingsRepo,
+    officeCurrencyRelabelAdapter,
+    unitOfWork,
+    auditLog,
+  );
   const analyticsRepo = new DrizzleCommerceAnalyticsRepository(db);
   const getCommerceAnalytics = new GetCommerceAnalyticsUseCase(analyticsRepo);
   const listCustomers = new ListCustomersUseCase(customerDeps);
@@ -993,6 +1020,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const updateCustomRole = new UpdateCustomRoleUseCase(
     authzRepo,
     tenancyRepo,
+    tenancyRepo,
     unitOfWork,
     auditLog,
   );
@@ -1034,13 +1062,25 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     tenancyRepo,
   );
   const getOfficeDetail = new GetOfficeDetailUseCase(tenancyRepo, authzRepo);
-  const updateOffice = new UpdateOfficeUseCase(
+  const assignOfficeOwner = new AssignOfficeOwnerUseCase(
     tenancyRepo,
     authzRepo,
-    tenancyRepo,
     unitOfWork,
     auditLog,
   );
+  const transferOfficeOwnership = new TransferOfficeOwnershipUseCase(
+    tenancyRepo,
+    authzRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const addTenantMemberToOffice = new AddTenantMemberToOfficeUseCase(
+    tenancyRepo,
+    authzRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const updateOffice = new UpdateOfficeUseCase(tenancyRepo, unitOfWork, auditLog);
   const createInvitation = new CreateInvitationUseCase(
     tenancyRepo,
     authzRepo,
@@ -1225,6 +1265,9 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     listAccessibleOffices,
     getOfficeDetail,
     updateOffice,
+    addTenantMemberToOffice,
+    transferOfficeOwnership,
+    assignOfficeOwner,
     createInvitation,
     listInvitations,
     revokeInvitation,
@@ -1276,6 +1319,8 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     updateFieldDefinition,
     retireFieldDefinition,
     getOfficeSettings,
+    getPlatformOfficeCurrency,
+    updateOfficeCurrency,
     listCustomers,
     getCustomer,
     createCustomer,

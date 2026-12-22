@@ -66,6 +66,7 @@ describe('blank and copied documents', () => {
     it('starts with one section and the five columns, amount = quantity x rate', () => {
       const doc = InvoiceDocumentSchema.parse(blankInvoiceDocument());
       expect(doc.sections).toHaveLength(1);
+      expect(doc.sections[0]?.title).toBe('Section 1');
       expect(doc.columns.map((c) => c.label)).toEqual([
         'SL',
         'Description',
@@ -103,6 +104,43 @@ describe('blank and copied documents', () => {
       const before = structuredClone(source);
       copyInvoiceDocument(source);
       expect(source).toEqual(before);
+    });
+
+    it('preserves cleared or renamed section titles when copying', () => {
+      const source = edited(filledDocument(), (d) => {
+        const first = d.sections[0];
+        if (first) first.title = '';
+        d.sections.push({
+          id: generateId(),
+          title: 'Materials',
+          rows: [],
+          charges: [],
+          baseId: generateId(),
+          subtotal: { label: 'Subtotal', formula: null },
+        });
+      });
+      const copy = InvoiceDocumentSchema.parse(copyInvoiceDocument(source));
+      expect(copy.sections.map((s) => s.title)).toEqual(['', 'Materials']);
+    });
+
+    it('accepts an empty string or 200-character section title', () => {
+      for (const title of ['', 'x'.repeat(200)]) {
+        const doc = edited(blankInvoiceDocument(), (d) => {
+          const first = d.sections[0];
+          if (first) first.title = title;
+        });
+        expect(InvoiceDocumentSchema.parse(doc).sections[0]?.title).toBe(title);
+      }
+    });
+  });
+
+  describe('error cases', () => {
+    it('rejects a section title longer than 200 characters', () => {
+      const doc = edited(blankInvoiceDocument(), (d) => {
+        const first = d.sections[0];
+        if (first) first.title = 'x'.repeat(201);
+      });
+      expect(InvoiceDocumentSchema.safeParse(doc).success).toBe(false);
     });
   });
 });

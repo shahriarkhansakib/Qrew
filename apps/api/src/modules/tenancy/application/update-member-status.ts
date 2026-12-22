@@ -8,6 +8,7 @@ import type {
   TenantScopeMembershipLookupPort,
 } from '../../authz/index.js';
 import type { TenancyRepositoryPort, TenantMembershipRecord } from '../domain/tenancy.js';
+import { assertOwnsNoOffice } from './owner-protection.js';
 import {
   assertActorCanDelegateTenantRole,
   assertActorCanRestoreOfficeRoles,
@@ -68,6 +69,15 @@ export class UpdateMemberStatusUseCase {
             );
           }
         }
+      }
+
+      if (input.status !== 'active') {
+        await assertOwnsNoOffice({
+          tenancyRepo: this.tenancyRepo,
+          tenantId,
+          membershipId: membership.id,
+          tx,
+        });
       }
 
       // Reactivation gives back every role the member still holds, at tenant and office level.

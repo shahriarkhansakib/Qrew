@@ -337,9 +337,9 @@ async function ensureTenantAdminRole(
   });
 }
 
+/** Written directly: the Tenant Owner is not in the office, so cannot create its roles. */
 async function ensureOfficeStaffRole(
   container: AppContainer,
-  decision: AuthorizationDecision<{ readonly kind: 'tenant'; readonly tenantId: TenantId }>,
   tenantId: TenantId,
   officeId: OfficeEntity['id'],
 ) {
@@ -352,8 +352,8 @@ async function ensureOfficeStaffRole(
   if (existing) {
     return existing;
   }
-  return container.createCustomRole.execute({
-    decision,
+  return container.authzRepo.insertCustomRole({
+    tenantId,
     key: 'office-staff',
     name: 'Office Staff',
     scopeType: 'office',
@@ -464,21 +464,6 @@ export async function seedDemoAccounts(container: AppContainer): Promise<SeedDem
     tenantAdminRole.id,
   );
 
-  const acmeOwnerMembership = await container.tenancyRepo.findMembershipByTenantAndUser(
-    acmeTenant.id,
-    tenantUser.id,
-  );
-  if (acmeOwnerMembership) {
-    for (const office of [dhakaOffice, chattogramOffice]) {
-      await ensureOfficeAssignment(container, {
-        tenantId: acmeTenant.id,
-        officeId: office.id,
-        membershipId: acmeOwnerMembership.id,
-        roleId: systemRoles.office_owner,
-      });
-    }
-  }
-
   const betaTenantUser = await ensureVerifiedDemoUser(container, DEMO_ACCOUNTS.betaTenant);
   const betaTenant = await ensureTenantWithOwner(
     container,
@@ -499,28 +484,10 @@ export async function seedDemoAccounts(container: AppContainer): Promise<SeedDem
     name: 'Sylhet Branch',
     slug: 'sylhet-branch',
   });
-  const betaOwnerMembership = await container.tenancyRepo.findMembershipByTenantAndUser(
-    betaTenant.id,
-    betaTenantUser.id,
-  );
-  if (betaOwnerMembership) {
-    await ensureOfficeAssignment(container, {
-      tenantId: betaTenant.id,
-      officeId: sylhetOffice.id,
-      membershipId: betaOwnerMembership.id,
-      roleId: systemRoles.office_owner,
-    });
-  }
-
   // Layer 3: Tenant-Local Office Members (no universal user rows created!)
   const acmePortalRole = await ensureOfficePortalRole(container, acmeDecision, acmeTenant.id);
   const betaPortalRole = await ensureOfficePortalRole(container, betaDecision, betaTenant.id);
-  const dhakaStaffRole = await ensureOfficeStaffRole(
-    container,
-    acmeDecision,
-    acmeTenant.id,
-    dhakaOffice.id,
-  );
+  const dhakaStaffRole = await ensureOfficeStaffRole(container, acmeTenant.id, dhakaOffice.id);
 
   const officeUsers = [
     {

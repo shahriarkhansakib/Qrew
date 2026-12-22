@@ -3,6 +3,7 @@ import { runStorefrontChannel } from '../../src/cli/storefront/run-storefront-ch
 import { asSessionId, asUserId } from '../../src/modules/authn/index.js';
 import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
 import { PERMISSIONS } from '../../src/modules/authz/index.js';
+import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import type { EmailMessage } from '../../src/shared/email-port.js';
 import { createTestHarness, type TestHarness } from '../helpers/test-harness.js';
 
@@ -60,6 +61,9 @@ describe('Storefront web order staff email notification (#66)', () => {
       name: 'Main Office',
       slug: 'main-office',
     });
+    await harness.container.db
+      .insert(officeSettings)
+      .values({ tenantId: tenant.id, officeId: office.id, currency: 'BDT' });
     await tenancyRepo.insertOfficeAssignment({
       tenantId: tenant.id,
       officeId: office.id,
@@ -235,11 +239,20 @@ describe('Storefront web order staff email notification (#66)', () => {
         return { userId, email, name, assignmentId };
       };
 
+      // The office already has its one owner, so other order readers hold a custom role.
+      const orderReaderRole = await authzRepo.insertCustomRole({
+        tenantId: tenant.id,
+        scopeType: 'office',
+        officeId: office.id,
+        key: 'order_reader',
+        name: 'Order Reader',
+        permissions: [PERMISSIONS.OFFICE_COMMERCE_ORDER_READ],
+      });
       const adminUser = await createUniversalMember(
         'admin@shop.test',
         'Office Owner',
         roles.tenant_owner,
-        roles.office_owner,
+        orderReaderRole.id,
       );
       const noOrderTenantRole = await authzRepo.insertCustomRole({
         tenantId: tenant.id,
@@ -370,6 +383,15 @@ describe('Storefront web order staff email notification (#66)', () => {
         roleId: noOrderRole.id,
       });
 
+      const orderReaderRole = await authzRepo.insertCustomRole({
+        tenantId: tenant.id,
+        scopeType: 'office',
+        officeId: office.id,
+        key: 'order_reader',
+        name: 'Order Reader',
+        permissions: [PERMISSIONS.OFFICE_COMMERCE_ORDER_READ],
+      });
+
       // Suspended membership
       const suspendedMember = await tenancyRepo.insertMembership({
         tenantId: tenant.id,
@@ -385,7 +407,7 @@ describe('Storefront web order staff email notification (#66)', () => {
         tenantId: tenant.id,
         officeId: office.id,
         membershipId: suspendedMember.id,
-        roleId: roles.office_owner,
+        roleId: orderReaderRole.id,
       });
 
       // Revoked office assignment
@@ -403,7 +425,7 @@ describe('Storefront web order staff email notification (#66)', () => {
         tenantId: tenant.id,
         officeId: office.id,
         membershipId: revokedOfficeMember.id,
-        roleId: roles.office_owner,
+        roleId: orderReaderRole.id,
       });
       await tenancyRepo.updateOfficeAssignment({
         tenantId: tenant.id,

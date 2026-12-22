@@ -45,7 +45,7 @@ export const CurrencyCodeSchema = z
 export const CreateOfficeRequestSchema = z.object({
   name: z.string().trim().min(2).max(120),
   slug: SlugSchema,
-  /** Omitted: the currency of the tenant's first office that has one. Cannot be changed later. */
+  /** @deprecated Accepted and ignored until shahriarkhansakib/wiring.qrew#273 is merged; new offices always start with BDT. */
   currency: CurrencyCodeSchema.optional(),
 });
 
@@ -61,6 +61,48 @@ export const OfficeDtoSchema = z.object({
 });
 
 export type OfficeDto = z.infer<typeof OfficeDtoSchema>;
+
+export const OfficeOwnerDtoSchema = z.object({
+  membershipId: UuidV7Schema,
+  name: z.string(),
+  email: z.string(),
+});
+
+export type OfficeOwnerDto = z.infer<typeof OfficeOwnerDtoSchema>;
+
+/** An office in the tenant's office list. `owner` is `null` until one is assigned. */
+export const OfficeWithOwnerDtoSchema = OfficeDtoSchema.extend({
+  owner: OfficeOwnerDtoSchema.nullable(),
+});
+
+export type OfficeWithOwnerDto = z.infer<typeof OfficeWithOwnerDtoSchema>;
+
+export const AssignOfficeOwnerRequestSchema = z.object({
+  membershipId: UuidV7Schema,
+});
+
+export type AssignOfficeOwnerRequest = z.infer<typeof AssignOfficeOwnerRequestSchema>;
+
+export const TransferOfficeOwnershipRequestSchema = z.object({
+  targetMembershipId: UuidV7Schema,
+});
+
+export type TransferOfficeOwnershipRequest = z.infer<typeof TransferOfficeOwnershipRequestSchema>;
+
+export const OfficeOwnershipResponseDtoSchema = z.object({
+  officeId: UuidV7Schema,
+  owner: OfficeOwnerDtoSchema,
+  previousOwnerMembershipId: UuidV7Schema.nullable(),
+});
+
+export type OfficeOwnershipResponseDto = z.infer<typeof OfficeOwnershipResponseDtoSchema>;
+
+export const AddTenantMemberToOfficeRequestSchema = z.object({
+  membershipId: UuidV7Schema,
+  roleId: UuidV7Schema,
+});
+
+export type AddTenantMemberToOfficeRequest = z.infer<typeof AddTenantMemberToOfficeRequestSchema>;
 
 export const InvitationStatusSchema = z.enum(['pending', 'accepted', 'revoked', 'expired']);
 export type InvitationStatus = z.infer<typeof InvitationStatusSchema>;
@@ -118,6 +160,12 @@ export const OfficeWithRoleDtoSchema = OfficeDtoSchema.extend({
 });
 
 export type OfficeWithRoleDto = z.infer<typeof OfficeWithRoleDtoSchema>;
+
+export const OfficeDetailDtoSchema = OfficeWithRoleDtoSchema.extend({
+  owner: OfficeOwnerDtoSchema.nullable(),
+});
+
+export type OfficeDetailDto = z.infer<typeof OfficeDetailDtoSchema>;
 
 export const CreateInvitationRequestSchema = z
   .object({

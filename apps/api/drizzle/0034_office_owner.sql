@@ -1,0 +1,2 @@
+ALTER TABLE "office_assignments" ADD COLUMN "is_owner" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "office_assignments_active_owner_uq" ON "office_assignments" USING btree ("office_id") WHERE "office_assignments"."is_owner" AND "office_assignments"."status" = 'active';

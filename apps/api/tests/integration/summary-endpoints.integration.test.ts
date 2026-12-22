@@ -12,7 +12,11 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId, PERMISSIONS } from '../../src/modules/authz/index.js';
-import { orders, productVariants } from '../../src/modules/commerce/infrastructure/schema.js';
+import {
+  officeSettings,
+  orders,
+  productVariants,
+} from '../../src/modules/commerce/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
 import { tenantInvitations, tenants } from '../../src/modules/tenancy/infrastructure/schema.js';
 import { getDayBoundsUtc } from '../../src/shared/timezone.js';
@@ -137,6 +141,10 @@ describe('Summary endpoints', () => {
       ),
     );
     if (!north || !south) throw new Error('Offices were not seeded');
+    await harness.container.db.insert(officeSettings).values([
+      { tenantId: tenant.id, officeId: north.id, currency: 'BDT' },
+      { tenantId: tenant.id, officeId: south.id, currency: 'BDT' },
+    ]);
 
     const owner = await createVerifiedSignedInUser(`owner@${slug}.test`, 'Owner');
     const membership = await tenancyRepo.insertMembership({
@@ -432,7 +440,14 @@ describe('Summary endpoints', () => {
         tenantId: alpha.tenant.id,
         email: 'north@alpha.test',
         tenantRoleId: emptyTenantRoleId,
-        officeAssignments: [{ officeId: alpha.north.id, roleId: alpha.roles.office_owner }],
+        officeAssignments: [
+          {
+            officeId: alpha.north.id,
+            roleId: await createCustomRole(alpha.tenant.id, alpha.north.id, 'north-staff', [
+              'office.profile.read',
+            ]),
+          },
+        ],
       });
 
       // Owner sees all 4 counts isolated to Alpha
