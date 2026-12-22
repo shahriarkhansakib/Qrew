@@ -1,8 +1,13 @@
 import { createHash } from 'node:crypto';
-import { UnauthorizedError } from '../../../shared/errors.js';
+import { ForbiddenError, UnauthorizedError } from '../../../shared/errors.js';
 import type { SessionResolverPort } from '../../authn/index.js';
-import type { ActorPrincipal, ActorSessionResolverPort, TenantId } from '../../authz/index.js';
-import type { TenancyRepositoryPort } from '../domain/tenancy.js';
+import type {
+  ActorPrincipal,
+  ActorSessionResolverPort,
+  AuthzRepositoryPort,
+  TenantId,
+} from '../../authz/index.js';
+import type { TenancyRepositoryPort, TenantMemberSessionWithContext } from '../domain/tenancy.js';
 
 export const MEMBER_SESSION_COOKIE_NAME = 'qrew_member_session';
 export const MEMBER_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -71,7 +76,28 @@ export class CompositeActorSessionResolver implements ActorSessionResolverPort {
   constructor(
     private readonly universalSessionResolver: SessionResolverPort,
     private readonly tenancyRepo: TenancyRepositoryPort,
+    private readonly authzRepo: AuthzRepositoryPort,
   ) {}
+
+  /** The member actor for a session, refused while its linked account is a platform admin. */
+  private async toMemberActor(session: TenantMemberSessionWithContext): Promise<ActorPrincipal> {
+    if (session.userId && (await this.authzRepo.findActivePlatformAssignment(session.userId))) {
+      throw new ForbiddenError(
+        'PLATFORM_ADMIN_CUSTOMER_ACCESS_DENIED',
+        'Platform administrators cannot access customer tenant workspaces',
+      );
+    }
+    return {
+      kind: 'tenant_member',
+      member: {
+        membershipId: session.membershipId,
+        tenantId: session.tenantId,
+        userId: session.userId,
+        email: session.email,
+        name: session.name,
+      },
+    };
+  }
 
   async resolveActorForTenant(
     headers: Headers,
@@ -84,15 +110,7 @@ export class CompositeActorSessionResolver implements ActorSessionResolverPort {
       );
       if (session && session.expiresAt.getTime() > Date.now()) {
         if (session.tenantId === tenantId) {
-          return {
-            kind: 'tenant_member',
-            member: {
-              membershipId: session.membershipId,
-              tenantId: session.tenantId,
-              email: session.email,
-              name: session.name,
-            },
-          };
+          return this.toMemberActor(session);
         }
 
         const universal = await this.universalSessionResolver.resolveIdentity(headers);
@@ -100,15 +118,7 @@ export class CompositeActorSessionResolver implements ActorSessionResolverPort {
           return { kind: 'universal_user', identity: universal };
         }
 
-        return {
-          kind: 'tenant_member',
-          member: {
-            membershipId: session.membershipId,
-            tenantId: session.tenantId,
-            email: session.email,
-            name: session.name,
-          },
-        };
+        return this.toMemberActor(session);
       }
     }
 
@@ -136,15 +146,7 @@ export class CompositeActorSessionResolver implements ActorSessionResolverPort {
         session.membershipStatus === 'active' &&
         session.tenantStatus === 'active'
       ) {
-        return {
-          kind: 'tenant_member',
-          member: {
-            membershipId: session.membershipId,
-            tenantId: session.tenantId,
-            email: session.email,
-            name: session.name,
-          },
-        };
+        return this.toMemberActor(session);
       }
     }
 

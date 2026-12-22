@@ -400,6 +400,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       previewTenantInvitation: container.previewTenantInvitation,
       acceptTenantInvitation: container.acceptTenantInvitation,
       memberLogin: container.memberLogin,
+      verifyMemberTwoFactor: container.verifyMemberTwoFactor,
       memberLogout: container.memberLogout,
       requestMemberPasswordReset: container.requestMemberPasswordReset,
       resetMemberPassword: container.resetMemberPassword,

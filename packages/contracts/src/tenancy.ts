@@ -299,6 +299,20 @@ export const TenantPortalAccessContextDtoSchema = z.object({
 
 export type TenantPortalAccessContextDto = z.infer<typeof TenantPortalAccessContextDtoSchema>;
 
+export const TenantMemberLoginResponseDtoSchema = z.union([
+  z.object({ twoFactorRequired: z.literal(true) }),
+  TenantPortalAccessContextDtoSchema,
+]);
+
+export type TenantMemberLoginResponseDto = z.infer<typeof TenantMemberLoginResponseDtoSchema>;
+
+export const TenantMemberTwoFactorRequestSchema = z.object({
+  code: z.string().trim().min(6).max(32),
+  method: z.enum(['totp', 'backup_code']).default('totp'),
+});
+
+export type TenantMemberTwoFactorRequest = z.infer<typeof TenantMemberTwoFactorRequestSchema>;
+
 export const OfficeAssignmentDtoSchema = z.object({
   id: UuidV7Schema,
   tenantId: UuidV7Schema,
