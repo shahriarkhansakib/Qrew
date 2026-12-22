@@ -953,7 +953,7 @@ describe('Office currency settings', () => {
       await expectError(res, 403, 'FORBIDDEN');
     });
 
-    it('answers 403 once the office assignment is deactivated', async () => {
+    it('answers 403 once the office assignment is revoked', async () => {
       const s = await seedShop('deactivated');
       const memberCookie = await seedMember(s, 'leaver', []);
       const path = settingsPath(s.tenant.id, s.north.id);
@@ -961,7 +961,7 @@ describe('Office currency settings', () => {
 
       await harness.container.db
         .update(officeAssignments)
-        .set({ status: 'inactive' })
+        .set({ status: 'revoked' })
         .where(eq(officeAssignments.officeId, s.north.id));
 
       await expectError(await request(memberCookie, 'GET', path), 403, 'FORBIDDEN');
