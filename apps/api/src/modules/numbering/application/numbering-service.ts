@@ -17,10 +17,10 @@ import {
   type TakenNumber,
 } from '../domain/numbering.js';
 
-/** `scope` must come from trusted code (e.g. `invoice_template:<uuid>:draft`), never raw input. */
 /** Today in office time, as the date parts and the period key are read from it. */
 const officeDate = () => new Date(`${getTodayDateString()}T00:00:00Z`);
 
+/** `scope` must come from trusted code (e.g. `invoice_template:<uuid>:draft`), never raw input. */
 function prepare(request: NumberingRequest) {
   if (!NUMBERING_SCOPE_PATTERN.test(request.scope)) {
     throw new Error(`Invalid numbering scope: ${request.scope}`);

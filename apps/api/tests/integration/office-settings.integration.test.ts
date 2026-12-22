@@ -871,6 +871,53 @@ describe('Office currency settings', () => {
       },
     );
 
+    it('refuses a currency that amounts already use beside the office one', async () => {
+      const s = await seedShop('relabel-used');
+      const adminCookie = await seedPlatformAdmin('relabel-used-admin');
+      const [client] = await harness.container.db
+        .insert(customers)
+        .values({ tenantId: s.tenant.id, officeId: s.north.id, name: 'Rahim' })
+        .returning();
+      if (!client) throw new Error('the client was not seeded');
+      await harness.container.db.insert(ledgerEntries).values({
+        tenantId: s.tenant.id,
+        officeId: s.north.id,
+        clientId: client.id,
+        kind: 'adjustment',
+        amountMinor: 100,
+        currency: 'USD',
+        occurredOn: '2026-01-01',
+        reason: 'Old dues',
+      });
+
+      const path = platformCurrencyPath(s.tenant.id, s.north.id);
+      const refused = await request(adminCookie, 'PUT', path, { currency: 'USD' });
+      await expectError(refused, 409, 'CURRENCY_IN_USE');
+      await expectCurrency(s.cookie, settingsPath(s.tenant.id, s.north.id), 'BDT');
+      const other = await request(adminCookie, 'PUT', path, { currency: 'INR' });
+      expect(other.status).toBe(200);
+    });
+
+    it('moves a template in the new currency into the office currency', async () => {
+      const s = await seedShop('relabel-template');
+      const adminCookie = await seedPlatformAdmin('relabel-template-admin');
+      const templateId = await publishInvoiceTemplate(s.tenant.id, s.north.id);
+      const db = harness.container.db;
+      await db
+        .update(invoiceTemplates)
+        .set({ currency: 'USD' })
+        .where(eq(invoiceTemplates.id, templateId));
+
+      const path = platformCurrencyPath(s.tenant.id, s.north.id);
+      const changed = await request(adminCookie, 'PUT', path, { currency: 'USD' });
+      expect(changed.status).toBe(200);
+      const [template] = await db
+        .select({ currency: invoiceTemplates.currency })
+        .from(invoiceTemplates)
+        .where(eq(invoiceTemplates.id, templateId));
+      expect(template?.currency).toBeNull();
+    });
+
     it('answers 404 on the platform route for an office of another tenant', async () => {
       const s = await seedShop('platform-mine');
       const other = await seedShop('platform-theirs');

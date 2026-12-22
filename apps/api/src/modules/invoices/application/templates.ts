@@ -72,7 +72,10 @@ export interface InvoiceTemplatesUseCaseDeps {
   readonly templates: InvoiceTemplatesRepositoryPort;
   readonly numbering: Pick<NumberingService, 'previewNext' | 'nextSequence' | 'setNextSequence'>;
   readonly invoices: Pick<InvoiceRepositoryPort, 'isNumberUsed'>;
-  readonly officeSettings: Pick<OfficeSettingsRepositoryPort, 'findCurrency'>;
+  readonly officeSettings: Pick<
+    OfficeSettingsRepositoryPort,
+    'findCurrency' | 'lockCurrencyForRead'
+  >;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
 }
@@ -338,13 +341,17 @@ export class InvoiceTemplatesService {
       await requirePermission(PERMISSIONS.OFFICE_INVOICE_TEMPLATE_NUMBERING);
     }
     return this.write(decision, async (tx) => {
+      const officeCurrency = await this.officeCurrency(decision, tx);
       await this.deps.templates.lockTemplateForUpdate(decision.scope, templateId, tx);
       const existing = await this.require(decision, templateId, tx);
       /* What was authorized is what gets saved. */
-      if (!renumbers && request.code !== undefined && request.code !== existing.code) {
+      const moves =
+        (request.code !== undefined && request.code !== existing.code) ||
+        (request.numberSeriesId !== undefined &&
+          request.numberSeriesId !== existing.numberSeriesId);
+      if (!renumbers && moves) {
         throw new ConflictError('STALE_TEMPLATE', 'The template changed. Reload and try again');
       }
-      const officeCurrency = await this.officeCurrency(decision, tx);
       const documentType = request.documentType ?? existing.documentType;
       const retyped = documentType !== existing.documentType;
       const recurrency =
@@ -577,7 +584,10 @@ export class InvoiceTemplatesService {
     decision: InvoiceTemplateActor,
     tx?: TransactionContext,
   ): Promise<string> {
-    const currency = await this.deps.officeSettings.findCurrency(decision.scope as OfficeRef, tx);
+    const office = decision.scope as OfficeRef;
+    const currency = tx
+      ? await this.deps.officeSettings.lockCurrencyForRead(office, tx)
+      : await this.deps.officeSettings.findCurrency(office);
     if (!currency) throw officeSettingsNotFound();
     return currency;
   }

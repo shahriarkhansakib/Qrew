@@ -3,7 +3,7 @@ import { type AppDatabase, resolveDbExecutor } from '../db/client.js';
 import type { OfficeCurrencyRelabelPort, OfficeRef } from '../modules/commerce/index.js';
 import { orders, productVariants } from '../modules/commerce/infrastructure/schema.js';
 import { ledgerEntries, payments } from '../modules/finances/infrastructure/schema.js';
-import { invoices } from '../modules/invoices/infrastructure/schema.js';
+import { invoices, invoiceTemplates } from '../modules/invoices/infrastructure/schema.js';
 import {
   expenses,
   requisitions,
@@ -36,6 +36,22 @@ export class DrizzleOfficeCurrencyRelabelAdapter implements OfficeCurrencyRelabe
     return Boolean(result.rows[0]?.has_amounts);
   }
 
+  async hasRecordedMoneyIn(
+    { tenantId, officeId }: OfficeRef,
+    currency: string,
+    tx: TransactionContext,
+  ): Promise<boolean> {
+    const executor = resolveDbExecutor(this.db, tx);
+    const result = await executor.execute<{ found: boolean }>(sql`
+      SELECT (
+        EXISTS (SELECT 1 FROM ${ledgerEntries} WHERE ${ledgerEntries.tenantId} = ${tenantId} AND ${ledgerEntries.officeId} = ${officeId} AND ${ledgerEntries.currency} = ${currency})
+        OR EXISTS (SELECT 1 FROM ${payments} WHERE ${payments.tenantId} = ${tenantId} AND ${payments.officeId} = ${officeId} AND ${payments.currency} = ${currency})
+        OR EXISTS (SELECT 1 FROM ${invoices} WHERE ${invoices.tenantId} = ${tenantId} AND ${invoices.officeId} = ${officeId} AND ${invoices.status} = 'issued' AND NOT ${invoices.inOfficeCurrency} AND ${invoices.currency} = ${currency})
+      ) AS found
+    `);
+    return Boolean(result.rows[0]?.found);
+  }
+
   async relabelStoredCurrencies(
     { tenantId, officeId }: OfficeRef,
     currency: string,
@@ -59,6 +75,28 @@ export class DrizzleOfficeCurrencyRelabelAdapter implements OfficeCurrencyRelabe
           eq(invoices.officeId, officeId),
           eq(invoices.status, 'draft'),
           eq(invoices.inOfficeCurrency, true),
+        ),
+      );
+    /* Drafts and templates in the new currency are in the office currency from now on. */
+    await executor
+      .update(invoices)
+      .set({ inOfficeCurrency: true })
+      .where(
+        and(
+          eq(invoices.tenantId, tenantId),
+          eq(invoices.officeId, officeId),
+          eq(invoices.status, 'draft'),
+          eq(invoices.currency, currency),
+        ),
+      );
+    await executor
+      .update(invoiceTemplates)
+      .set({ currency: null })
+      .where(
+        and(
+          eq(invoiceTemplates.tenantId, tenantId),
+          eq(invoiceTemplates.officeId, officeId),
+          eq(invoiceTemplates.currency, currency),
         ),
       );
   }

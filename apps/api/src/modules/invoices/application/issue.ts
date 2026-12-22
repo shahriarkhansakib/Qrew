@@ -12,6 +12,7 @@ import { AppError, ConflictError, ValidationError } from '../../../shared/errors
 import { addCalendarDays, getTodayDateString } from '../../../shared/timezone.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import { PERMISSIONS } from '../../authz/index.js';
+import type { OfficeRef } from '../../commerce/index.js';
 import type { InvoiceRecord } from '../domain/invoices.js';
 import { assertFileClient, loadInvoiceFile } from './invoice-file.js';
 import { takeInvoiceNumber } from './invoice-numbers.js';
@@ -101,6 +102,8 @@ export class IssueInvoiceUseCase {
     /* One issue at a time per office, so a typed and a counted number cannot collide. */
     const lock = invoiceNumberLockKey(decision.scope.officeId);
     return deps.unitOfWork.executeWithAdvisoryLock(lock, async (tx) => {
+      /* First, so a relabel waits for this and cannot deadlock with it. */
+      await deps.officeSettings.lockCurrencyForRead(decision.scope as OfficeRef, tx);
       const invoice = await readInvoice(deps, decision, invoiceId, tx);
       if (invoice.status !== 'draft') {
         throw new ConflictError('INVOICE_NOT_DRAFT', 'Only a draft invoice can be issued');
@@ -216,6 +219,8 @@ export class VoidInvoiceUseCase {
     const { decision, invoiceId, request } = input;
     const { deps } = this;
     return deps.unitOfWork.execute(async (tx) => {
+      /* First, so a relabel waits for this and cannot deadlock with it. */
+      await deps.officeSettings.lockCurrencyForRead(decision.scope as OfficeRef, tx);
       /* The row lock makes the second of two voids see the first. */
       const invoice = await readInvoice(deps, decision, invoiceId, tx);
       if (invoice.status === 'void') {

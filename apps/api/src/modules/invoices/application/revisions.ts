@@ -12,7 +12,7 @@ import type {
   PreviewInvoiceRevisionRequest,
 } from '@qrew/contracts';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
-import type { CustomerRecord } from '../../commerce/index.js';
+import type { CustomerRecord, OfficeRef } from '../../commerce/index.js';
 import { classifyInvoiceChanges } from '../domain/changes.js';
 import { frozenValues } from '../domain/compute.js';
 import type { InvoiceFile } from '../domain/file-values.js';
@@ -229,6 +229,8 @@ export class CreateInvoiceRevisionUseCase {
     const changes = await authorizeRevision(before, request, input.requirePermission);
 
     return deps.unitOfWork.execute(async (tx) => {
+      /* First, so a relabel waits for this and cannot deadlock with it. */
+      await deps.officeSettings.lockCurrencyForRead(decision.scope as OfficeRef, tx);
       const stored = await readInvoice(deps, decision, invoiceId, tx);
       assertIssued(stored);
       assertVersion(stored, request.lockVersion);

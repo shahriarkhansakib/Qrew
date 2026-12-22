@@ -12,7 +12,7 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
   - `invoice_template_versions`: published documents, numbered per template. Never updated.
   - `invoices`: pinned template version, status `draft | issued | void`, `draft_number` / `issued_number` (each unique per office), client or typed recipient, `document`, `header_values`, `computed_snapshot`, totals and dates.
   - `invoice_revisions`: append-only; `0` is the invoice as issued, later ones need a reason.
-- Series API under `/invoice-number-series` of the office (and its platform mirror): `GET`, `POST`, `PATCH /{seriesId}`, all with `office.invoice_template.numbering` on the office routes. No delete. [application/series.ts](application/series.ts).
+- Series API under `/invoice-number-series` of the office (and its platform mirror): `GET`, `POST`, `PATCH /{seriesId}`, writes with `office.invoice_template.numbering` on the office routes, the list also with `.read`. No delete. [application/series.ts](application/series.ts).
 - Contracts: `packages/contracts/src/invoices.ts` (`InvoiceDocumentSchema`, `ComputedInvoiceSchema`, DTOs and requests).
 - [domain/changes.ts](domain/changes.ts): `normalizeDocument` (server-set `origin` and `locked`, stored catalog), `classifyInvoiceChanges` and `findLockedRowChange`. Revisions reuse these.
 - [domain/compute.ts](domain/compute.ts): header values and `computeDocument`; [domain/upgrade.ts](domain/upgrade.ts): carry-over and differences of a template upgrade.
