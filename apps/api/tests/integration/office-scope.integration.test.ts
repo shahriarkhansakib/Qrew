@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { ACTIVE_OFFICE_MODULE_KEYS } from '@qrew/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DEMO_ACCOUNTS, seedDemoAccounts } from '../../src/cli/seed-demo-data.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
@@ -187,17 +188,15 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
     expect(ctgRes.status).toBe(201);
     const ctg = (await ctgRes.json()) as { id: string };
     for (const officeId of [dhaka.id, ctg.id]) {
-      await harness.container.officeModuleRepo.enableModule({
-        tenantId: asTenantId(tenantA.id),
-        officeId: asOfficeId(officeId),
-        moduleKey: 'office_config',
-        enabledBy: null,
-      });
+      for (const moduleKey of ['office_config', 'members', 'roles'] as const) {
+        await harness.container.officeModuleRepo.enableModule({
+          tenantId: asTenantId(tenantA.id),
+          officeId: asOfficeId(officeId),
+          moduleKey,
+          enabledBy: null,
+        });
+      }
     }
-    await harness.container.officeModuleRepo.updateOfficeAdminRoleManagement(
-      { tenantId: asTenantId(tenantA.id), officeId: asOfficeId(dhaka.id) },
-      true,
-    );
 
     // Outsider creates Tenant Beta
     const tenantBRes = await harness.app.request('/api/v1/tenants', {
@@ -786,6 +785,18 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
     const first = await seedDemoAccounts(harness.container);
     const second = await seedDemoAccounts(harness.container);
     expect(second).toEqual(first);
+
+    for (const [tenantId, officeId] of [
+      [first.tenantId, first.dhakaOfficeId],
+      [first.tenantId, first.chattogramOfficeId],
+      [first.betaTenantId, first.sylhetOfficeId],
+    ] as const) {
+      const config = await harness.container.officeModuleRepo.findOfficeModuleConfig({
+        tenantId: asTenantId(tenantId),
+        officeId: asOfficeId(officeId),
+      });
+      expect([...(config?.enabled ?? [])].sort()).toEqual([...ACTIVE_OFFICE_MODULE_KEYS].sort());
+    }
 
     const signInUniversalAndCheckContext = async (email: string, password: string) => {
       const res = await harness.app.request('/api/auth/sign-in/email', {

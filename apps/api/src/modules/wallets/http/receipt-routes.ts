@@ -104,7 +104,7 @@ export function createReceiptRouter(
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
-  const guard = createModuleGuard(router, deps, 'expenses');
+  const guard = createModuleGuard(router, deps);
   const path = '/expenses/:expenseId/receipts';
 
   guard('POST', `${path}/upload-url`, PERMISSIONS.OFFICE_EXPENSE_RECEIPT_UPLOAD);

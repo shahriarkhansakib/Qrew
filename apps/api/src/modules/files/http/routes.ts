@@ -31,8 +31,6 @@ import {
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
-import { createRequireModule } from '../../commerce/index.js';
-import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 import type {
   ArchiveFileUseCase,
   CancelFileUseCase,
@@ -230,7 +228,6 @@ const setRequiredFieldsRoute = createRoute({
 export interface FilesRouterDeps {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
-  readonly officeModuleRepo: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>;
   readonly getWorkflow: GetFileWorkflowUseCase;
   readonly createStage: CreateFileStageUseCase;
   readonly updateStage: UpdateFileStageUseCase;
@@ -253,8 +250,6 @@ export function createFilesRouter(deps: FilesRouterDeps) {
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
-
-  const requireOpsFiles = createRequireModule(deps.officeModuleRepo)('ops_files');
 
   const guard = (
     method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
@@ -287,7 +282,7 @@ export function createFilesRouter(deps: FilesRouterDeps) {
             authorized = true;
           });
           if (authorized) {
-            return requireOpsFiles(c, next);
+            return next();
           }
           return;
         } catch (error) {

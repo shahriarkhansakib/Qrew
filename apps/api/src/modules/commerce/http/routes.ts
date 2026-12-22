@@ -4,8 +4,6 @@ import {
   CreateFieldDefinitionRequestSchema,
   FieldDefinitionDtoSchema,
   ListFieldDefinitionsQuerySchema,
-  OfficeModuleDtoSchema,
-  OfficeModuleKeySchema,
   OfficeModulesDtoSchema,
   OfficeSummaryDtoSchema,
   UpdateFieldDefinitionRequestSchema,
@@ -23,19 +21,13 @@ import {
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
-import type { OfficeModuleRecord } from '../../tenancy/index.js';
 import type {
   CreateFieldDefinitionUseCase,
   ListFieldDefinitionsUseCase,
   RetireFieldDefinitionUseCase,
   UpdateFieldDefinitionUseCase,
 } from '../application/field-definitions.js';
-import type {
-  DisableOfficeModuleUseCase,
-  EnableOfficeModuleUseCase,
-  ListOfficeModulesUseCase,
-  OfficeDecision,
-} from '../application/office-modules.js';
+import type { ListOfficeModulesUseCase, OfficeDecision } from '../application/office-modules.js';
 import type { GetOfficeSummaryUseCase } from '../application/office-summary.js';
 import type { FieldDefinitionRecord } from '../domain/commerce.js';
 import {
@@ -46,7 +38,6 @@ import {
 const BASE = '/api/v1/tenants/{tenantId}/offices/{officeId}';
 
 const OfficeParamsSchema = z.object({ tenantId: UuidV7Schema, officeId: UuidV7Schema });
-const ModuleParamsSchema = OfficeParamsSchema.extend({ moduleKey: OfficeModuleKeySchema });
 const FieldParamsSchema = OfficeParamsSchema.extend({ fieldId: UuidV7Schema });
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
@@ -68,9 +59,9 @@ const listModulesRoute = createRoute({
   tags: ['Office modules'],
   summary: 'List every active module with its grant and enabled state for an office',
   description:
-    'Returns one entry per active module key: `granted` (the platform granted it to the office) and `enabled` (switched on, with `enabledAt` / `enabledBy`). `allowModuleToggle` says whether the tenant may enable or disable modules.',
+    'Returns one entry per active module key: `granted` (the platform granted it to the office) and `enabled` (switched on, with `enabledAt` / `enabledBy`).',
   request: { params: OfficeParamsSchema },
-  responses: { 200: json(OfficeModulesDtoSchema, 'Office modules and toggle policy'), ...errors },
+  responses: { 200: json(OfficeModulesDtoSchema, 'Office modules'), ...errors },
 });
 
 const getOfficeSummaryRoute = createRoute({
@@ -80,27 +71,6 @@ const getOfficeSummaryRoute = createRoute({
   summary: 'Read office dashboard summary counts permitted for the caller',
   request: { params: OfficeParamsSchema },
   responses: { 200: json(OfficeSummaryDtoSchema, 'Office dashboard summary'), ...errors },
-});
-
-const enableModuleRoute = createRoute({
-  method: 'put',
-  path: `${BASE}/modules/{moduleKey}`,
-  tags: ['Office modules'],
-  summary: 'Enable a module for an office',
-  request: { params: ModuleParamsSchema },
-  responses: { 200: json(OfficeModuleDtoSchema, 'Module enabled'), ...errors },
-});
-
-const disableModuleRoute = createRoute({
-  method: 'delete',
-  path: `${BASE}/modules/{moduleKey}`,
-  tags: ['Office modules'],
-  summary: 'Disable a module for an office',
-  request: { params: ModuleParamsSchema },
-  responses: {
-    200: json(z.object({ disabled: z.literal(true) }), 'Module disabled'),
-    ...errors,
-  },
 });
 
 const listFieldsRoute = createRoute({
@@ -150,14 +120,6 @@ const retireFieldRoute = createRoute({
   request: { params: FieldParamsSchema },
   responses: { 200: json(FieldDefinitionDtoSchema, 'Field retired'), ...errors },
 });
-
-function toModuleDto(record: OfficeModuleRecord) {
-  return {
-    moduleKey: record.moduleKey,
-    enabledAt: record.enabledAt.toISOString(),
-    enabledBy: record.enabledBy,
-  };
-}
 
 function toFieldDto(record: FieldDefinitionRecord) {
   return {
@@ -216,8 +178,6 @@ export function createCommerceRouter(deps: {
   readonly authorizationEngine: AuthorizationEnginePort;
   readonly getOfficeSummary: GetOfficeSummaryUseCase;
   readonly listOfficeModules: ListOfficeModulesUseCase;
-  readonly enableOfficeModule: EnableOfficeModuleUseCase;
-  readonly disableOfficeModule: DisableOfficeModuleUseCase;
   readonly listFieldDefinitions: ListFieldDefinitionsUseCase;
   readonly createFieldDefinition: CreateFieldDefinitionUseCase;
   readonly updateFieldDefinition: UpdateFieldDefinitionUseCase;
@@ -251,8 +211,6 @@ export function createCommerceRouter(deps: {
   };
 
   guard('GET', '/modules', PERMISSIONS.OFFICE_MODULE_READ);
-  guard('PUT', '/modules/:moduleKey', PERMISSIONS.OFFICE_MODULE_ENABLE);
-  guard('DELETE', '/modules/:moduleKey', PERMISSIONS.OFFICE_MODULE_DISABLE);
   guard('POST', '/field-definitions', PERMISSIONS.OFFICE_CUSTOM_FIELD_CREATE);
   guard('PATCH', '/field-definitions/:fieldId', PERMISSIONS.OFFICE_CUSTOM_FIELD_UPDATE);
   guard('POST', '/field-definitions/:fieldId/retire', PERMISSIONS.OFFICE_CUSTOM_FIELD_RETIRE);
@@ -281,8 +239,6 @@ export function createCommerceRouter(deps: {
     const view = await deps.listOfficeModules.execute({ decision });
     return c.json(
       {
-        allowModuleToggle: view.allowModuleToggle,
-        officeAdminRoleManagement: view.officeAdminRoleManagement,
         modules: view.modules.map((state) => ({
           ...state,
           enabledAt: state.enabledAt?.toISOString() ?? null,
@@ -290,20 +246,6 @@ export function createCommerceRouter(deps: {
       },
       200,
     );
-  });
-
-  router.openapi(enableModuleRoute, async (c) => {
-    const decision = c.get('authzDecision') as OfficeDecision;
-    const { moduleKey } = c.req.valid('param');
-    const record = await deps.enableOfficeModule.execute({ decision, moduleKey });
-    return c.json(toModuleDto(record), 200);
-  });
-
-  router.openapi(disableModuleRoute, async (c) => {
-    const decision = c.get('authzDecision') as OfficeDecision;
-    const { moduleKey } = c.req.valid('param');
-    await deps.disableOfficeModule.execute({ decision, moduleKey });
-    return c.json({ disabled: true as const }, 200);
   });
 
   router.route('/', createFieldListRouter(deps));

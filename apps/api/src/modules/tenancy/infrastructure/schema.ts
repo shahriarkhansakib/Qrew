@@ -28,7 +28,6 @@ export const tenants = pgTable(
       .notNull()
       .default('active'),
     planKey: text('plan_key').notNull().default('enterprise'),
-    allowModuleToggle: boolean('allow_module_toggle').notNull().default(false),
     // Brand shown on the tenant's client address (ADR-0012); the name falls back to `name`.
     displayName: text('display_name'),
     logoUrl: text('logo_url'),
@@ -54,7 +53,6 @@ export const offices = pgTable(
     status: text('status', { enum: ['active', 'archived'] })
       .notNull()
       .default('active'),
-    officeAdminRoleManagement: boolean('office_admin_role_management').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

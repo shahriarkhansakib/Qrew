@@ -11,27 +11,6 @@ const PlatformOfficeParamsSchema = z.object({
 });
 
 /**
- * Builds `requireModule(key)`. Mount it after the office-scope authorize middleware:
- * callers must be authorized before they learn whether a module is enabled.
- */
-export function createRequireModule(modules: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>) {
-  return (moduleKey: OfficeModuleKey) =>
-    createMiddleware<{ Variables: AuthzEnvVariables }>(async (c, next) => {
-      const scope = c.get('authzDecision')?.scope;
-      if (scope?.kind !== 'office') {
-        throw new InternalServerError('requireModule needs an office-scope authorization first');
-      }
-      if (!(await modules.isModuleEnabled(scope, moduleKey))) {
-        throw new ForbiddenError(
-          'MODULE_NOT_ENABLED',
-          `The ${moduleKey} module is not enabled for this office`,
-        );
-      }
-      await next();
-    });
-}
-
-/**
  * Builds `requireGrantedModule(key)` for platform office-setup routes (ADR-0011 section 5).
  * Mount it after platform-scope `authorize(...)`: the office must exist under the tenant
  * and have `moduleKey` granted (enabled and `office_config` are not checked).

@@ -73,7 +73,6 @@ export const MODULE_LABEL_DEFAULTS = {
   office_config: { nav: 'Office Config' },
   roles: { nav: 'Roles' },
   members: { nav: 'Members' },
-  custom_fields: { nav: 'Custom Fields' },
   settings: { nav: 'Settings' },
   theme: { nav: 'Theme' },
   invoice_templates: { nav: 'Invoice Templates' },
@@ -150,7 +149,6 @@ export const MODULE_LABELS_SCHEMAS = {
   office_config: NavOnlyLabelsSchema,
   roles: NavOnlyLabelsSchema,
   members: NavOnlyLabelsSchema,
-  custom_fields: NavOnlyLabelsSchema,
   settings: NavOnlyLabelsSchema,
   theme: NavOnlyLabelsSchema,
   invoice_templates: NavOnlyLabelsSchema,
@@ -274,7 +272,6 @@ export const MODULE_CONFIG_SCHEMAS: Readonly<Record<OfficeModuleKey, z.ZodType>>
   office_config: NavOnlyModuleConfigSchema,
   roles: NavOnlyModuleConfigSchema,
   members: NavOnlyModuleConfigSchema,
-  custom_fields: NavOnlyModuleConfigSchema,
   settings: NavOnlyModuleConfigSchema,
   theme: NavOnlyModuleConfigSchema,
   invoice_templates: NavOnlyModuleConfigSchema,
@@ -311,7 +308,6 @@ export const TenantLabelsMapSchema = z.strictObject({
   office_config: NavOnlyLabelsSchema.optional(),
   roles: NavOnlyLabelsSchema.optional(),
   members: NavOnlyLabelsSchema.optional(),
-  custom_fields: NavOnlyLabelsSchema.optional(),
   settings: NavOnlyLabelsSchema.optional(),
   theme: NavOnlyLabelsSchema.optional(),
   invoice_templates: NavOnlyLabelsSchema.optional(),
@@ -432,7 +428,7 @@ export type UpdateTenantLabelsRequest = z.infer<typeof UpdateTenantLabelsRequest
 export const EffectiveOfficeLabelsDtoSchema = z.object({
   tenantId: UuidV7Schema,
   officeId: UuidV7Schema,
-  labels: z.record(OfficeModuleKeySchema, z.record(z.string(), z.string())),
+  labels: z.partialRecord(OfficeModuleKeySchema, z.record(z.string(), z.string())),
   terms: EffectiveTermsSchema,
 });
 export type EffectiveOfficeLabelsDto = z.infer<typeof EffectiveOfficeLabelsDtoSchema>;
@@ -440,7 +436,7 @@ export type EffectiveOfficeLabelsDto = z.infer<typeof EffectiveOfficeLabelsDtoSc
 /** What the tenant interface reads: the tenant's module labels and structure words, over defaults. */
 export const TenantInterfaceLabelsDtoSchema = z.object({
   tenantId: UuidV7Schema,
-  labels: z.record(OfficeModuleKeySchema, z.record(z.string(), z.string())),
+  labels: z.partialRecord(OfficeModuleKeySchema, z.record(z.string(), z.string())),
   terms: EffectiveTermsSchema,
 });
 export type TenantInterfaceLabelsDto = z.infer<typeof TenantInterfaceLabelsDtoSchema>;

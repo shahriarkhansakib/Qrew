@@ -1,3 +1,4 @@
+import { ACTIVE_OFFICE_MODULE_KEYS } from '@qrew/contracts';
 import { eq } from 'drizzle-orm';
 import type { AppContainer } from '../composition/container.js';
 import {
@@ -420,6 +421,21 @@ async function ensureOfficeAssignment(
   }
 }
 
+/** An office shows nothing until its modules are granted and enabled, so demo offices get all of them. */
+async function ensureOfficeModules(
+  container: AppContainer,
+  tenantId: TenantId,
+  officeId: OfficeEntity['id'],
+): Promise<void> {
+  const office = { tenantId, officeId };
+  const { officeModuleRepo } = container;
+  await officeModuleRepo.grantTenantModules(tenantId, ACTIVE_OFFICE_MODULE_KEYS, null);
+  await officeModuleRepo.grantOfficeModules(office, ACTIVE_OFFICE_MODULE_KEYS, null);
+  for (const moduleKey of ACTIVE_OFFICE_MODULE_KEYS) {
+    await officeModuleRepo.enableModule({ ...office, moduleKey, enabledBy: null });
+  }
+}
+
 export async function seedDemoAccounts(container: AppContainer): Promise<SeedDemoResult> {
   if (container.env.NODE_ENV === 'production') {
     throw new Error('Refusing to seed demo credentials when NODE_ENV=production');
@@ -484,6 +500,10 @@ export async function seedDemoAccounts(container: AppContainer): Promise<SeedDem
     name: 'Sylhet Branch',
     slug: 'sylhet-branch',
   });
+  await ensureOfficeModules(container, acmeTenant.id, dhakaOffice.id);
+  await ensureOfficeModules(container, acmeTenant.id, chattogramOffice.id);
+  await ensureOfficeModules(container, betaTenant.id, sylhetOffice.id);
+
   // Layer 3: Tenant-Local Office Members (no universal user rows created!)
   const acmePortalRole = await ensureOfficePortalRole(container, acmeDecision, acmeTenant.id);
   const betaPortalRole = await ensureOfficePortalRole(container, betaDecision, betaTenant.id);

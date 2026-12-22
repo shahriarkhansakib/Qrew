@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
+import { setOfficeModule } from '../helpers/office-modules.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
@@ -87,12 +88,14 @@ describe('Customers', () => {
     const cookie = jar.toHeader();
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
-    await harness.container.officeModuleRepo.updateTenantAllowModuleToggle(
-      asTenantId(tenant.id),
-      true,
-    );
     for (const { id } of [north, south]) {
-      for (const moduleKey of ['products', 'clients', 'office_config'] as const) {
+      for (const moduleKey of [
+        'products',
+        'inventory',
+        'orders',
+        'clients',
+        'office_config',
+      ] as const) {
         await harness.container.officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),
           officeId: asOfficeId(id),
@@ -250,8 +253,7 @@ describe('Customers', () => {
 
     it('gates /customers on clients even when products is disabled', async () => {
       const { cookie, shop, office, north } = await seedShop('acme');
-      const off = await request(cookie, 'DELETE', `${office(north.id)}/modules/products`);
-      expect(off.status).toBe(200);
+      await setOfficeModule(harness, office(north.id), 'products', false);
 
       const created = await createCustomer(cookie, shop);
       expect(await listNames(cookie, shop)).toEqual(['Rahim Uddin']);
@@ -309,18 +311,10 @@ describe('Customers', () => {
       const { cookie, shop, office, north } = await seedShop('acme');
       const created = await createCustomer(cookie, shop);
 
-      expect((await request(cookie, 'DELETE', `${office(north.id)}/modules/clients`)).status).toBe(
-        200,
-      );
-      await expectError(
-        await request(cookie, 'GET', `${shop}/customers`),
-        403,
-        'MODULE_NOT_ENABLED',
-      );
+      await setOfficeModule(harness, office(north.id), 'clients', false);
+      await expectError(await request(cookie, 'GET', `${shop}/customers`), 403, 'MODULE_DISABLED');
 
-      expect((await request(cookie, 'PUT', `${office(north.id)}/modules/clients`)).status).toBe(
-        200,
-      );
+      await setOfficeModule(harness, office(north.id), 'clients', true);
       expect(await listNames(cookie, shop)).toEqual(['Rahim Uddin']);
       const read = await request(cookie, 'GET', `${shop}/customers/${created.id}`);
       expect(read.status).toBe(200);
@@ -435,12 +429,7 @@ describe('Customers', () => {
       const member = await seedMember(acme, 'north-only', readerRole.id);
       expect((await request(member, 'GET', `${acme.otherShop}/customers`)).status).toBe(403);
 
-      const off = await request(
-        acme.cookie,
-        'DELETE',
-        `${acme.office(acme.north.id)}/modules/clients`,
-      );
-      expect(off.status).toBe(200);
+      await setOfficeModule(harness, acme.office(acme.north.id), 'clients', false);
       for (const [method, suffix, body] of [
         ['GET', '', undefined],
         ['GET', `/${created.id}`, undefined],
@@ -451,7 +440,7 @@ describe('Customers', () => {
         await expectError(
           await request(acme.cookie, method, `${acme.shop}/customers${suffix}`, body),
           403,
-          'MODULE_NOT_ENABLED',
+          'MODULE_DISABLED',
         );
       }
 

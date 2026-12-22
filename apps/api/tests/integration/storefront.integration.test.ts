@@ -151,7 +151,14 @@ describe('Storefront API', () => {
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
     for (const { id } of [main, branch]) {
-      for (const moduleKey of ['products', 'clients', 'office_config'] as const) {
+      for (const moduleKey of [
+        'products',
+        'inventory',
+        'orders',
+        'clients',
+        'channels',
+        'office_config',
+      ] as const) {
         await harness.container.officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),
           officeId: asOfficeId(id),
@@ -617,12 +624,14 @@ describe('Storefront API', () => {
       await harness.container.db
         .insert(officeSettings)
         .values({ tenantId: tenant.id, officeId: office.id, currency: 'BDT' });
-      await officeModuleRepo.enableModule({
-        tenantId,
-        officeId: asOfficeId(office.id),
-        moduleKey: 'products',
-        enabledBy: null,
-      });
+      for (const moduleKey of ['products', 'channels'] as const) {
+        await officeModuleRepo.enableModule({
+          tenantId,
+          officeId: asOfficeId(office.id),
+          moduleKey,
+          enabledBy: null,
+        });
+      }
       const { channels } = await cli(
         'create',
         '--tenant-slug',
@@ -666,11 +675,11 @@ describe('Storefront API', () => {
       );
     });
 
-    it('refuses a store that is suspended or has commerce switched off', async () => {
+    it('refuses a store that is suspended or has its channels module switched off', async () => {
       const { tenantId, mainId, site } = await seedShop();
       await harness.container.officeModuleRepo.disableModule(
         { tenantId, officeId: mainId },
-        'products',
+        'channels',
       );
       await expectError(await store(site.publishableKey, '/catalog'), 403, 'MODULE_NOT_ENABLED');
 

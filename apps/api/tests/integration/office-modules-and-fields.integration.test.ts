@@ -3,24 +3,16 @@ import {
   AccessSnapshotDtoSchema,
   ApiErrorSchema,
   FieldDefinitionDtoSchema,
-  OfficeModuleDtoSchema,
   OfficeModulesDtoSchema,
   RESERVED_OFFICE_MODULE_KEYS,
 } from '@qrew/contracts';
-import { Hono } from 'hono';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import ecommerceTemplate from '../../src/cli/templates/ecommerce-basic.json' with { type: 'json' };
 import { asUserId } from '../../src/modules/authn/index.js';
-import {
-  type AuthzEnvVariables,
-  asOfficeId,
-  asTenantId,
-  createAuthorizeActorMiddleware,
-  PERMISSIONS,
-} from '../../src/modules/authz/index.js';
-import { createRequireModule, validateCustomFields } from '../../src/modules/commerce/index.js';
+import { asOfficeId, asTenantId, PERMISSIONS } from '../../src/modules/authz/index.js';
+import { validateCustomFields } from '../../src/modules/commerce/index.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
-import { AppError } from '../../src/shared/errors.js';
+import { setOfficeModule } from '../helpers/office-modules.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
@@ -92,16 +84,23 @@ describe('Office modules and custom field definitions', () => {
       name: 'South',
       slug: 'south',
     });
-    await officeModuleRepo.updateTenantAllowModuleToggle(asTenantId(tenant.id), true);
     await officeModuleRepo.grantTenantModules(
       asTenantId(tenant.id),
-      ['products', 'office_config'],
+      ['products', 'clients', 'office_config'],
       null,
     );
     for (const officeId of [north.id, south.id]) {
       const scope = { tenantId: asTenantId(tenant.id), officeId: asOfficeId(officeId) };
-      await officeModuleRepo.grantOfficeModules(scope, ['products', 'office_config'], null);
-      await officeModuleRepo.enableOfficeModules(scope, ['office_config'], null);
+      await officeModuleRepo.grantOfficeModules(
+        scope,
+        ['products', 'clients', 'office_config'],
+        null,
+      );
+      await officeModuleRepo.enableOfficeModules(
+        scope,
+        ['products', 'clients', 'office_config'],
+        null,
+      );
     }
     const base = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
     return { roles, tenant, north, south, base };
@@ -258,11 +257,6 @@ describe('Office modules and custom field definitions', () => {
     return OfficeModulesDtoSchema.parse(await res.json());
   }
 
-  /** The modules switched on for the office. */
-  async function listModules(cookie: string, base: string) {
-    return (await getModules(cookie, base)).modules.filter((state) => state.enabled);
-  }
-
   async function auditActions(tenantId: string): Promise<string[]> {
     const logs = await harness.container.authzRepo.listAuditLogs({
       tenantId: asTenantId(tenantId),
@@ -270,72 +264,43 @@ describe('Office modules and custom field definitions', () => {
     return logs.map((log) => log.action).sort();
   }
 
-  /** No commerce route exists yet (#13), so the middleware is exercised on a probe route. */
-  function commerceProbe(tenantId: string, officeId: string) {
-    const { authorizationEngine, actorSessionResolver, officeModuleRepo } = harness.container;
-    const probe = new Hono<{ Variables: AuthzEnvVariables }>();
-    probe.onError((err, c) => {
-      if (!(err instanceof AppError)) throw err;
-      return c.json(
-        { error: { code: err.code, message: err.message, requestId: 'probe' } },
-        err.statusCode as 403,
-      );
-    });
-    probe.get(
-      '/probe',
-      createAuthorizeActorMiddleware(
-        authorizationEngine,
-        actorSessionResolver,
-        () => ({
-          kind: 'office',
-          tenantId: asTenantId(tenantId),
-          officeId: asOfficeId(officeId),
-        }),
-        PERMISSIONS.OFFICE_CUSTOM_FIELD_READ,
-      ),
-      createRequireModule(officeModuleRepo)('products'),
-      (c) => c.text('ok'),
-    );
-    return (cookie: string) => probe.request('/probe', { headers: { cookie } });
-  }
-
   describe('happy paths', () => {
-    it('enables and disables commerce, gating routes and the access snapshot', async () => {
-      const { cookie, base, north, south, tenant, membershipId } = await seedOwner('acme');
-      const probe = commerceProbe(tenant.id, north.id);
-      await expectError(await probe(cookie), 403, 'MODULE_NOT_ENABLED');
+    it('gates routes and the access snapshot as the platform switches a module', async () => {
+      const { cookie, base, north, south } = await seedOwner('acme');
+      const fields = () =>
+        request(cookie, 'GET', `${base(north.id)}/field-definitions?entity=product`);
+      const entitlements = async () => {
+        const res = await request(cookie, 'GET', '/api/v1/me/access');
+        const snapshot = AccessSnapshotDtoSchema.parse(await res.json());
+        return Object.fromEntries(snapshot.entitlements.map((e) => [e.officeId, e.modules]));
+      };
+      const all = ['clients', 'office_config', 'products'];
 
-      const enabled = await request(cookie, 'PUT', `${base(north.id)}/modules/products`);
-      expect(enabled.status).toBe(200);
-      expect(OfficeModuleDtoSchema.parse(await enabled.json())).toMatchObject({
-        moduleKey: 'products',
-        enabledBy: membershipId,
+      expect((await fields()).status).toBe(200);
+      expect(await entitlements()).toEqual({ [north.id]: all, [south.id]: all });
+
+      await setOfficeModule(harness, base(north.id), 'products', false);
+      await expectError(await fields(), 403, 'MODULE_DISABLED');
+      expect(await entitlements()).toEqual({
+        [north.id]: ['clients', 'office_config'],
+        [south.id]: all,
       });
-      expect(await listModules(cookie, base(north.id))).toHaveLength(2);
-      expect(await listModules(cookie, base(south.id))).toHaveLength(1);
-      expect((await probe(cookie)).status).toBe(200);
 
-      const snapshot = AccessSnapshotDtoSchema.parse(
-        await (await request(cookie, 'GET', '/api/v1/me/access')).json(),
-      );
-      expect(Object.fromEntries(snapshot.entitlements.map((e) => [e.officeId, e.modules]))).toEqual(
-        { [north.id]: ['office_config', 'products'], [south.id]: ['office_config'] },
-      );
-
-      const disabled = await request(cookie, 'DELETE', `${base(north.id)}/modules/products`);
-      expect(disabled.status).toBe(200);
-      expect((await listModules(cookie, base(north.id))).map((m) => m.moduleKey)).toEqual([
-        'office_config',
-      ]);
-      await expectError(await probe(cookie), 403, 'MODULE_NOT_ENABLED');
+      await setOfficeModule(harness, base(north.id), 'products', true);
+      expect((await fields()).status).toBe(200);
     });
 
     it('reports a granted and enabled module with who enabled it and when', async () => {
-      const { cookie, base, north, membershipId } = await seedOwner('acme');
-      await request(cookie, 'PUT', `${base(north.id)}/modules/products`);
+      const { cookie, base, north, tenant, membershipId } = await seedOwner('acme');
+      const scope = { tenantId: asTenantId(tenant.id), officeId: asOfficeId(north.id) };
+      await setOfficeModule(harness, base(north.id), 'products', false);
+      await harness.container.officeModuleRepo.enableModule({
+        ...scope,
+        moduleKey: 'products',
+        enabledBy: membershipId,
+      });
 
-      const { allowModuleToggle, modules } = await getModules(cookie, base(north.id));
-      expect(allowModuleToggle).toBe(true);
+      const { modules } = await getModules(cookie, base(north.id));
       expect(modules.map((state) => state.moduleKey)).toEqual([...ACTIVE_OFFICE_MODULE_KEYS]);
       const products = modules.find((state) => state.moduleKey === 'products');
       expect(products).toMatchObject({ granted: true, enabled: true, enabledBy: membershipId });
@@ -344,6 +309,7 @@ describe('Office modules and custom field definitions', () => {
 
     it('reports a granted module that is switched off', async () => {
       const { cookie, base, north } = await seedOwner('acme');
+      await setOfficeModule(harness, base(north.id), 'products', false);
 
       const { modules } = await getModules(cookie, base(north.id));
       expect(modules.find((state) => state.moduleKey === 'products')).toEqual({
@@ -477,34 +443,12 @@ describe('Office modules and custom field definitions', () => {
       );
     });
 
-    it('reports allowModuleToggle false for a tenant that may not toggle', async () => {
-      const { cookie, base, north, tenant } = await seedOwner('acme');
-      await request(cookie, 'PUT', `${base(north.id)}/modules/products`);
-      await harness.container.officeModuleRepo.updateTenantAllowModuleToggle(
-        asTenantId(tenant.id),
-        false,
-      );
-
-      const { allowModuleToggle, modules } = await getModules(cookie, base(north.id));
-      expect(allowModuleToggle).toBe(false);
-      expect(modules.find((state) => state.moduleKey === 'products')).toMatchObject({
-        granted: true,
-        enabled: true,
-      });
-      await expectError(
-        await request(cookie, 'DELETE', `${base(north.id)}/modules/products`),
-        403,
-        'MODULE_TOGGLE_DISABLED',
-      );
-    });
-
     it('scopes the state to the requested office', async () => {
       const { cookie, base, north, south, tenant } = await seedOwner('acme');
       await harness.container.officeModuleRepo.revokeOfficeModules(
         { tenantId: asTenantId(tenant.id), officeId: asOfficeId(south.id) },
         ['products'],
       );
-      await request(cookie, 'PUT', `${base(north.id)}/modules/products`);
 
       const northProducts = (await getModules(cookie, base(north.id))).modules.find(
         (state) => state.moduleKey === 'products',
@@ -514,20 +458,6 @@ describe('Office modules and custom field definitions', () => {
       );
       expect(northProducts).toMatchObject({ granted: true, enabled: true });
       expect(southProducts).toMatchObject({ granted: false, enabled: false });
-    });
-
-    it('treats repeated enable and disable as no-ops with one audit event each', async () => {
-      const { cookie, base, north, tenant } = await seedOwner('acme');
-      const path = `${base(north.id)}/modules/products`;
-
-      for (const method of ['PUT', 'PUT', 'DELETE', 'DELETE'] as const) {
-        expect((await request(cookie, method, path)).status).toBe(200);
-      }
-
-      expect(await auditActions(tenant.id)).toEqual([
-        'office.module.disabled',
-        'office.module.enabled',
-      ]);
     });
 
     it('writes one audit event per field change, also when retired twice', async () => {
@@ -570,13 +500,10 @@ describe('Office modules and custom field definitions', () => {
       });
       const cookie = 'qrew_member_session=portal-admin';
 
-      const enabled = await request(cookie, 'PUT', `${base(north.id)}/modules/products`);
-      expect(enabled.status).toBe(200);
-      expect(OfficeModuleDtoSchema.parse(await enabled.json()).enabledBy).toBe(membership.id);
       await createField(cookie, base(north.id), {});
 
       const logs = await authzRepo.listAuditLogs({ tenantId: asTenantId(tenant.id) });
-      expect(logs).toHaveLength(2);
+      expect(logs).toHaveLength(1);
       for (const log of logs) {
         expect(log.actorUserId).toBeNull();
         expect(log.metadata.actorMembershipId).toBe(membership.id);
@@ -592,17 +519,11 @@ describe('Office modules and custom field definitions', () => {
           label: 'Size',
           type: 'text',
         });
-      const enable = () => request(cookie, 'PUT', `${base(north.id)}/modules/products`);
 
       const created = await Promise.all([create(), create()]);
       expect(created.map((res) => res.status).sort()).toEqual([201, 409]);
-      const enabled = await Promise.all([enable(), enable()]);
-      expect(enabled.map((res) => res.status)).toEqual([200, 200]);
 
-      expect(await auditActions(tenant.id)).toEqual([
-        'office.custom_field.created',
-        'office.module.enabled',
-      ]);
+      expect(await auditActions(tenant.id)).toEqual(['office.custom_field.created']);
     });
 
     it('lets an office member on a tenant portal read definitions but not change them', async () => {
@@ -619,11 +540,6 @@ describe('Office modules and custom field definitions', () => {
           label: 'Size',
           type: 'text',
         }),
-        403,
-        'FORBIDDEN',
-      );
-      await expectError(
-        await request(member, 'PUT', `${north}/modules/products`),
         403,
         'FORBIDDEN',
       );
@@ -674,6 +590,28 @@ describe('Office modules and custom field definitions', () => {
   });
 
   describe('error cases', () => {
+    it('refuses fields of an entity whose module is off', async () => {
+      const { cookie, shop } = await seedFieldPerEntity('clientsoff');
+      await setOfficeModule(harness, shop, 'clients', false);
+
+      expect(entitiesOf(await listFields(cookie, shop))).toEqual(['product', 'variant']);
+      await expectError(
+        await request(cookie, 'GET', `${shop}/field-definitions?entity=customer`),
+        403,
+        'MODULE_DISABLED',
+      );
+      await expectError(
+        await request(cookie, 'POST', `${shop}/field-definitions`, {
+          entity: 'customer',
+          key: 'area',
+          label: 'Area',
+          type: 'text',
+        }),
+        403,
+        'MODULE_DISABLED',
+      );
+    });
+
     it("answers 403 for another tenant's office modules", async () => {
       const acme = await seedOwner('acme');
       const rival = await seedOwner('rival');
@@ -732,11 +670,6 @@ describe('Office modules and custom field definitions', () => {
           'VALIDATION_ERROR',
         );
       }
-      await expectError(
-        await request(cookie, 'PUT', `${base(north.id)}/modules/payroll`),
-        422,
-        'VALIDATION_ERROR',
-      );
     });
 
     it("answers 404 for another office's definition and 403 across tenants", async () => {
@@ -815,11 +748,6 @@ describe('Office modules and custom field definitions', () => {
       await expectError(await request('', 'GET', `${base(north.id)}/modules`), 401, 'UNAUTHORIZED');
       await expectError(
         await request('', 'GET', `${base(north.id)}/field-definitions`),
-        401,
-        'UNAUTHORIZED',
-      );
-      await expectError(
-        await request('', 'PUT', `${base(north.id)}/modules/products`),
         401,
         'UNAUTHORIZED',
       );

@@ -2,11 +2,9 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import {
   ApiErrorSchema,
   EffectiveOfficeLabelsDtoSchema,
-  OfficeConfigSettingsDtoSchema,
   OfficeModuleConfigDtoSchema,
   OfficeModuleKeySchema,
   TenantInterfaceLabelsDtoSchema,
-  UpdateOfficeConfigSettingsRequestSchema,
   UpdateOfficeModuleConfigRequestSchema,
   UuidV7Schema,
 } from '@qrew/contracts';
@@ -26,13 +24,9 @@ import type {
   GetEffectiveOfficeLabelsUseCase,
   GetOfficeModuleConfigUseCase,
   GetTenantInterfaceLabelsUseCase,
+  OfficeConfigDecision,
   UpdateOfficeModuleConfigUseCase,
 } from '../application/module-config.js';
-import type {
-  GetOfficeConfigSettingsUseCase,
-  OfficeConfigDecision,
-  UpdateOfficeConfigSettingsUseCase,
-} from '../application/office-config-settings.js';
 
 const OfficeParamsSchema = z.object({
   tenantId: UuidV7Schema,
@@ -61,55 +55,6 @@ const getTenantInterfaceLabelsRoute = createRoute({
       description: 'Unauthorized',
     },
     403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
-  },
-});
-
-const getOfficeConfigSettingsRoute = createRoute({
-  method: 'get',
-  path: '/api/v1/tenants/{tenantId}/offices/{officeId}/config/settings',
-  tags: ['Office Config'],
-  summary: 'Read Office Configuration Center settings for an office',
-  request: { params: OfficeParamsSchema },
-  responses: {
-    200: {
-      content: { 'application/json': { schema: OfficeConfigSettingsDtoSchema } },
-      description: 'Office config settings',
-    },
-    401: {
-      content: { 'application/json': { schema: ApiErrorSchema } },
-      description: 'Unauthorized',
-    },
-    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
-    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
-  },
-});
-
-const updateOfficeConfigSettingsRoute = createRoute({
-  method: 'patch',
-  path: '/api/v1/tenants/{tenantId}/offices/{officeId}/config/settings',
-  tags: ['Office Config'],
-  summary: 'Update Office Configuration Center settings for an office',
-  request: {
-    params: OfficeParamsSchema,
-    body: {
-      content: { 'application/json': { schema: UpdateOfficeConfigSettingsRequestSchema } },
-    },
-  },
-  responses: {
-    200: {
-      content: { 'application/json': { schema: OfficeConfigSettingsDtoSchema } },
-      description: 'Updated office config settings',
-    },
-    401: {
-      content: { 'application/json': { schema: ApiErrorSchema } },
-      description: 'Unauthorized',
-    },
-    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
-    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
-    422: {
-      content: { 'application/json': { schema: ApiErrorSchema } },
-      description: 'Validation error',
-    },
   },
 });
 
@@ -194,8 +139,6 @@ const getEffectiveOfficeLabelsRoute = createRoute({
 export interface OfficeConfigRouterDeps {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
-  readonly getOfficeConfigSettings: GetOfficeConfigSettingsUseCase;
-  readonly updateOfficeConfigSettings: UpdateOfficeConfigSettingsUseCase;
   readonly getOfficeModuleConfig: GetOfficeModuleConfigUseCase;
   readonly updateOfficeModuleConfig: UpdateOfficeModuleConfigUseCase;
   readonly getEffectiveOfficeLabels: GetEffectiveOfficeLabelsUseCase;
@@ -228,7 +171,6 @@ export function createOfficeConfigRouter(
     )(c, next);
   };
 
-  router.use('/api/v1/tenants/:tenantId/offices/:officeId/config/settings', guardOfficeSettings);
   router.use(
     '/api/v1/tenants/:tenantId/offices/:officeId/modules/:moduleKey/config',
     guardOfficeSettings,
@@ -247,23 +189,6 @@ export function createOfficeConfigRouter(
     return createRequireActorForTenantMiddleware(deps.actorSessionResolver, () =>
       asTenantId(parsed.data.tenantId),
     )(c, next);
-  });
-
-  router.openapi(getOfficeConfigSettingsRoute, async (c) => {
-    const decision = c.get('authzDecision') as OfficeConfigDecision;
-    return c.json(await deps.getOfficeConfigSettings.execute({ decision }), 200);
-  });
-
-  router.openapi(updateOfficeConfigSettingsRoute, async (c) => {
-    const decision = c.get('authzDecision') as OfficeConfigDecision;
-    const body = c.req.valid('json');
-    return c.json(
-      await deps.updateOfficeConfigSettings.execute({
-        decision,
-        officeAdminRoleManagement: body.officeAdminRoleManagement,
-      }),
-      200,
-    );
   });
 
   router.openapi(getOfficeModuleConfigRoute, async (c) => {

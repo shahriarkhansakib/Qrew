@@ -14,7 +14,6 @@ export interface OfficeModuleRecord extends OfficeModuleRef {
 }
 
 export interface TenantModuleConfigRecord {
-  readonly allowModuleToggle: boolean;
   readonly granted: readonly OfficeModuleKey[];
 }
 
@@ -63,11 +62,6 @@ export interface OfficeModuleRepositoryPort {
     tenantId: TenantId,
     tx?: TransactionContext,
   ): Promise<TenantModuleConfigRecord | null>;
-  updateTenantAllowModuleToggle(
-    tenantId: TenantId,
-    allowModuleToggle: boolean,
-    tx?: TransactionContext,
-  ): Promise<void>;
   grantTenantModules(
     tenantId: TenantId,
     moduleKeys: readonly OfficeModuleKey[],
@@ -105,32 +99,10 @@ export interface OfficeModuleRepositoryPort {
     moduleKeys: readonly OfficeModuleKey[],
     tx?: TransactionContext,
   ): Promise<void>;
-  isTenantModuleToggleAllowed(tenantId: TenantId, tx?: TransactionContext): Promise<boolean>;
-  hasOfficeModuleGrant(
-    office: OfficeModuleRef,
-    moduleKey: OfficeModuleKey,
-    tx?: TransactionContext,
-  ): Promise<boolean>;
   lockTenant(tenantId: TenantId, tx: TransactionContext): Promise<boolean>;
   listOfficeGrantsForModules(
     tenantId: TenantId,
     moduleKeys: readonly OfficeModuleKey[],
     tx?: TransactionContext,
   ): Promise<readonly { readonly officeId: OfficeId; readonly moduleKey: OfficeModuleKey }[]>;
-  isOfficeAdminRoleManagementEnabled(
-    office: OfficeModuleRef,
-    tx?: TransactionContext,
-  ): Promise<boolean>;
-  findOfficeAdminRoleManagement(
-    office: OfficeModuleRef,
-    tx?: TransactionContext,
-  ): Promise<boolean | null>;
-  listOfficeAdminRoleManagementByTenant(
-    tenantId: TenantId,
-  ): Promise<ReadonlyMap<OfficeId, boolean>>;
-  updateOfficeAdminRoleManagement(
-    office: OfficeModuleRef,
-    enabled: boolean,
-    tx?: TransactionContext,
-  ): Promise<boolean>;
 }

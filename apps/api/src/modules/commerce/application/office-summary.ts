@@ -20,7 +20,10 @@ export class GetOfficeSummaryUseCase {
       'getOfficeOrderSummary' | 'countLowStockVariants'
     >,
     private readonly authzRepo: Pick<AuthzRepositoryPort, 'findRolesWithPermissionsByIds'>,
-    private readonly authorizationEngine: Pick<AuthorizationEnginePort, 'assertCustomerPrincipal'>,
+    private readonly authorizationEngine: Pick<
+      AuthorizationEnginePort,
+      'assertCustomerPrincipal' | 'isModuleUsable'
+    >,
     private readonly membershipLookup: Pick<
       TenantScopeMembershipLookupPort,
       'findActiveOfficeAccess' | 'findActiveOfficeAccessByMembership'
@@ -48,15 +51,20 @@ export class GetOfficeSummaryUseCase {
     const permissions = new Set(uniqueRoleIds.flatMap((id) => rolesMap.get(id)?.permissions ?? []));
 
     const canReadOffice = permissions.has(PERMISSIONS.OFFICE_PROFILE_READ);
-    const canReadOrders = permissions.has(PERMISSIONS.OFFICE_COMMERCE_ORDER_READ);
-    const canReadStock = permissions.has(PERMISSIONS.OFFICE_COMMERCE_STOCK_READ);
+    const officeRef = { tenantId: input.tenantId, officeId: input.officeId };
+    // A count shows only with the permission and its module.
+    const canReadOrders =
+      permissions.has(PERMISSIONS.OFFICE_COMMERCE_ORDER_READ) &&
+      (await this.authorizationEngine.isModuleUsable(officeRef, 'orders'));
+    const canReadStock =
+      permissions.has(PERMISSIONS.OFFICE_COMMERCE_STOCK_READ) &&
+      (await this.authorizationEngine.isModuleUsable(officeRef, 'inventory'));
 
     if (!canReadOffice && !canReadOrders && !canReadStock) {
       throw new ForbiddenError('FORBIDDEN', 'Insufficient office permissions');
     }
 
     const { timeZone, start, end } = getDayBoundsUtc(input.now ?? new Date());
-    const officeRef = { tenantId: input.tenantId, officeId: input.officeId };
 
     const [orderSummary, lowStockVariantCount] = await Promise.all([
       canReadOrders

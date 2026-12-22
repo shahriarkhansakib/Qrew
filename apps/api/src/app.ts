@@ -65,6 +65,7 @@ import {
 import { AppError, BadRequestError, PayloadTooLargeError } from './shared/errors.js';
 import { openApiDefaultHook } from './shared/openapi.js';
 import { rejectNulCharacters } from './shared/reject-nul-characters.js';
+import { runWithRequestCache } from './shared/request-cache.js';
 
 /** Larger than any JSON payload the API accepts. */
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -158,6 +159,8 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
   });
 
   app.use('*', requestId());
+  // Module lookups are loaded once per request (`shared/request-cache.ts`).
+  app.use('*', (_c, next) => runWithRequestCache(next));
   app.use('*', async (c, next) => {
     await next();
     if (c.res.status !== 500) return;
@@ -450,8 +453,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       authorizationEngine: container.authorizationEngine,
       getOfficeSummary: container.getOfficeSummary,
       listOfficeModules: container.listOfficeModules,
-      enableOfficeModule: container.enableOfficeModule,
-      disableOfficeModule: container.disableOfficeModule,
       listFieldDefinitions: container.listFieldDefinitions,
       createFieldDefinition: container.createFieldDefinition,
       updateFieldDefinition: container.updateFieldDefinition,
@@ -463,7 +464,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createProductRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
-      officeModuleRepo: container.officeModuleRepo,
       listProducts: container.listProducts,
       getProduct: container.getProduct,
       createProduct: container.createProduct,
@@ -479,7 +479,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createProductImageRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
-      officeModuleRepo: container.officeModuleRepo,
       requestImageUpload: container.requestImageUpload,
       confirmProductImage: container.confirmProductImage,
       reorderProductImages: container.reorderProductImages,
@@ -492,7 +491,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createCustomerRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
-      officeModuleRepo: container.officeModuleRepo,
       listCustomers: container.listCustomers,
       getCustomer: container.getCustomer,
       createCustomer: container.createCustomer,
@@ -505,7 +503,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createFilesRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
-      officeModuleRepo: container.officeModuleRepo,
       getWorkflow: container.getFileWorkflow,
       createStage: container.createFileStage,
       updateStage: container.updateFileStage,
@@ -529,7 +526,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createInvoiceTemplatesRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
-      officeModuleRepo: container.officeModuleRepo,
       invoiceTemplates: container.invoiceTemplates,
     }),
   );
@@ -538,7 +534,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createOrderRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
-      officeModuleRepo: container.officeModuleRepo,
       listOrders: container.listOrders,
       getOrder: container.getOrder,
       createOrder: container.createOrder,
@@ -558,7 +553,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createFinancesRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
-      officeModuleRepo: container.officeModuleRepo,
       getClientLedger: container.getClientLedger,
       recordPayment: container.recordPayment,
       voidPayment: container.voidPayment,
@@ -578,7 +572,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createStockRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
-      officeModuleRepo: container.officeModuleRepo,
       adjustStock: container.adjustStock,
       receiveStock: container.receiveStock,
       listStockMovements: container.listStockMovements,
@@ -590,7 +583,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createInvoicesRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
-      officeModuleRepo: container.officeModuleRepo,
       ...container.invoices,
     }),
   );
@@ -607,7 +599,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createAnalyticsRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
-      officeModuleRepo: container.officeModuleRepo,
       getCommerceAnalytics: container.getCommerceAnalytics,
     }),
   );
@@ -737,8 +728,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createOfficeConfigRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
-      getOfficeConfigSettings: container.getOfficeConfigSettings,
-      updateOfficeConfigSettings: container.updateOfficeConfigSettings,
       getOfficeModuleConfig: container.getOfficeModuleConfig,
       updateOfficeModuleConfig: container.updateOfficeModuleConfig,
       getEffectiveOfficeLabels: container.getEffectiveOfficeLabels,

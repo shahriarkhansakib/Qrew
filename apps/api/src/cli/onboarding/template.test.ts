@@ -37,7 +37,6 @@ describe('Onboarding templates', () => {
         'office_config',
         'roles',
         'members',
-        'custom_fields',
         'settings',
       ]);
       expect(template.roles.map((r) => r.name)).toEqual([

@@ -751,7 +751,7 @@ describe('Wallets and expenses', () => {
         'expenses',
       );
       const off = await request(s.admin.cookie, 'GET', `${s.base}/expense-categories`);
-      await expectError(off, 403, 'MODULE_NOT_ENABLED');
+      await expectError(off, 403, 'MODULE_DISABLED');
     });
   });
 

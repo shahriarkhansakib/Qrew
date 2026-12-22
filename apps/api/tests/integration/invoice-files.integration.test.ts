@@ -617,7 +617,7 @@ describe('invoices of a file', () => {
         .where(
           and(eq(officeModules.officeId, world.officeId), eq(officeModules.moduleKey, 'ops_files')),
         );
-      await expectError(await create(world), 403, 'MODULE_NOT_ENABLED');
+      await expectError(await create(world), 403, 'MODULE_DISABLED');
     });
 
     it('refuses file values in a general template and a general invoice', async () => {

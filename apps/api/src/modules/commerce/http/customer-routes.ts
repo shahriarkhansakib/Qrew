@@ -101,7 +101,7 @@ export function createCustomerRouter(
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
-  const guard = createCommerceGuard(router, deps, 'clients');
+  const guard = createCommerceGuard(router, deps);
 
   guard('GET', '/customers', PERMISSIONS.OFFICE_CLIENT_READ);
   guard('GET', '/customers/:customerId', PERMISSIONS.OFFICE_CLIENT_READ);

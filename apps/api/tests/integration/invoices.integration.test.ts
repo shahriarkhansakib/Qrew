@@ -483,7 +483,7 @@ describe('draft invoices API', () => {
         404,
         'INVOICE_TEMPLATE_NOT_FOUND',
       );
-      await expectError(await post(world.closedUrl, { templateId }), 403, 'MODULE_NOT_ENABLED');
+      await expectError(await post(world.closedUrl, { templateId }), 403, 'MODULE_DISABLED');
 
       const draft = await create(world);
       await expectError(

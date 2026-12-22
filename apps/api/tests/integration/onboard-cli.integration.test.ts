@@ -20,7 +20,6 @@ const EXPECTED_ECOMMERCE_MODULES = [
   'office_config',
   'roles',
   'members',
-  'custom_fields',
   'settings',
 ] as const;
 

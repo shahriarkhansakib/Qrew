@@ -15,6 +15,7 @@ import {
   orders,
 } from '../../src/modules/commerce/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
+import { setOfficeModule } from '../helpers/office-modules.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
@@ -112,12 +113,14 @@ describe('Commerce analytics endpoint', () => {
       });
     }
 
-    await harness.container.officeModuleRepo.updateTenantAllowModuleToggle(
-      asTenantId(tenant.id),
-      true,
-    );
     for (const office of [north, south]) {
-      for (const moduleKey of ['products', 'clients', 'office_config'] as const) {
+      for (const moduleKey of [
+        'products',
+        'inventory',
+        'orders',
+        'clients',
+        'office_config',
+      ] as const) {
         await harness.container.officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),
           officeId: asOfficeId(office.id),
@@ -691,7 +694,7 @@ describe('Commerce analytics endpoint', () => {
       await expectError(isoDatetime, 422, 'VALIDATION_ERROR');
     });
 
-    it('enforces 401 unauthenticated, 403 missing permissions, and 403 MODULE_NOT_ENABLED', async () => {
+    it('enforces 401 unauthenticated, 403 missing permissions, and 403 MODULE_DISABLED', async () => {
       const { tenant, north, ownerCookie } = await seedShop('analytics-authz');
       const base = `/api/v1/tenants/${tenant.id}/offices/${north.id}/commerce/analytics`;
 
@@ -716,13 +719,13 @@ describe('Commerce analytics endpoint', () => {
       });
       await expectError(await request(onlyStockRead, 'GET', base), 403, 'FORBIDDEN');
 
-      const disableRes = await request(
-        ownerCookie,
-        'DELETE',
-        `/api/v1/tenants/${tenant.id}/offices/${north.id}/modules/products`,
+      await setOfficeModule(
+        harness,
+        `/api/v1/tenants/${tenant.id}/offices/${north.id}`,
+        'orders',
+        false,
       );
-      expect(disableRes.status).toBe(200);
-      await expectError(await request(ownerCookie, 'GET', base), 403, 'MODULE_NOT_ENABLED');
+      await expectError(await request(ownerCookie, 'GET', base), 403, 'MODULE_DISABLED');
     });
   });
 

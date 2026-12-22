@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
+import { setOfficeModule } from '../helpers/office-modules.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
@@ -107,12 +108,8 @@ describe('Products and variants', () => {
     const cookie = jar.toHeader();
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
-    await harness.container.officeModuleRepo.updateTenantAllowModuleToggle(
-      asTenantId(tenant.id),
-      true,
-    );
     for (const { id } of [north, south]) {
-      for (const moduleKey of ['products', 'office_config'] as const) {
+      for (const moduleKey of ['products', 'inventory', 'office_config'] as const) {
         await harness.container.officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),
           officeId: asOfficeId(id),
@@ -621,15 +618,8 @@ describe('Products and variants', () => {
       const { cookie, shop, office, north } = await seedShop('acme');
       await expectError(await request('', 'GET', `${shop}/products`), 401, 'UNAUTHORIZED');
 
-      await harness.app.request(`${office(north.id)}/modules/products`, {
-        method: 'DELETE',
-        headers: { cookie, origin: harness.env.WEB_PUBLIC_ORIGIN },
-      });
-      await expectError(
-        await request(cookie, 'GET', `${shop}/products`),
-        403,
-        'MODULE_NOT_ENABLED',
-      );
+      await setOfficeModule(harness, office(north.id), 'products', false);
+      await expectError(await request(cookie, 'GET', `${shop}/products`), 403, 'MODULE_DISABLED');
     });
   });
 });

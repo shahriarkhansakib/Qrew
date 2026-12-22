@@ -1,6 +1,8 @@
 import { ForbiddenError } from '../../../shared/errors.js';
+import { cachedPerRequest } from '../../../shared/request-cache.js';
 import type { AuthenticatedIdentity } from '../../authn/index.js';
 import { PERMISSION_CATALOG_VERSION } from '../domain/permission-catalog.js';
+import { moduleOfPermission } from '../domain/permission-modules.js';
 import {
   type AccessSnapshotLookupPort,
   type ActiveOfficeAccessRecord,
@@ -8,13 +10,8 @@ import {
   type ActorPrincipal,
   type AuthorizationEnginePort,
   type AuthzRepositoryPort,
-  OFFICE_CONFIG_GATED_PERMISSIONS,
-  OFFICE_CONFIG_MODULE_KEY,
-  OFFICE_ROLE_WRITE_PERMISSIONS,
   type OfficeId,
   type OfficeModuleLookupPort,
-  PERMISSIONS,
-  type Permission,
   PLATFORM_ROLE_PERMISSIONS,
   type TenantId,
 } from '../domain/policy.js';
@@ -146,10 +143,9 @@ export class GetAccessSnapshotUseCase {
       return [];
     }
 
-    const [offices, enabledByOffice, roleManagementByOffice] = await Promise.all([
+    const [offices, usableByOffice] = await Promise.all([
       this.lookup.listOfficesByTenant(tenantId),
-      this.officeModules.listEnabledModulesByTenant(tenantId),
-      this.officeModules.listOfficeAdminRoleManagementByTenant(tenantId),
+      this.usableModulesByTenant(tenantId),
     ]);
     const officeGrants = await Promise.all(
       offices.map(async ({ id: officeId }) => {
@@ -157,17 +153,13 @@ export class GetAccessSnapshotUseCase {
         if (!access) {
           return null;
         }
-        const enabledModules = enabledByOffice.get(officeId) ?? [];
-        const hasOfficeConfig = enabledModules.includes(OFFICE_CONFIG_MODULE_KEY);
-        const hasOfficeAdminRoleManagement = roleManagementByOffice.get(officeId) ?? false;
         return this.toGrant(
           { type: 'office', tenantId, officeId },
           [
             ...(access.officeRoleId ? [access.officeRoleId] : []),
             ...(access.officeAdditionalRoleIds ?? []),
           ],
-          hasOfficeConfig,
-          hasOfficeAdminRoleManagement,
+          new Set(usableByOffice.get(officeId) ?? []),
         );
       }),
     );
@@ -179,37 +171,31 @@ export class GetAccessSnapshotUseCase {
     return [tenantGrant, ...officeGrants].filter((grant) => grant !== null);
   }
 
+  private usableModulesByTenant(tenantId: TenantId) {
+    return cachedPerRequest(`usable-modules-by-tenant:${tenantId}`, () =>
+      this.officeModules.listUsableModulesByTenant(tenantId),
+    );
+  }
+
   private async toGrant(
     scope: AccessSnapshotScope,
     roleIds: readonly string[],
-    hasOfficeConfig = true,
-    hasOfficeAdminRoleManagement = true,
+    usableModules: ReadonlySet<string> = new Set(),
   ): Promise<AccessSnapshotGrant | null> {
     const roles = await this.authzRepo.findRolesWithPermissionsByIds(roleIds);
-    const rawPermissions = new Set([...roles.values()].flatMap((role) => role.permissions));
-    const hasOfficeSettingsUpdate = rawPermissions.has(PERMISSIONS.OFFICE_SETTINGS_UPDATE);
-    const permissions = [...rawPermissions]
+    const permissions = [...new Set([...roles.values()].flatMap((role) => role.permissions))]
       .filter((permission) => {
         if (scope.type !== 'office') {
           return true;
         }
-        if (!hasOfficeConfig && OFFICE_CONFIG_GATED_PERMISSIONS.has(permission as Permission)) {
-          return false;
-        }
-        if (
-          !hasOfficeAdminRoleManagement &&
-          !hasOfficeSettingsUpdate &&
-          OFFICE_ROLE_WRITE_PERMISSIONS.has(permission as Permission)
-        ) {
-          return false;
-        }
-        return true;
+        const moduleKey = moduleOfPermission(permission);
+        return !moduleKey || usableModules.has(moduleKey);
       })
       .sort();
     return permissions.length > 0 ? { scope, permissions } : null;
   }
 
-  /** One entry per office grant, listing the modules enabled there. */
+  /** One entry per office grant, listing the modules usable there. */
   private async toEntitlements(
     grants: readonly AccessSnapshotGrant[],
   ): Promise<AccessSnapshot['entitlements']> {
@@ -217,8 +203,7 @@ export class GetAccessSnapshotUseCase {
     const modulesByTenant = new Map(
       await Promise.all(
         [...new Set(offices.map((office) => office.tenantId))].map(
-          async (tenantId) =>
-            [tenantId, await this.officeModules.listEnabledModulesByTenant(tenantId)] as const,
+          async (tenantId) => [tenantId, await this.usableModulesByTenant(tenantId)] as const,
         ),
       ),
     );

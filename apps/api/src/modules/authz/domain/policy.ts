@@ -74,8 +74,6 @@ export const PERMISSIONS = {
   OFFICE_ROLE_REVOKE_PERMISSION: 'office.role.revoke_permission',
   SHARED_AUDIT_READ: 'shared.audit.event.read',
   OFFICE_MODULE_READ: 'office.module.read',
-  OFFICE_MODULE_ENABLE: 'office.module.enable',
-  OFFICE_MODULE_DISABLE: 'office.module.disable',
   OFFICE_CUSTOM_FIELD_READ: 'office.custom_field.read',
   OFFICE_CUSTOM_FIELD_CREATE: 'office.custom_field.create',
   OFFICE_CUSTOM_FIELD_UPDATE: 'office.custom_field.update',
@@ -333,6 +331,16 @@ export interface AuthorizationEnginePort {
   ): Promise<AuthorizationDecision<TScope>>;
   resolveAccessContext(identity: AuthenticatedIdentity): Promise<AccessContext>;
   isPlatformMfaRequired(): Promise<boolean>;
+  /** Whether the office has the module granted and enabled. */
+  isModuleUsable(
+    office: { readonly tenantId: TenantId; readonly officeId: OfficeId },
+    moduleKey: string,
+  ): Promise<boolean>;
+  /** `403 MODULE_DISABLED` unless the module is usable. */
+  assertModuleUsable(
+    office: { readonly tenantId: TenantId; readonly officeId: OfficeId },
+    moduleKey: string,
+  ): Promise<void>;
   assertCustomerPrincipal(identity: AuthenticatedIdentity): Promise<void>;
 }
 
@@ -395,67 +403,20 @@ export interface AccessSnapshotLookupPort extends TenantScopeMembershipLookupPor
   listOfficesByTenant(tenantId: TenantId): Promise<readonly { readonly id: OfficeId }[]>;
 }
 
-/** Outbound port implemented by modules/tenancy: the module keys enabled per office. */
+/**
+ * Outbound port implemented by modules/tenancy: the usable modules per office, meaning granted to
+ * the tenant and the office, and enabled.
+ */
 export interface OfficeModuleLookupPort {
-  listEnabledModulesByTenant(tenantId: TenantId): Promise<ReadonlyMap<OfficeId, readonly string[]>>;
-  isModuleEnabled(
-    office: { readonly tenantId: TenantId; readonly officeId: OfficeId },
-    moduleKey: string,
-  ): Promise<boolean>;
-  isOfficeAdminRoleManagementEnabled(office: {
+  listUsableModules(office: {
     readonly tenantId: TenantId;
     readonly officeId: OfficeId;
-  }): Promise<boolean>;
-  listOfficeAdminRoleManagementByTenant(
-    tenantId: TenantId,
-  ): Promise<ReadonlyMap<OfficeId, boolean>>;
+  }): Promise<readonly string[]>;
+  listUsableModulesByTenant(tenantId: TenantId): Promise<ReadonlyMap<OfficeId, readonly string[]>>;
 }
 
+/** The switch for the client's office configuration area; no other module depends on it. */
 export const OFFICE_CONFIG_MODULE_KEY = 'office_config';
-
-/**
- * Office-scope permissions gated by the `office_config` module (Office Configuration Center).
- * Checked by `AuthorizationEngine.authorize` and `GetAccessSnapshotUseCase` (#90 / #84).
- * `OFFICE_ROLE_READ` is intentionally excluded so Office Admin can list roles for assignment (#92).
- */
-export const OFFICE_CONFIG_GATED_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>([
-  PERMISSIONS.OFFICE_ROLE_CREATE,
-  PERMISSIONS.OFFICE_ROLE_UPDATE,
-  PERMISSIONS.OFFICE_ROLE_DELETE,
-  PERMISSIONS.OFFICE_ROLE_GRANT_PERMISSION,
-  PERMISSIONS.OFFICE_ROLE_REVOKE_PERMISSION,
-  PERMISSIONS.OFFICE_CUSTOM_FIELD_READ,
-  PERMISSIONS.OFFICE_CUSTOM_FIELD_CREATE,
-  PERMISSIONS.OFFICE_CUSTOM_FIELD_UPDATE,
-  PERMISSIONS.OFFICE_CUSTOM_FIELD_RETIRE,
-  PERMISSIONS.OFFICE_MODULE_ENABLE,
-  PERMISSIONS.OFFICE_MODULE_DISABLE,
-  PERMISSIONS.OFFICE_THEME_READ,
-  PERMISSIONS.OFFICE_THEME_UPDATE,
-  PERMISSIONS.OFFICE_DASHBOARD_CONFIG_READ,
-  PERMISSIONS.OFFICE_DASHBOARD_CONFIG_UPDATE,
-  PERMISSIONS.OFFICE_INVOICE_TEMPLATE_READ,
-  PERMISSIONS.OFFICE_INVOICE_TEMPLATE_CREATE,
-  PERMISSIONS.OFFICE_INVOICE_TEMPLATE_ARCHIVE,
-  PERMISSIONS.OFFICE_INVOICE_TEMPLATE_PUBLISH,
-  PERMISSIONS.OFFICE_INVOICE_TEMPLATE_NUMBERING,
-  PERMISSIONS.OFFICE_INVOICE_TEMPLATE_LAYOUT,
-  PERMISSIONS.OFFICE_INVOICE_TEMPLATE_ROWS,
-  PERMISSIONS.OFFICE_INVOICE_TEMPLATE_RESERVED_ITEMS,
-  PERMISSIONS.OFFICE_INVOICE_TEMPLATE_HEADER_FIELDS,
-]);
-
-/**
- * Office-scope role write permissions subject to `offices.office_admin_role_management` (#92).
- * When the flag is false, the actor must also hold `PERMISSIONS.OFFICE_SETTINGS_UPDATE`.
- */
-export const OFFICE_ROLE_WRITE_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>([
-  PERMISSIONS.OFFICE_ROLE_CREATE,
-  PERMISSIONS.OFFICE_ROLE_UPDATE,
-  PERMISSIONS.OFFICE_ROLE_DELETE,
-  PERMISSIONS.OFFICE_ROLE_GRANT_PERMISSION,
-  PERMISSIONS.OFFICE_ROLE_REVOKE_PERMISSION,
-]);
 
 /**
  * Outbound port implemented by modules/tenancy to validate office existence

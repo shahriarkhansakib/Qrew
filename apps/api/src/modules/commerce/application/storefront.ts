@@ -88,7 +88,7 @@ export class AuthenticateStorefrontUseCase {
     if (!input.origin || !channel.allowedOrigins.includes(input.origin)) {
       throw storefrontOriginForbidden();
     }
-    if (!(await this.deps.modules.isModuleEnabled(channel, 'products'))) {
+    if (!(await this.deps.modules.isModuleEnabled(channel, 'channels'))) {
       throw new ForbiddenError('MODULE_NOT_ENABLED', 'This store is not selling at the moment');
     }
     return { channel, storeName: store.name };

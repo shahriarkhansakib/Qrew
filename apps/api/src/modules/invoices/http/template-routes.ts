@@ -25,8 +25,6 @@ import {
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
-import { createRequireModule } from '../../commerce/index.js';
-import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 import type { InvoiceOfficeDecision, InvoiceTemplatesService } from '../application/templates.js';
 
 const BASE = '/api/v1/tenants/{tenantId}/offices/{officeId}/invoice-templates';
@@ -169,7 +167,6 @@ const restoreRoute = createRoute({
 export interface InvoiceTemplatesRouterDeps {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
-  readonly officeModuleRepo: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>;
   readonly invoiceTemplates: InvoiceTemplatesService;
 }
 
@@ -178,9 +175,7 @@ export function createInvoiceTemplatesRouter(deps: InvoiceTemplatesRouterDeps) {
     defaultHook: openApiDefaultHook,
   });
   const service = deps.invoiceTemplates;
-  const requireModule = createRequireModule(deps.officeModuleRepo)('invoice_templates');
-
-  /** The caller needs any one of the permissions, then the module. */
+  /** The caller needs any one of the permissions, with that permission's module usable. */
   const guard = (
     method: 'GET' | 'POST' | 'PATCH' | 'PUT',
     path: string,
@@ -196,7 +191,7 @@ export function createInvoiceTemplatesRouter(deps: InvoiceTemplatesRouterDeps) {
           officeId: asOfficeId(parsed.data.officeId),
         }) as const;
 
-      let denied: unknown;
+      let denied: ForbiddenError | undefined;
       for (const permission of permissions) {
         const authorize = createAuthorizeActorMiddleware(
           deps.authorizationEngine,
@@ -209,10 +204,14 @@ export function createInvoiceTemplatesRouter(deps: InvoiceTemplatesRouterDeps) {
           await authorize(c, async () => {
             authorized = true;
           });
-          return authorized ? requireModule(c, next) : undefined;
+          return authorized ? next() : undefined;
         } catch (error) {
-          if (!(error instanceof ForbiddenError && error.code === 'FORBIDDEN')) throw error;
-          denied = error;
+          const refused =
+            error instanceof ForbiddenError &&
+            (error.code === 'FORBIDDEN' || error.code === 'MODULE_DISABLED');
+          if (!refused) throw error;
+          // A switched-off module says more than a missing permission.
+          if (!denied || error.code === 'MODULE_DISABLED') denied = error;
         }
       }
       throw denied;

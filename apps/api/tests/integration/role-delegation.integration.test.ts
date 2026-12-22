@@ -70,12 +70,14 @@ describe('role delegation on invitations and member role changes', () => {
     });
     expect(officeRes.status).toBe(201);
     const officeId = ((await officeRes.json()) as { id: string }).id;
-    await harness.container.officeModuleRepo.enableModule({
-      tenantId: asTenantId(tenantId),
-      officeId: asOfficeId(officeId),
-      moduleKey: 'office_config',
-      enabledBy: null,
-    });
+    for (const moduleKey of ['office_config', 'members', 'roles'] as const) {
+      await harness.container.officeModuleRepo.enableModule({
+        tenantId: asTenantId(tenantId),
+        officeId: asOfficeId(officeId),
+        moduleKey,
+        enabledBy: null,
+      });
+    }
 
     const createRole = async (key: string, permissions: string[]): Promise<string> => {
       const res = await send(`${base}/roles`, 'POST', owner, {
