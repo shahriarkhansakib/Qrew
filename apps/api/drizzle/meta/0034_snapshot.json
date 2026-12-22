@@ -1,5 +1,5 @@
 {
-  "id": "4cb1def3-5583-4775-88b3-fc4ab823fee8",
+  "id": "d1d3ff5a-a9fe-4cbd-a902-287b9de6857a",
   "prevId": "8bc6cd62-d5ac-42f1-82b9-963b1713cd7f",
   "version": "7",
   "dialect": "postgresql",
@@ -5697,6 +5697,13 @@
           "notNull": true,
           "default": "'active'"
         },
+        "is_owner": {
+          "name": "is_owner",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5751,6 +5758,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "office_assignments_active_owner_uq": {
+          "name": "office_assignments_active_owner_uq",
+          "columns": [
+            {
+              "expression": "office_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"office_assignments\".\"is_owner\" AND \"office_assignments\".\"status\" = 'active'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -7601,127 +7624,6 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.expense_receipts": {
-      "name": "expense_receipts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "office_id": {
-          "name": "office_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expense_id": {
-          "name": "expense_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "storage_key": {
-          "name": "storage_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content_type": {
-          "name": "content_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bytes": {
-          "name": "bytes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "uploaded_by": {
-          "name": "uploaded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "expense_receipts_expense_idx": {
-          "name": "expense_receipts_expense_idx",
-          "columns": [
-            {
-              "expression": "office_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "expense_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "expense_receipts_expense_fk": {
-          "name": "expense_receipts_expense_fk",
-          "tableFrom": "expense_receipts",
-          "tableTo": "expenses",
-          "columnsFrom": [
-            "tenant_id",
-            "office_id",
-            "expense_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "office_id",
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "expense_receipts_storage_key_uq": {
-          "name": "expense_receipts_storage_key_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "storage_key"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "expense_receipts_bytes_check": {
-          "name": "expense_receipts_bytes_check",
-          "value": "\"expense_receipts\".\"bytes\" > 0"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.expenses": {

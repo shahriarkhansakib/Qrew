@@ -92,10 +92,10 @@ export class TransferTenantOwnershipUseCase {
           tenantId,
           roleId: input.downgradeSelfToRoleId,
         });
-        if (downgradeRole.id === systemRoles.tenant_owner) {
+        if (downgradeRole.isSystem) {
           throw new ConflictError(
             'INVALID_DOWNGRADE_ROLE',
-            'Outgoing owner cannot downgrade to tenant_owner',
+            'The outgoing owner can only be left with a custom role or none',
           );
         }
         downgradeRoleId = downgradeRole.id;

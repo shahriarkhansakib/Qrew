@@ -71,4 +71,5 @@ export {
   createRequireAnyActorMiddleware,
   createRequireCustomerUserMiddleware,
 } from './http/guard-middleware.js';
+export { createPlatformOfficeRoleRouter } from './http/platform-role-routes.js';
 export { createAuthzRoleRouter } from './http/role-routes.js';

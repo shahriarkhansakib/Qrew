@@ -34,7 +34,7 @@ export function blankInvoiceDocument(): InvoiceDocument {
     sections: [
       {
         id: generateId(),
-        title: '',
+        title: 'Section 1',
         rows: [],
         charges: [],
         baseId: generateId(),

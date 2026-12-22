@@ -1,15 +1,23 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import {
+  AddTenantMemberToOfficeRequestSchema,
   ApiErrorSchema,
+  AssignOfficeOwnerRequestSchema,
   CreateOfficeRequestSchema,
   CreateTenantRequestSchema,
+  OfficeAssignmentDtoSchema,
+  OfficeDetailDtoSchema,
   OfficeDtoSchema,
+  OfficeOwnershipResponseDtoSchema,
+  OfficeWithOwnerDtoSchema,
   OfficeWithRoleDtoSchema,
   TenantSummaryDtoSchema,
   TenantWithRoleDtoSchema,
+  TransferOfficeOwnershipRequestSchema,
   UpdateOfficeRequestSchema,
   UuidV7Schema,
 } from '@qrew/contracts';
+import { ForbiddenError } from '../../../shared/errors.js';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
 import { createRequireAuthMiddleware, type SessionResolverPort } from '../../authn/index.js';
 import {
@@ -25,6 +33,8 @@ import {
   PERMISSIONS,
   type TenantId,
 } from '../../authz/index.js';
+import type { AddTenantMemberToOfficeUseCase } from '../application/add-tenant-member-to-office.js';
+import type { AssignOfficeOwnerUseCase } from '../application/assign-office-owner.js';
 import type { CreateOfficeUseCase } from '../application/create-office.js';
 import type { CreateTenantUseCase } from '../application/create-tenant.js';
 import type { GetOfficeDetailUseCase } from '../application/get-office-detail.js';
@@ -32,8 +42,9 @@ import type { GetTenantSummaryUseCase } from '../application/get-tenant-summary.
 import type { ListAccessibleOfficesUseCase } from '../application/list-accessible-offices.js';
 import type { ListOfficesUseCase } from '../application/list-offices.js';
 import type { ListUserTenantsUseCase } from '../application/list-user-tenants.js';
+import type { TransferOfficeOwnershipUseCase } from '../application/transfer-office-ownership.js';
 import type { UpdateOfficeUseCase } from '../application/update-office.js';
-import type { OfficeWithRole } from '../domain/tenancy.js';
+import type { OfficeOwnerRecord, OfficeWithRole } from '../domain/tenancy.js';
 import {
   createTenancyManagementRouter,
   type TenancyManagementRouterDeps,
@@ -67,6 +78,10 @@ function toOfficeWithRoleDto(item: OfficeWithRole) {
     customRoles: [...item.customRoles],
     permissions: [...item.permissions],
   };
+}
+
+function toOwnerDto(owner: OfficeOwnerRecord | null) {
+  return owner ? { membershipId: owner.membershipId, name: owner.name, email: owner.email } : null;
 }
 
 const createTenantRoute = createRoute({
@@ -178,7 +193,7 @@ const listOfficesRoute = createRoute({
   },
   responses: {
     200: {
-      content: { 'application/json': { schema: z.array(OfficeDtoSchema) } },
+      content: { 'application/json': { schema: z.array(OfficeWithOwnerDtoSchema) } },
       description: 'Tenant offices',
     },
     401: {
@@ -228,7 +243,7 @@ const getOfficeDetailRoute = createRoute({
   },
   responses: {
     200: {
-      content: { 'application/json': { schema: OfficeWithRoleDtoSchema } },
+      content: { 'application/json': { schema: OfficeDetailDtoSchema } },
       description: 'Office detail',
     },
     401: {
@@ -274,6 +289,90 @@ const updateOfficeRoute = createRoute({
   },
 });
 
+const assignOfficeOwnerRoute = createRoute({
+  method: 'put',
+  path: '/api/v1/tenants/{tenantId}/offices/{officeId}/owner',
+  tags: ['Offices'],
+  summary: 'Set the Office Owner (Tenant Owner only)',
+  request: {
+    params: OfficeParamsSchema,
+    body: { content: { 'application/json': { schema: AssignOfficeOwnerRequestSchema } } },
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: OfficeOwnershipResponseDtoSchema } },
+      description: 'Owner set',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthorized',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+    409: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Conflict' },
+    422: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Validation error',
+    },
+  },
+});
+
+const transferOfficeOwnershipRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/tenants/{tenantId}/offices/{officeId}/ownership/transfer',
+  tags: ['Offices'],
+  summary: 'Transfer office ownership to an active member of the office',
+  request: {
+    params: OfficeParamsSchema,
+    body: { content: { 'application/json': { schema: TransferOfficeOwnershipRequestSchema } } },
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: OfficeOwnershipResponseDtoSchema } },
+      description: 'Transferred',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthorized',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+    409: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Conflict' },
+    422: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Validation error',
+    },
+  },
+});
+
+const addTenantMemberToOfficeRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/tenants/{tenantId}/offices/{officeId}/tenant-members',
+  tags: ['Offices'],
+  summary: 'Add any active person of the tenant to an office with a non-owner role',
+  request: {
+    params: OfficeParamsSchema,
+    body: { content: { 'application/json': { schema: AddTenantMemberToOfficeRequestSchema } } },
+  },
+  responses: {
+    201: {
+      content: { 'application/json': { schema: OfficeAssignmentDtoSchema } },
+      description: 'Added',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthorized',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+    409: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Conflict' },
+    422: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Validation error',
+    },
+  },
+});
+
 export function createTenancyRouter(
   deps: TenancyManagementRouterDeps &
     TenantPortalRouterDeps & {
@@ -287,6 +386,9 @@ export function createTenancyRouter(
       readonly listAccessibleOffices: ListAccessibleOfficesUseCase;
       readonly getOfficeDetail: GetOfficeDetailUseCase;
       readonly updateOffice: UpdateOfficeUseCase;
+      readonly assignOfficeOwner: AssignOfficeOwnerUseCase;
+      readonly transferOfficeOwnership: TransferOfficeOwnershipUseCase;
+      readonly addTenantMemberToOffice: AddTenantMemberToOfficeUseCase;
     },
 ): OpenAPIHono<{ Variables: AuthzEnvVariables }> {
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
@@ -407,6 +509,7 @@ export function createTenancyRouter(
         slug: office.slug,
         status: office.status,
         createdAt: office.createdAt.toISOString(),
+        owner: toOwnerDto(office.owner),
       })),
       200,
     );
@@ -457,7 +560,7 @@ export function createTenancyRouter(
       readonly officeId: OfficeId;
     }>;
     const detail = await deps.getOfficeDetail.execute(decision);
-    return c.json(toOfficeWithRoleDto(detail), 200);
+    return c.json({ ...toOfficeWithRoleDto(detail), owner: toOwnerDto(detail.owner) }, 200);
   });
 
   router.openapi(updateOfficeRoute, async (c) => {
@@ -514,6 +617,86 @@ export function createTenancyRouter(
         createdAt: updated.createdAt.toISOString(),
       },
       200,
+    );
+  });
+
+  const authorizeTenantOfficeAction = async (
+    headers: Headers,
+    tenantId: TenantId,
+    permission: (typeof PERMISSIONS)[keyof typeof PERMISSIONS],
+  ) => {
+    const actor = await deps.actorSessionResolver.requireActorForTenant(headers, tenantId);
+    return deps.authorizationEngine.authorize({
+      actor,
+      scope: { kind: 'tenant', tenantId },
+      permission,
+    });
+  };
+
+  router.openapi(assignOfficeOwnerRoute, async (c) => {
+    const params = c.req.valid('param');
+    const decision = await authorizeTenantOfficeAction(
+      c.req.raw.headers,
+      asTenantId(params.tenantId),
+      PERMISSIONS.TENANT_OFFICE_ASSIGN_OWNER,
+    );
+    const result = await deps.assignOfficeOwner.execute({
+      decision,
+      officeId: asOfficeId(params.officeId),
+      membershipId: c.req.valid('json').membershipId,
+    });
+    return c.json(result, 200);
+  });
+
+  router.openapi(transferOfficeOwnershipRoute, async (c) => {
+    const params = c.req.valid('param');
+    const tenantId = asTenantId(params.tenantId);
+    const officeId = asOfficeId(params.officeId);
+    const actor = await deps.actorSessionResolver.requireActorForTenant(
+      c.req.raw.headers,
+      tenantId,
+    );
+    // The Tenant Owner acts through tenant scope; everyone else must hold the office key.
+    let decision: Parameters<TransferOfficeOwnershipUseCase['execute']>[0]['decision'];
+    try {
+      decision = await deps.authorizationEngine.authorize({
+        actor,
+        scope: { kind: 'tenant', tenantId },
+        permission: PERMISSIONS.TENANT_OFFICE_ASSIGN_OWNER,
+      });
+    } catch (error) {
+      if (!(error instanceof ForbiddenError)) throw error;
+      decision = await deps.authorizationEngine.authorize({
+        actor,
+        scope: { kind: 'office', tenantId, officeId },
+        permission: PERMISSIONS.OFFICE_OWNER_TRANSFER,
+      });
+    }
+    const result = await deps.transferOfficeOwnership.execute({
+      decision,
+      officeId,
+      targetMembershipId: c.req.valid('json').targetMembershipId,
+    });
+    return c.json(result, 200);
+  });
+
+  router.openapi(addTenantMemberToOfficeRoute, async (c) => {
+    const params = c.req.valid('param');
+    const decision = await authorizeTenantOfficeAction(
+      c.req.raw.headers,
+      asTenantId(params.tenantId),
+      PERMISSIONS.TENANT_OFFICE_MEMBER_ASSIGN,
+    );
+    const body = c.req.valid('json');
+    const added = await deps.addTenantMemberToOffice.execute({
+      decision,
+      officeId: asOfficeId(params.officeId),
+      membershipId: body.membershipId,
+      roleId: body.roleId,
+    });
+    return c.json(
+      { ...added, customRoles: [...added.customRoles], createdAt: added.createdAt.toISOString() },
+      201,
     );
   });
 

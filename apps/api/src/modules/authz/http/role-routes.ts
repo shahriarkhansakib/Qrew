@@ -340,7 +340,7 @@ const listOfficeAuditLogsRoute = createRoute({
   },
 });
 
-function toRoleDto(role: {
+export function toRoleDto(role: {
   readonly id: string;
   readonly tenantId: string | null;
   readonly officeId: string | null;
