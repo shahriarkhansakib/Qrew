@@ -960,6 +960,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const updateCustomRole = new UpdateCustomRoleUseCase(
     authzRepo,
     tenancyRepo,
+    tenancyRepo,
     unitOfWork,
     auditLog,
   );
