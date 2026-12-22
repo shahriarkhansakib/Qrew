@@ -179,6 +179,7 @@ describe('loadEnv image storage', () => {
     R2_SECRET_ACCESS_KEY: '',
     R2_BUCKET: '',
     R2_PUBLIC_BASE_URL: '',
+    R2_PRIVATE_BUCKET: '',
   };
   const complete = {
     R2_ACCOUNT_ID: 'account',
@@ -203,6 +204,16 @@ describe('loadEnv image storage', () => {
   describe('error', () => {
     it.each(Object.keys(complete))('refuses a setup missing %s', (key) => {
       expect(() => load({ ...complete, [key]: '' })).toThrow(new RegExp(`${key} is required`));
+    });
+
+    it('refuses a private bucket without credentials', () => {
+      expect(() => load({ ...unset, R2_PRIVATE_BUCKET: 'receipts' })).toThrow(
+        /R2_ACCESS_KEY_ID is required/,
+      );
+    });
+
+    it('refuses the public image bucket as the private one', () => {
+      expect(() => load({ ...complete, R2_PRIVATE_BUCKET: 'bucket' })).toThrow(/must differ/);
     });
   });
 });
