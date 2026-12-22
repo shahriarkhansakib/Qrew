@@ -114,7 +114,7 @@ export function TenantMembersPanel({
     return (
       member.name.toLowerCase().includes(q) ||
       member.email.toLowerCase().includes(q) ||
-      member.roleKey.toLowerCase().includes(q)
+      (member.roleKey ?? '').toLowerCase().includes(q)
     );
   });
 
@@ -718,7 +718,7 @@ export function TenantMembersPanel({
                           <div className="space-y-1.5">
                             <select
                               aria-label={`Role for ${member.email}`}
-                              value={member.roleId}
+                              value={member.roleId ?? ''}
                               disabled={!isOwner && member.roleKey === 'tenant_owner'}
                               onChange={(e) => handleRoleChange(member.id, e.target.value)}
                               className="qrew-select w-auto min-w-[140px] py-1.5 text-xs"

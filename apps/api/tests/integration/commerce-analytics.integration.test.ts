@@ -88,13 +88,21 @@ describe('Commerce analytics endpoint', () => {
     if (!north || !south) throw new Error('Offices were not seeded');
 
     const owner = await createVerifiedSignedInUser(`owner@${slug}.test`, 'Owner');
-    await tenancyRepo.insertMembership({
+    const membership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
       userId: asUserId(owner.userId),
       email: `owner@${slug}.test`,
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
+    for (const office of [north, south]) {
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: office.id,
+        membershipId: membership.id,
+        roleId: roles.office_owner,
+      });
+    }
 
     await harness.container.officeModuleRepo.updateTenantAllowModuleToggle(
       asTenantId(tenant.id),

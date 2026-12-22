@@ -18,9 +18,9 @@ export interface OfficeAssignmentSummary {
   readonly userId: UserId | null;
   readonly userName: string;
   readonly userEmail: string;
-  readonly roleId: string;
-  readonly roleKey: string;
-  readonly roleName: string;
+  readonly roleId: string | null;
+  readonly roleKey: string | null;
+  readonly roleName: string | null;
   readonly customRoles: readonly AttachedRoleRecord[];
   readonly status: 'active' | 'revoked';
   readonly createdAt: Date;
@@ -33,9 +33,9 @@ export interface TenantMemberSummary {
   readonly accountType: 'universal' | 'tenant_local';
   readonly email: string;
   readonly name: string;
-  readonly roleId: string;
-  readonly roleKey: string;
-  readonly roleName: string;
+  readonly roleId: string | null;
+  readonly roleKey: string | null;
+  readonly roleName: string | null;
   readonly customRoles: readonly AttachedRoleRecord[];
   readonly status: 'active' | 'suspended' | 'revoked';
   readonly officeAssignments: readonly OfficeAssignmentSummary[];
@@ -94,7 +94,7 @@ export class ListTenantMembersUseCase {
     for (const assignment of assignments) {
       const member = membershipsById.get(assignment.membershipId);
       const office = officesById.get(assignment.officeId);
-      const role = rolesById.get(assignment.roleId);
+      const role = assignment.roleId ? rolesById.get(assignment.roleId) : undefined;
       if (!member || !office) continue;
 
       const summary: OfficeAssignmentSummary = {
@@ -108,8 +108,8 @@ export class ListTenantMembersUseCase {
         userName: member.name,
         userEmail: member.email,
         roleId: assignment.roleId,
-        roleKey: role?.key ?? 'unknown',
-        roleName: role?.name ?? 'Unknown role',
+        roleKey: assignment.roleId ? (role?.key ?? 'unknown') : null,
+        roleName: assignment.roleId ? (role?.name ?? 'Unknown role') : null,
         customRoles: resolveAttachedRoleRecords(
           assignmentCustomMap.get(assignment.id) ?? [],
           rolesById,
@@ -127,7 +127,7 @@ export class ListTenantMembersUseCase {
     }
 
     return memberships.map((member) => {
-      const role = rolesById.get(member.roleId);
+      const role = member.roleId ? rolesById.get(member.roleId) : undefined;
       return {
         id: member.id,
         tenantId: member.tenantId,
@@ -136,8 +136,8 @@ export class ListTenantMembersUseCase {
         email: member.email,
         name: member.name,
         roleId: member.roleId,
-        roleKey: role?.key ?? 'unknown',
-        roleName: role?.name ?? 'Unknown role',
+        roleKey: member.roleId ? (role?.key ?? 'unknown') : null,
+        roleName: member.roleId ? (role?.name ?? 'Unknown role') : null,
         customRoles: resolveAttachedRoleRecords(memberCustomMap.get(member.id) ?? [], rolesById),
         status: member.status,
         officeAssignments: assignmentsByMembership.get(member.id) ?? [],

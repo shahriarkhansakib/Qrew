@@ -80,6 +80,14 @@ describe('Finances client ledger', () => {
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
+    for (const officeItem of [north, south]) {
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: officeItem.id,
+        membershipId: membership.id,
+        roleId: roles.office_owner,
+      });
+    }
     const signIn = await request('', 'POST', '/api/auth/sign-in/email', {
       email,
       password: PASSWORD,
@@ -121,7 +129,7 @@ describe('Finances client ledger', () => {
   async function seedMember(
     seeded: Awaited<ReturnType<typeof seedShop>>,
     name: string,
-    officeRoleId: string,
+    officeRoleId: string | null,
   ) {
     const { authzRepo, tenancyRepo } = harness.container;
     const tenantId = seeded.tenant.id;
@@ -874,7 +882,7 @@ describe('Finances client ledger', () => {
       const base = seeded.northBase;
       const clientId = await createClient(seeded.cookie, base);
       const cash = await methodIdOf(seeded.cookie, base);
-      const member = await seedMember(seeded, 'clerk', seeded.roles.office_member);
+      const member = await seedMember(seeded, 'clerk', null);
       for (const path of ['balances', 'payments', 'summary', 'payment-methods']) {
         await expectError(
           await request(member, 'GET', `${base}/finances/${path}`),

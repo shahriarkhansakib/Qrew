@@ -242,7 +242,11 @@ const updateMemberRoleRoute = createRoute({
     200: {
       content: {
         'application/json': {
-          schema: z.object({ id: UuidV7Schema, roleId: UuidV7Schema, roleKey: z.string() }),
+          schema: z.object({
+            id: UuidV7Schema,
+            roleId: UuidV7Schema.nullable(),
+            roleKey: z.string().nullable(),
+          }),
         },
       },
       description: 'Updated',

@@ -15,7 +15,7 @@ export interface AcceptInvitationResult {
   readonly tenantName: string;
   readonly tenantSlug: string;
   readonly membershipId: string;
-  readonly roleKey: string;
+  readonly roleKey: string | null;
   readonly officeId: OfficeId | null;
   readonly officeAssignmentId: string | null;
   readonly accountType: 'universal' | 'tenant_local';
@@ -77,13 +77,22 @@ export class AcceptTenantInvitationUseCase {
       const role = invitation.roleId
         ? await this.authzRepo.findRoleById(invitation.roleId, tx)
         : null;
-      if (!role) {
+      if (invitation.roleId && !role) {
         throw new NotFoundError('ROLE_NOT_FOUND', 'Assigned role no longer exists');
       }
-      if (role.key === 'tenant_owner') {
+      if (role?.key === 'tenant_owner') {
         throw new ForbiddenError(
           'OWNER_INVITE_FORBIDDEN',
           'Owner role cannot be granted through tenant-local invitation',
+        );
+      }
+      const officeRole = invitation.officeRoleId
+        ? await this.authzRepo.findRoleById(invitation.officeRoleId, tx)
+        : null;
+      if (officeRole?.isSystem && officeRole.key === 'office_owner') {
+        throw new ForbiddenError(
+          'OWNER_ROLE_ASSIGNMENT_FORBIDDEN',
+          'Office Owner role cannot be granted through invitation',
         );
       }
 
@@ -108,7 +117,7 @@ export class AcceptTenantInvitationUseCase {
           name: trimmedName,
           passwordHash,
           emailVerifiedAt: now,
-          roleId: role.id,
+          roleId: role?.id ?? null,
           status: 'active',
         },
         tx,
@@ -119,14 +128,12 @@ export class AcceptTenantInvitationUseCase {
       if (invitation.officeId) {
         const office = await this.tenancyRepo.findOfficeById(tenant.id, invitation.officeId, tx);
         if (office && office.status === 'active') {
-          const systemRoles = await this.authzRepo.ensureSystemRolesSeeded(tx);
-          const officeRoleId = invitation.officeRoleId ?? systemRoles.office_member;
           const assignment = await this.tenancyRepo.insertOfficeAssignment(
             {
               tenantId: tenant.id,
               officeId: office.id,
               membershipId: insertedMember.id,
-              roleId: officeRoleId,
+              roleId: invitation.officeRoleId ?? null,
             },
             tx,
           );
@@ -169,7 +176,7 @@ export class AcceptTenantInvitationUseCase {
             actorEmail: insertedMember.email,
             actorName: insertedMember.name,
             membershipId: insertedMember.id,
-            roleKey: role.key,
+            roleKey: role?.key ?? null,
             officeId: invitation.officeId,
             officeAssignmentId,
           },
@@ -178,7 +185,7 @@ export class AcceptTenantInvitationUseCase {
       );
 
       const defaultRedirectPath =
-        !hasTenantLevelWorkspaceAccess(role.permissions) && assignedOfficeId
+        !hasTenantLevelWorkspaceAccess(role?.permissions ?? []) && assignedOfficeId
           ? `/t/${tenant.slug}/offices/${assignedOfficeId}`
           : `/t/${tenant.slug}/dashboard`;
 
@@ -188,7 +195,7 @@ export class AcceptTenantInvitationUseCase {
         tenantName: tenant.name,
         tenantSlug: tenant.slug,
         membershipId: insertedMember.id,
-        roleKey: role.key,
+        roleKey: role?.key ?? null,
         officeId: assignedOfficeId,
         officeAssignmentId,
         accountType: 'tenant_local' as const,

@@ -139,13 +139,21 @@ describe('Summary endpoints', () => {
     if (!north || !south) throw new Error('Offices were not seeded');
 
     const owner = await createVerifiedSignedInUser(`owner@${slug}.test`, 'Owner');
-    await tenancyRepo.insertMembership({
+    const membership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
       userId: asUserId(owner.userId),
       email: `owner@${slug}.test`,
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
+    for (const office of [north, south]) {
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: office.id,
+        membershipId: membership.id,
+        roleId: roles.office_owner,
+      });
+    }
 
     for (const office of [north, south]) {
       for (const moduleKey of ['products', 'clients'] as const) {
@@ -399,7 +407,7 @@ describe('Summary endpoints', () => {
       await harness.container.tenancyRepo.insertInvitation({
         tenantId: alpha.tenant.id,
         email: 'invite1@alpha.test',
-        roleId: alpha.roles.tenant_admin,
+        roleId: null,
         officeId: null,
         officeRoleId: null,
         tokenHash: 'hash-alpha-1',
@@ -410,7 +418,7 @@ describe('Summary endpoints', () => {
       await harness.container.tenancyRepo.insertInvitation({
         tenantId: beta.tenant.id,
         email: 'invite1@beta.test',
-        roleId: beta.roles.tenant_admin,
+        roleId: null,
         officeId: null,
         officeRoleId: null,
         tokenHash: 'hash-beta-1',
@@ -424,7 +432,7 @@ describe('Summary endpoints', () => {
         tenantId: alpha.tenant.id,
         email: 'north@alpha.test',
         tenantRoleId: emptyTenantRoleId,
-        officeAssignments: [{ officeId: alpha.north.id, roleId: alpha.roles.office_member }],
+        officeAssignments: [{ officeId: alpha.north.id, roleId: alpha.roles.office_owner }],
       });
 
       // Owner sees all 4 counts isolated to Alpha
@@ -439,10 +447,9 @@ describe('Summary endpoints', () => {
         officeCount: 2,
         memberCount: 2,
         pendingInvitations: 1,
-        todayOrders: 3,
       });
 
-      // Office-scoped member in North sees only todayOrders for North (2), omitting tenant counts
+      // Office-scoped member in North sees no tenant counts and no office numbers
       const memberRes = await request(
         northMember.cookie,
         'GET',
@@ -452,11 +459,11 @@ describe('Summary endpoints', () => {
       const memberJson = (await memberRes.json()) as Record<string, unknown>;
       expect(TenantSummaryDtoSchema.parse(memberJson)).toEqual({
         timeZone: 'Asia/Dhaka',
-        todayOrders: 2,
       });
       expect('officeCount' in memberJson).toBe(false);
       expect('memberCount' in memberJson).toBe(false);
       expect('pendingInvitations' in memberJson).toBe(false);
+      expect('todayOrders' in memberJson).toBe(false);
     });
 
     it('returns office summary with today status breakdown, pending backlog, web vs admin, and low-stock count', async () => {
@@ -743,7 +750,7 @@ describe('Summary endpoints', () => {
       await harness.container.tenancyRepo.insertInvitation({
         tenantId: alpha.tenant.id,
         email: 'expired@alpha.test',
-        roleId: alpha.roles.tenant_admin,
+        roleId: null,
         officeId: null,
         officeRoleId: null,
         tokenHash: 'hash-exp',
@@ -754,7 +761,7 @@ describe('Summary endpoints', () => {
       const revokedInv = await harness.container.tenancyRepo.insertInvitation({
         tenantId: alpha.tenant.id,
         email: 'revoked@alpha.test',
-        roleId: alpha.roles.tenant_admin,
+        roleId: null,
         officeId: null,
         officeRoleId: null,
         tokenHash: 'hash-rev',
@@ -778,7 +785,6 @@ describe('Summary endpoints', () => {
         officeCount: 1,
         memberCount: 1,
         pendingInvitations: 0,
-        todayOrders: 1,
       });
 
       const officeRes = await request(

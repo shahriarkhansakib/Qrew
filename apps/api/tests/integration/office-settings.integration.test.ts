@@ -80,13 +80,21 @@ describe('Office commerce settings', () => {
       name: 'Owner',
       passwordHash: await passwordHasher.hash(PASSWORD),
     });
-    await tenancyRepo.insertMembership({
+    const membership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
       userId: asUserId(user.id),
       email,
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
+    for (const officeItem of [north, south, bare]) {
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: officeItem.id,
+        membershipId: membership.id,
+        roleId: roles.office_owner,
+      });
+    }
     const signIn = await request('', 'POST', '/api/auth/sign-in/email', {
       email,
       password: PASSWORD,
@@ -230,6 +238,19 @@ describe('Office commerce settings', () => {
         name: 'closed',
         slug: 'closed-office',
       });
+      const roles = await harness.container.authzRepo.ensureSystemRolesSeeded();
+      const ownerMembership = await harness.container.tenancyRepo.findMembershipByTenantAndEmail(
+        s.tenant.id,
+        'owner@closed.test',
+      );
+      if (ownerMembership) {
+        await harness.container.tenancyRepo.insertOfficeAssignment({
+          tenantId: s.tenant.id,
+          officeId: office.id,
+          membershipId: ownerMembership.id,
+          roleId: roles.office_owner,
+        });
+      }
 
       const res = await request(s.cookie, 'GET', settingsPath(s.tenant.id, office.id));
 

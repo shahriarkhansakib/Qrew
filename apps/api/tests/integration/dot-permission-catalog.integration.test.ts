@@ -4,6 +4,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import {
+  asOfficeId,
   asTenantId,
   PLATFORM_ROLE_PERMISSIONS,
   SYSTEM_ROLE_DEFINITIONS,
@@ -132,16 +133,30 @@ describe('Dot permission catalog migration & Phase 2 retirement', () => {
         scopeType: 'tenant',
         key: 'dot-office-lister',
         name: 'Dot Office Lister',
-        permissions: ['office.read', 'office.profile.read'],
+        permissions: ['office.read'],
+      });
+      const dotOfficeRole = await authzRepo.insertCustomRole({
+        tenantId: asTenantId(tenant.id),
+        officeId: asOfficeId(office.id),
+        scopeType: 'office',
+        key: 'dot-office-reader',
+        name: 'Dot Office Reader',
+        permissions: ['office.profile.read'],
       });
 
       const user = await signInVerifiedUser('dot@beta.test');
-      await tenancyRepo.insertMembership({
+      const membership = await tenancyRepo.insertMembership({
         tenantId: asTenantId(tenant.id),
         userId: asUserId(user.userId),
         email: 'dot@beta.test',
         name: 'Dot User',
         roleId: dotTenantRole.id,
+      });
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: asTenantId(tenant.id),
+        officeId: asOfficeId(office.id),
+        membershipId: membership.id,
+        roleId: dotOfficeRole.id,
       });
 
       const listRes = await harness.app.request(`/api/v1/tenants/${tenant.id}/offices`, {

@@ -236,8 +236,15 @@
     {
       "idx": 33,
       "version": "7",
-      "when": 1797902336672,
-      "tag": "0033_pale_rockslide",
+      "when": 1797883286755,
+      "tag": "0033_separate_access_scopes",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797903558389,
+      "tag": "0034_living_sunfire",
       "breakpoints": true
     }
   ]

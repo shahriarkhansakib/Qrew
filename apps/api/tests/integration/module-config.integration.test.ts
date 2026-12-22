@@ -88,22 +88,30 @@ describe('per-module office configuration (#94)', () => {
       tenantId: tenant.id,
       officeId: office.id,
       membershipId: ownerMembership.id,
-      roleId: roles.office_manager,
+      roleId: roles.office_owner,
     });
 
     const member = await signInUser(`member@${slug}.test`, `Member ${slug}`);
+    const memberRole = await authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenant.id),
+      officeId: asOfficeId(office.id),
+      scopeType: 'office',
+      key: `member-${slug}`,
+      name: `Member ${slug}`,
+      permissions: ['office.profile.read'],
+    });
     const memberMembership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
       userId: asUserId(member.userId),
       email: `member@${slug}.test`,
       name: `Member ${slug}`,
-      roleId: roles.office_member,
+      roleId: null,
     });
     await tenancyRepo.insertOfficeAssignment({
       tenantId: tenant.id,
       officeId: office.id,
       membershipId: memberMembership.id,
-      roleId: roles.office_member,
+      roleId: memberRole.id,
     });
 
     if (modules.length > 0) {

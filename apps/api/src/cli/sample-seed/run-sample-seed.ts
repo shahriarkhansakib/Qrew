@@ -108,7 +108,7 @@ async function ownerDecision(
   }
 
   for (const member of await tenancyRepo.listMembershipsByTenant(tenantId)) {
-    const role = await authzRepo.findRoleById(member.roleId);
+    const role = member.roleId ? await authzRepo.findRoleById(member.roleId) : null;
     if (member.status === 'active' && role?.key === 'tenant_owner') {
       return {
         actorKind: 'universal_user',

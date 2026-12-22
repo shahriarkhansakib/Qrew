@@ -187,20 +187,12 @@ describe('issuing, revising and voiding invoices', () => {
     const [north, south] = offices as [string, string];
 
     async function member(key: string, permissions: readonly Permission[]): Promise<string> {
-      const role = await authzRepo.insertCustomRole({
-        tenantId,
-        officeId: null,
-        scopeType: 'tenant',
-        key,
-        name: key,
-        permissions: [...permissions],
-      });
       const membership = await tenancyRepo.insertMembership({
         tenantId: tenant.id,
         userId: null,
         email: `${key}@acme.test`,
         name: key,
-        roleId: role.id,
+        roleId: null,
       });
       for (const officeId of offices) {
         const officeRole = await authzRepo.insertCustomRole({
@@ -209,7 +201,7 @@ describe('issuing, revising and voiding invoices', () => {
           scopeType: 'office',
           key: `${key}-${officeId}`,
           name: key,
-          permissions: [],
+          permissions: [...permissions],
         });
         await tenancyRepo.insertOfficeAssignment({
           tenantId,

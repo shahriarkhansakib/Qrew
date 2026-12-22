@@ -83,7 +83,7 @@ export class UpdateOfficeUseCase {
           roleIds: [
             ...new Set(
               assignments.flatMap((assignment) => [
-                assignment.roleId,
+                ...(assignment.roleId ? [assignment.roleId] : []),
                 ...(customRoles.get(assignment.id) ?? []),
               ]),
             ),

@@ -64,7 +64,7 @@ describe('Storefront web order staff email notification (#66)', () => {
       tenantId: tenant.id,
       officeId: office.id,
       membershipId: ownerMembership.id,
-      roleId: roles.office_manager,
+      roleId: roles.office_owner,
     });
 
     await officeModuleRepo.enableModule({
@@ -166,7 +166,7 @@ describe('Storefront web order staff email notification (#66)', () => {
         name: 'Order Watcher',
         passwordHash: null,
         emailVerifiedAt: new Date(),
-        roleId: (await authzRepo.ensureSystemRolesSeeded()).tenant_admin,
+        roleId: null,
         status: 'active',
       });
       await tenancyRepo.insertOfficeAssignment({
@@ -237,8 +237,9 @@ describe('Storefront web order staff email notification (#66)', () => {
 
       const adminUser = await createUniversalMember(
         'admin@shop.test',
-        'Tenant Admin',
-        roles.tenant_admin,
+        'Office Owner',
+        roles.tenant_owner,
+        roles.office_owner,
       );
       const noOrderTenantRole = await authzRepo.insertCustomRole({
         tenantId: tenant.id,
@@ -377,14 +378,14 @@ describe('Storefront web order staff email notification (#66)', () => {
         name: 'Suspended',
         passwordHash: null,
         emailVerifiedAt: new Date(),
-        roleId: roles.tenant_admin,
+        roleId: null,
         status: 'suspended',
       });
       await tenancyRepo.insertOfficeAssignment({
         tenantId: tenant.id,
         officeId: office.id,
         membershipId: suspendedMember.id,
-        roleId: roles.office_member,
+        roleId: roles.office_owner,
       });
 
       // Revoked office assignment
@@ -395,14 +396,14 @@ describe('Storefront web order staff email notification (#66)', () => {
         name: 'Revoked',
         passwordHash: null,
         emailVerifiedAt: new Date(),
-        roleId: roles.tenant_admin,
+        roleId: null,
         status: 'active',
       });
       const revokedAssignment = await tenancyRepo.insertOfficeAssignment({
         tenantId: tenant.id,
         officeId: office.id,
         membershipId: revokedOfficeMember.id,
-        roleId: roles.office_member,
+        roleId: roles.office_owner,
       });
       await tenancyRepo.updateOfficeAssignment({
         tenantId: tenant.id,
@@ -431,7 +432,7 @@ describe('Storefront web order staff email notification (#66)', () => {
         tenantId: tenant.id,
         officeId: otherOffice.id,
         membershipId: otherMember.id,
-        roleId: roles.office_member,
+        roleId: roles.office_owner,
       });
 
       const res = await postCheckout(publishableKey, variant.id, 'web-order-edge-1');

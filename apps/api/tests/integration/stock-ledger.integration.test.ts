@@ -73,6 +73,14 @@ describe('Stock ledger', () => {
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
+    for (const officeItem of [north, south]) {
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: officeItem.id,
+        membershipId: membership.id,
+        roleId: roles.office_owner,
+      });
+    }
     const signIn = await request('', 'POST', '/api/auth/sign-in/email', {
       email,
       password: PASSWORD,
@@ -357,9 +365,17 @@ describe('Stock ledger', () => {
 
     it('lets office members read stock but not change it', async () => {
       const seeded = await seedShop('perms');
-      const { cookie, shop, roles } = seeded;
+      const { cookie, shop } = seeded;
       const { variantId } = await seedVariant(cookie, shop, 'P-1', 2);
-      const member = await seedMember(seeded, 'member', roles.office_member);
+      const readerRole = await harness.container.authzRepo.insertCustomRole({
+        tenantId: asTenantId(seeded.tenant.id),
+        officeId: asOfficeId(seeded.north.id),
+        scopeType: 'office',
+        key: 'stock-reader',
+        name: 'Stock Reader',
+        permissions: ['office.commerce.stock.read', 'office.commerce.stock.read_movements'],
+      });
+      const member = await seedMember(seeded, 'member', readerRole.id);
 
       expect((await movements(member, shop)).meta.totalItems).toBe(1);
       expect((await lowStock(member, shop)).meta.totalItems).toBe(0);

@@ -42,4 +42,4 @@ Staff wallets, requisitions, expense categories and expenses for the `wallets` a
 - A ledger with a lock beats a stored balance: there is nothing to drift, and a void is a visible reversing entry.
 - `file_id` on `expenses` and `requisitions` references `ops_files(tenant_id, office_id, id)` (`ON DELETE RESTRICT`). `CreateRequisitionUseCase` and `CreateExpenseUseCase` validate `fileId` via `assertFileLinkValid` from `modules/files/index.ts` (`404 FILE_NOT_FOUND` for missing/other-office files, `422 FILE_CLIENT_MISMATCH` on expenses when both `clientId` and `fileId` are provided for different clients). A requisition's client comes from its file.
 - Expenses point at their category and client with `ON DELETE RESTRICT`, so deleting either can never remove an expense and change a balance.
-- System roles hold none of the new permissions yet: grant them through custom roles until the owner decides which system roles get them.
+- `office_owner` holds every office permission of this module (its grants are derived from the catalog); anyone else needs them through a custom role.

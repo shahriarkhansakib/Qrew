@@ -64,8 +64,8 @@ export class ListAccessibleOfficesUseCase {
     ]);
 
     const rolesById = new Map(roles.map((r) => [r.id, r]));
-    const tenantRole = rolesById.get(membership.roleId);
-    if (tenant?.status !== 'active' || !tenantRole) {
+    const tenantRole = membership.roleId ? (rolesById.get(membership.roleId) ?? null) : null;
+    if (tenant?.status !== 'active') {
       throw new ForbiddenError('FORBIDDEN', 'You do not have active access to this tenant');
     }
 
@@ -87,28 +87,24 @@ export class ListAccessibleOfficesUseCase {
       .filter((r): r is NonNullable<typeof r> => Boolean(r));
 
     const combinedTenantPermissions = new Set([
-      ...tenantRole.permissions,
+      ...(tenantRole?.permissions ?? []),
       ...tenantAdditionalRoles.flatMap((r) => r.permissions),
     ]);
 
-    const hasTenantOfficeVisibility =
-      combinedTenantPermissions.has(PERMISSIONS.OFFICE_READ) ||
-      combinedTenantPermissions.has(PERMISSIONS.OFFICE_PROFILE_READ);
+    const hasTenantOfficeVisibility = combinedTenantPermissions.has(PERMISSIONS.OFFICE_READ);
 
     const accessible: OfficeWithRole[] = [];
     for (const office of offices) {
       const assignment = activeAssignmentsByOfficeId.get(office.id) ?? null;
-      const officeRole = assignment ? (rolesById.get(assignment.roleId) ?? null) : null;
+      const officeRole = assignment?.roleId ? (rolesById.get(assignment.roleId) ?? null) : null;
       const officeAdditionalRoles = assignment
         ? (officeAdditionalMap.get(assignment.id) ?? [])
             .map((id) => rolesById.get(id))
             .filter((r): r is NonNullable<typeof r> => Boolean(r))
         : [];
-      const hasOfficeRead =
-        officeRole?.permissions.includes(PERMISSIONS.OFFICE_PROFILE_READ) ||
-        officeAdditionalRoles.some((r) => r.permissions.includes(PERMISSIONS.OFFICE_PROFILE_READ));
+      const hasOfficeAssignment = assignment !== null;
 
-      if (!hasTenantOfficeVisibility && !hasOfficeRead) {
+      if (!hasTenantOfficeVisibility && !hasOfficeAssignment) {
         continue;
       }
 
@@ -116,8 +112,6 @@ export class ListAccessibleOfficesUseCase {
         buildOfficeWithRole({
           tenant,
           office,
-          tenantRole,
-          tenantAdditionalRoles,
           assignment,
           officeRole,
           officeAdditionalRoles,

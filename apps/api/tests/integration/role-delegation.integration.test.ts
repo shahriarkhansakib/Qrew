@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
+import { asOfficeId, asTenantId, PERMISSIONS } from '../../src/modules/authz/index.js';
 import { auditLogs } from '../../src/modules/authz/infrastructure/schema.js';
 import { tenantInvitations } from '../../src/modules/tenancy/infrastructure/schema.js';
 import {
@@ -93,13 +93,67 @@ describe('role delegation on invitations and member role changes', () => {
       'tenant.member.invite',
       'tenant.member.assign_role',
     ]);
-    // Carries a permission the Tenant Administrator system role does not hold.
-    const financeRoleId = await createRole('wallet-reader', ['office.finance.wallet.read']);
+    // Carries a permission the Tenant Admin custom role does not hold.
+    const financeRoleId = await createRole('audit-exporter', ['shared.audit.event.export']);
     const readerRoleId = await createRole('reader', ['tenant.member.read']);
 
     const rolesRes = await send(`${base}/roles`, 'GET', owner);
     const roles = (await rolesRes.json()) as Array<{ id: string; key: string }>;
     const systemRole = (key: string) => roles.find((r) => r.key === key)!.id;
+
+    const ownerMembership = await harness.container.tenancyRepo.findMembershipByTenantAndEmail(
+      asTenantId(tenantId),
+      'owner@delegation.test',
+    );
+    if (ownerMembership) {
+      await harness.container.tenancyRepo.insertOfficeAssignment({
+        tenantId: asTenantId(tenantId),
+        officeId: asOfficeId(officeId),
+        membershipId: ownerMembership.id,
+        roleId: systemRole('office_owner'),
+      });
+    }
+
+    const adminRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantId),
+      officeId: null,
+      scopeType: 'tenant',
+      key: 'tenant-admin',
+      name: 'Tenant Admin',
+      permissions: [
+        PERMISSIONS.TENANT_READ,
+        PERMISSIONS.TENANT_MEMBER_READ,
+        PERMISSIONS.TENANT_MEMBER_INVITE,
+        PERMISSIONS.TENANT_MEMBER_ASSIGN_ROLE,
+        PERMISSIONS.TENANT_MEMBER_REMOVE,
+        PERMISSIONS.OFFICE_CREATE,
+        PERMISSIONS.OFFICE_READ,
+      ],
+    });
+    const officeMemberRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantId),
+      officeId: asOfficeId(officeId),
+      scopeType: 'office',
+      key: 'office-member',
+      name: 'Office Member',
+      permissions: [PERMISSIONS.OFFICE_PROFILE_READ],
+    });
+
+    const officeManagerRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantId),
+      officeId: asOfficeId(officeId),
+      scopeType: 'office',
+      key: 'office-manager',
+      name: 'Office Manager',
+      permissions: [
+        PERMISSIONS.OFFICE_PROFILE_READ,
+        PERMISSIONS.OFFICE_PROFILE_UPDATE,
+        PERMISSIONS.OFFICE_MEMBER_READ,
+        PERMISSIONS.OFFICE_MEMBER_ADD,
+        PERMISSIONS.OFFICE_MEMBER_UPDATE,
+        PERMISSIONS.OFFICE_MEMBER_REMOVE,
+      ],
+    });
 
     return {
       owner,
@@ -109,9 +163,9 @@ describe('role delegation on invitations and member role changes', () => {
       inviterRoleId,
       financeRoleId,
       readerRoleId,
-      adminRoleId: systemRole('tenant_admin'),
-      officeMemberRoleId: systemRole('office_member'),
-      officeManagerRoleId: systemRole('office_manager'),
+      adminRoleId: adminRole.id,
+      officeMemberRoleId: officeMemberRole.id,
+      officeManagerRoleId: officeManagerRole.id,
     };
   }
 
@@ -174,11 +228,18 @@ describe('role delegation on invitations and member role changes', () => {
         (await changeRole(ctx, ctx.owner, target.membershipId, ctx.financeRoleId)).status,
       ).toBe(200);
 
+      await harness.container.tenancyRepo.insertOfficeAssignment({
+        tenantId: ctx.tenantId as ReturnType<typeof asTenantId>,
+        officeId: ctx.officeId as ReturnType<typeof asOfficeId>,
+        membershipId: admin.membershipId,
+        roleId: ctx.officeMemberRoleId,
+      });
+
       const adminInvite = await send(`${ctx.base}/invitations`, 'POST', admin.jar, {
         email: 'reader@delegation.test',
         roleId: ctx.readerRoleId,
         officeId: ctx.officeId,
-        officeRoleId: ctx.officeManagerRoleId,
+        officeRoleId: ctx.officeMemberRoleId,
       });
       expect(adminInvite.status).toBe(201);
       expect((await changeRole(ctx, admin.jar, target.membershipId, ctx.readerRoleId)).status).toBe(
@@ -238,17 +299,21 @@ describe('role delegation on invitations and member role changes', () => {
       await expectRefused(
         await changeRole(ctx, inviter.jar, inviter.membershipId, ctx.adminRoleId),
       );
-      // Allowed tenant role, but the office role (explicit, then the default) exceeds the inviter.
-      for (const officeRoleId of [ctx.officeManagerRoleId, undefined]) {
-        await expectRefused(
-          await send(`${ctx.base}/invitations`, 'POST', inviter.jar, {
-            email: 'second@delegation.test',
-            roleId: ctx.readerRoleId,
-            officeId: ctx.officeId,
-            officeRoleId,
-          }),
-        );
-      }
+      await harness.container.tenancyRepo.insertOfficeAssignment({
+        tenantId: asTenantId(ctx.tenantId),
+        officeId: asOfficeId(ctx.officeId),
+        membershipId: inviter.membershipId,
+        roleId: ctx.officeMemberRoleId,
+      });
+
+      await expectRefused(
+        await send(`${ctx.base}/invitations`, 'POST', inviter.jar, {
+          email: 'second@delegation.test',
+          roleId: ctx.readerRoleId,
+          officeId: ctx.officeId,
+          officeRoleId: ctx.officeManagerRoleId,
+        }),
+      );
 
       expect(await invitationRows('second@delegation.test')).toHaveLength(0);
       expect(await auditRows(ctx, 'invitation.created')).toHaveLength(createdBefore.length);
@@ -284,15 +349,16 @@ describe('role delegation on invitations and member role changes', () => {
     const memberStatus = (ctx: Ctx, membershipId: string) =>
       `${ctx.base}/members/${membershipId}/status`;
 
-    /** A member who may manage office assignments and holds nothing above `office_member`. */
+    /** A member who may manage office assignments and holds nothing above `office-member`. */
     async function joinOfficeHelper(ctx: Ctx) {
-      const roleId = await createRole(ctx, 'office-helper', [
-        'office.member.read',
-        'office.member.add',
-        'office.member.update',
-      ]);
-      const helper = await join(ctx, 'helper@delegation.test', roleId);
-      await assign(ctx, helper.membershipId, ctx.officeMemberRoleId);
+      const officeHelperRoleId = await createRole(
+        ctx,
+        'office-helper',
+        ['office.profile.read', 'office.member.read', 'office.member.add', 'office.member.update'],
+        ctx.officeId,
+      );
+      const helper = await join(ctx, 'helper@delegation.test', ctx.readerRoleId);
+      await assign(ctx, helper.membershipId, officeHelperRoleId);
       return helper;
     }
 
@@ -384,6 +450,13 @@ describe('role delegation on invitations and member role changes', () => {
       const ctx = await setup();
       const openerRoleId = await createRole(ctx, 'opener', ['office.read', 'office.create']);
       const opener = await join(ctx, 'opener@delegation.test', openerRoleId);
+      const openerOfficeRoleId = await createRole(
+        ctx,
+        'opener-office',
+        ['office.profile.read', 'office.profile.update'],
+        ctx.officeId,
+      );
+      await assign(ctx, opener.membershipId, openerOfficeRoleId);
       const target = await join(ctx, 'target@delegation.test', ctx.readerRoleId);
       await assign(ctx, target.membershipId, ctx.officeManagerRoleId);
       const path = `${ctx.base}/offices/${ctx.officeId}`;
@@ -402,6 +475,7 @@ describe('role delegation on invitations and member role changes', () => {
         'tenant.member.remove',
       ]);
       const remover = await join(ctx, 'remover@delegation.test', removerRoleId);
+      await assign(ctx, remover.membershipId, ctx.officeMemberRoleId);
       const plain = await join(ctx, 'plain@delegation.test', ctx.readerRoleId);
       const assigned = await join(ctx, 'assigned@delegation.test', ctx.readerRoleId);
       await assign(ctx, assigned.membershipId, ctx.officeManagerRoleId);
@@ -416,8 +490,9 @@ describe('role delegation on invitations and member role changes', () => {
       await expectRefused(
         await setStatus(ctx, memberStatus(ctx, assigned.membershipId), 'active', remover.jar),
       );
-      // A Tenant Administrator may grant any office role.
+      // An Office Owner may restore any office role.
       const admin = await join(ctx, 'admin@delegation.test', ctx.adminRoleId);
+      await assign(ctx, admin.membershipId, ctx.officeManagerRoleId);
       expect(
         (await setStatus(ctx, memberStatus(ctx, assigned.membershipId), 'active', admin.jar))
           .status,

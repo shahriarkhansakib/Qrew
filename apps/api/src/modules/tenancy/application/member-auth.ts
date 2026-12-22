@@ -25,7 +25,7 @@ export interface TenantPortalAccessContext {
   readonly actorKind: 'universal_user' | 'tenant_member';
   readonly canReturnToUniversalHub: boolean;
   readonly tenant: TenantEntity & {
-    readonly roleKey: string;
+    readonly roleKey: string | null;
     readonly membershipStatus: 'active' | 'suspended' | 'revoked';
   };
   readonly membership: {
@@ -34,9 +34,9 @@ export interface TenantPortalAccessContext {
     readonly email: string;
     readonly name: string;
     readonly accountType: 'universal' | 'tenant_local';
-    readonly roleId: string;
-    readonly roleKey: string;
-    readonly roleName: string;
+    readonly roleId: string | null;
+    readonly roleKey: string | null;
+    readonly roleName: string | null;
     readonly customRoles: readonly AttachedRoleRecord[];
     readonly permissions: readonly string[];
   };
@@ -113,8 +113,8 @@ export class ResolveTenantPortalAccessContextUseCase {
     ]);
 
     const rolesById = new Map(allRoles.map((r) => [r.id, r]));
-    const role = rolesById.get(membership.roleId);
-    if (!role) {
+    const role = membership.roleId ? rolesById.get(membership.roleId) : null;
+    if (membership.roleId && !role) {
       throw new ForbiddenError('FORBIDDEN', 'Assigned role is no longer available');
     }
 
@@ -123,7 +123,7 @@ export class ResolveTenantPortalAccessContextUseCase {
       .map((id) => rolesById.get(id))
       .filter((r): r is NonNullable<typeof r> => Boolean(r));
     const combinedPermissions = [
-      ...new Set([...role.permissions, ...customRoles.flatMap((r) => r.permissions)]),
+      ...new Set([...(role?.permissions ?? []), ...customRoles.flatMap((r) => r.permissions)]),
     ].sort();
 
     const activeOfficeIds = bindings[0]?.activeOfficeIds ?? [];
@@ -140,7 +140,7 @@ export class ResolveTenantPortalAccessContextUseCase {
       canReturnToUniversalHub: input.actor.kind === 'universal_user',
       tenant: {
         ...tenant,
-        roleKey: role.key,
+        roleKey: role?.key ?? null,
         membershipStatus: membership.status,
       },
       membership: {
@@ -149,9 +149,9 @@ export class ResolveTenantPortalAccessContextUseCase {
         email: membership.email,
         name: membership.name,
         accountType: membership.userId ? 'universal' : 'tenant_local',
-        roleId: role.id,
-        roleKey: role.key,
-        roleName: role.name,
+        roleId: role?.id ?? null,
+        roleKey: role?.key ?? null,
+        roleName: role?.name ?? null,
         customRoles: customRoles.map((r) => ({
           id: r.id,
           key: r.key,

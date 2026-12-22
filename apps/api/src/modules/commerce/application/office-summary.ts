@@ -40,8 +40,6 @@ export class GetOfficeSummaryUseCase {
     );
 
     const roleIds = [
-      access.tenantRoleId,
-      ...(access.tenantAdditionalRoleIds ?? []),
       ...(access.officeRoleId ? [access.officeRoleId] : []),
       ...(access.officeAdditionalRoleIds ?? []),
     ];

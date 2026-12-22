@@ -105,13 +105,13 @@ describe('Provisioning flags', () => {
           headers: { cookie: owner.toHeader() },
         });
         const [tenant] = (await tenants.json()) as { id: string }[];
-        const roles = await harness.container.authzRepo.ensureSystemRolesSeeded();
+        await harness.container.authzRepo.ensureSystemRolesSeeded();
         harness.emailSpy.clear();
 
         const invite = await post(
           harness,
           `/api/v1/tenants/${tenant?.id}/invitations`,
-          { email: 'alice@example.test', roleId: roles.tenant_admin },
+          { email: 'alice@example.test', roleId: null },
           owner,
         );
         expect(invite.status).toBe(201);
