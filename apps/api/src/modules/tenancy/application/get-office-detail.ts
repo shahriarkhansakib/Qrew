@@ -5,7 +5,11 @@ import type {
   OfficeId,
   TenantId,
 } from '../../authz/index.js';
-import type { OfficeWithRole, TenancyRepositoryPort } from '../domain/tenancy.js';
+import type {
+  OfficeOwnerRecord,
+  OfficeWithRole,
+  TenancyRepositoryPort,
+} from '../domain/tenancy.js';
 import { buildOfficeWithRole } from './office-access.js';
 
 export class GetOfficeDetailUseCase {
@@ -20,7 +24,7 @@ export class GetOfficeDetailUseCase {
       readonly tenantId: TenantId;
       readonly officeId: OfficeId;
     }>,
-  ): Promise<OfficeWithRole> {
+  ): Promise<OfficeWithRole & { readonly owner: OfficeOwnerRecord | null }> {
     const { tenantId, officeId } = decision.scope;
 
     const [tenant, office, membership] = await Promise.all([
@@ -61,12 +65,14 @@ export class GetOfficeDetailUseCase {
             .filter((r): r is NonNullable<typeof r> => Boolean(r))
         : [];
 
-    return buildOfficeWithRole({
+    const detail = buildOfficeWithRole({
       tenant,
       office,
       assignment,
       officeRole,
       officeAdditionalRoles,
     });
+    const owner = await this.tenancyRepo.findActiveOfficeOwner(tenantId, officeId);
+    return { ...detail, owner };
   }
 }

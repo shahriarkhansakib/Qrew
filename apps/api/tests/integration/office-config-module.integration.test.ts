@@ -10,7 +10,12 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
-import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
+import {
+  asOfficeId,
+  asTenantId,
+  isPermissionEligibleForCustomRole,
+  PERMISSION_CATALOG,
+} from '../../src/modules/authz/index.js';
 import { auditLogs } from '../../src/modules/authz/infrastructure/schema.js';
 import {
   officeModuleGrants,
@@ -638,7 +643,7 @@ describe('office_config module (#90)', () => {
 
     describe('happy paths', () => {
       it('allows field-definitions read fallback without office_config and GET /roles without office_config', async () => {
-        const { roles, tenant, office, ownerCookie } = await seedShop('fallback');
+        const { tenant, office, ownerCookie } = await seedShop('fallback');
 
         const emptyTenantRole = await harness.container.authzRepo.insertCustomRole({
           tenantId: asTenantId(tenant.id),
@@ -648,11 +653,22 @@ describe('office_config module (#90)', () => {
           name: 'Empty Tenant',
           permissions: [],
         });
+        // The office already has its one owner, so the manager holds a custom role.
+        const managerRole = await harness.container.authzRepo.insertCustomRole({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(office.id),
+          scopeType: 'office',
+          key: 'manager',
+          name: 'Manager',
+          permissions: PERMISSION_CATALOG.map((entry) => entry.key).filter((key) =>
+            isPermissionEligibleForCustomRole(key, 'office'),
+          ) as never,
+        });
         const manager = await seedOfficeMemberWithRole({
           tenantId: tenant.id,
           officeId: office.id,
           email: 'manager@fallback.test',
-          officeRoleId: roles.office_owner,
+          officeRoleId: managerRole.id,
           emptyTenantRoleId: emptyTenantRole.id,
         });
 
