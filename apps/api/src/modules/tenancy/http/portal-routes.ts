@@ -7,7 +7,9 @@ import {
   SlugSchema,
   TenantMemberForgotPasswordRequestSchema,
   TenantMemberLoginRequestSchema,
+  TenantMemberLoginResponseDtoSchema,
   TenantMemberResetPasswordRequestSchema,
+  TenantMemberTwoFactorRequestSchema,
   TenantPortalAccessContextDtoSchema,
   TenantPortalSummaryDtoSchema,
 } from '@qrew/contracts';
@@ -22,6 +24,7 @@ import type {
   ResetMemberPasswordUseCase,
   ResolveTenantPortalAccessContextUseCase,
   TenantPortalAccessContext,
+  VerifyMemberTwoFactorUseCase,
 } from '../application/member-auth.js';
 import type { PreviewTenantInvitationUseCase } from '../application/preview-tenant-invitation.js';
 import {
@@ -131,15 +134,15 @@ const memberLoginRoute = createRoute({
   method: 'post',
   path: '/api/v1/t/{tenantSlug}/auth/login',
   tags: ['Tenant Portal'],
-  summary: 'Sign in a tenant-local member inside a tenant sub-platform',
+  summary: 'Sign in to a company page with a tenant-local or linked universal account',
   request: {
     params: TenantSlugParamsSchema,
     body: { content: { 'application/json': { schema: TenantMemberLoginRequestSchema } } },
   },
   responses: {
     200: {
-      content: { 'application/json': { schema: TenantPortalAccessContextDtoSchema } },
-      description: 'Authenticated tenant-local member session established',
+      content: { 'application/json': { schema: TenantMemberLoginResponseDtoSchema } },
+      description: 'Tenant session established, or a two-factor code is required',
     },
     401: {
       content: { 'application/json': { schema: ApiErrorSchema } },
@@ -147,6 +150,30 @@ const memberLoginRoute = createRoute({
     },
     403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Inactive' },
     404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+  },
+});
+
+const memberTwoFactorRoute = createRoute({
+  method: 'post',
+  path: '/api/v1/t/{tenantSlug}/auth/two-factor',
+  tags: ['Tenant Portal'],
+  summary: 'Finish a company sign-in with a two-factor or backup code',
+  request: {
+    params: TenantSlugParamsSchema,
+    body: { content: { 'application/json': { schema: TenantMemberTwoFactorRequestSchema } } },
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: TenantPortalAccessContextDtoSchema } },
+      description: 'Tenant session established',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Wrong code or expired challenge',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Inactive' },
+    404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+    429: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Locked' },
   },
 });
 
@@ -168,7 +195,7 @@ const memberForgotPasswordRoute = createRoute({
   method: 'post',
   path: '/api/v1/t/{tenantSlug}/auth/forgot-password',
   tags: ['Tenant Portal'],
-  summary: 'Request a tenant-scoped password reset link for a tenant-local member',
+  summary: 'Request a password reset link from a company sign-in page',
   request: {
     params: TenantSlugParamsSchema,
     body: {
@@ -191,7 +218,7 @@ const memberResetPasswordRoute = createRoute({
   method: 'post',
   path: '/api/v1/t/{tenantSlug}/auth/reset-password',
   tags: ['Tenant Portal'],
-  summary: 'Reset a tenant-local member password using a valid reset token',
+  summary: 'Set a new password using a company reset token',
   request: {
     params: TenantSlugParamsSchema,
     body: {
@@ -237,6 +264,7 @@ export interface TenantPortalRouterDeps {
   readonly previewTenantInvitation: PreviewTenantInvitationUseCase;
   readonly acceptTenantInvitation: AcceptTenantInvitationUseCase;
   readonly memberLogin: MemberLoginUseCase;
+  readonly verifyMemberTwoFactor: VerifyMemberTwoFactorUseCase;
   readonly memberLogout: MemberLogoutUseCase;
   readonly requestMemberPasswordReset: RequestMemberPasswordResetUseCase;
   readonly resetMemberPassword: ResetMemberPasswordUseCase;
@@ -314,6 +342,10 @@ export function createTenantPortalRouter(
       email: body.email,
       password: body.password,
     });
+    if (loggedIn.kind === 'two_factor_required') {
+      c.header('set-cookie', loggedIn.setCookie);
+      return c.json({ twoFactorRequired: true as const }, 200);
+    }
     c.header(
       'set-cookie',
       buildMemberSessionCookie({
@@ -323,6 +355,29 @@ export function createTenantPortalRouter(
       }),
     );
     return c.json(toPortalAccessContextDto(loggedIn.accessContext), 200);
+  });
+
+  router.openapi(memberTwoFactorRoute, async (c) => {
+    const params = c.req.valid('param');
+    const body = c.req.valid('json');
+    const verified = await deps.verifyMemberTwoFactor.execute({
+      tenantSlug: params.tenantSlug,
+      headers: c.req.raw.headers,
+      code: body.code,
+      method: body.method,
+    });
+    c.header(
+      'set-cookie',
+      buildMemberSessionCookie({
+        rawToken: verified.sessionToken,
+        expiresAt: verified.expiresAt,
+        secure: deps.isProduction,
+      }),
+    );
+    for (const cookie of verified.setCookies) {
+      c.header('set-cookie', cookie, { append: true });
+    }
+    return c.json(toPortalAccessContextDto(verified.accessContext), 200);
   });
 
   router.openapi(memberLogoutRoute, async (c) => {

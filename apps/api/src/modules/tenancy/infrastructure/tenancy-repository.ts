@@ -949,6 +949,41 @@ export class DrizzleTenancyRepository
       .where(eq(tenantMemberSessions.tokenHash, tokenHash));
   }
 
+  async deleteMemberSessionsForUser(userId: UserId, tx?: TransactionContext): Promise<void> {
+    const executor = resolveDbExecutor(this.db, tx);
+    await executor
+      .delete(tenantMemberSessions)
+      .where(
+        inArray(
+          tenantMemberSessions.membershipId,
+          executor
+            .select({ id: tenantMemberships.id })
+            .from(tenantMemberships)
+            .where(eq(tenantMemberships.userId, userId)),
+        ),
+      );
+  }
+
+  async syncMembershipProfile(
+    userId: UserId,
+    profile: { readonly name: string; readonly email: string },
+  ): Promise<void> {
+    const email = profile.email.trim().toLowerCase();
+    await this.db
+      .update(tenantMemberships)
+      .set({
+        name: profile.name,
+        email: sql`CASE WHEN EXISTS (
+          SELECT 1 FROM tenant_memberships other
+          WHERE other.tenant_id = "tenant_memberships"."tenant_id"
+            AND other.id <> "tenant_memberships"."id"
+            AND other.email = ${email}
+        ) THEN "tenant_memberships"."email" ELSE ${email} END`,
+        updatedAt: new Date(),
+      })
+      .where(eq(tenantMemberships.userId, userId));
+  }
+
   async deleteMemberSessionsForMembership(
     input: { readonly tenantId: TenantId; readonly membershipId: string },
     tx?: TransactionContext,

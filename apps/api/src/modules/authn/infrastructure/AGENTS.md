@@ -24,6 +24,7 @@ This folder implements the Better Auth integration, PostgreSQL/Drizzle persisten
   - `BetterAuthSessionResolver` implements `SessionResolverPort`, mapping Better Auth sessions into `AuthenticatedIdentity` and handling `x-qrew-rsc-prefetch: 1`.
   - `BetterAuthPasswordHasher` implements `PasswordHasherPort` using `better-auth/crypto` (`hashPassword`, `verifyPassword`, and constant-time dummy hash verification in `verifyOrDummy`).
 - [user-directory-repository.ts](user-directory-repository.ts):
+  - `BetterAuthAccountCredentials` ([account-credentials.ts](account-credentials.ts)) implements `AccountCredentialsPort` for the company sign-in page: it reuses Better Auth's two-factor challenge and account lockout through `auth.api`, deletes any session created on the way, and passes only the challenge cookie to code verification. `createBetterAuth` reports profile and password changes through optional callbacks, so `authn` never imports `tenancy`.
   - `DrizzleAuthUserDirectory` implements `AuthUserLookupPort` (`findByEmail` with normalized lowercase email + optional `TransactionContext`, `findById`, `findByIds`, transactional `provisionVerifiedCredentialUser` inserting `authUsers` + `authAccounts`, and `revokeAllSessionsForUser`).
 
 ## Guardrails & Maintenance Rule

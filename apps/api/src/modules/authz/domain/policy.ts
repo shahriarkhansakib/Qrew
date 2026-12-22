@@ -267,6 +267,8 @@ export type ResourceScope =
 export interface TenantMemberActorIdentity {
   readonly membershipId: string;
   readonly tenantId: TenantId;
+  /** The linked universal account, or `null` for a tenant-local member. */
+  readonly userId: UserId | null;
   readonly email: string;
   readonly name: string;
 }
