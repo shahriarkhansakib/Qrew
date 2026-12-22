@@ -45,6 +45,7 @@ export async function createTestHarness(
     // Never the developer's real bucket, whatever `.env` holds.
     objectStorage: overrides.objectStorage === null ? null : objectStorage,
     turnstile: overrides.turnstile,
+    domainProbe: overrides.domainProbe,
     passwordHasher: overrides.realPasswordHasher ? undefined : new FastTestPasswordHasher(),
   });
 
@@ -85,6 +86,7 @@ export async function createTestHarness(
         "office_module_grants",
         "tenant_module_grants",
         "tenant_invitations",
+        "tenant_domains",
         "offices",
         "tenant_memberships",
         "tenants",

@@ -29,6 +29,10 @@ export const tenants = pgTable(
       .default('active'),
     planKey: text('plan_key').notNull().default('enterprise'),
     allowModuleToggle: boolean('allow_module_toggle').notNull().default(false),
+    // Brand shown on the tenant's client address (ADR-0012); the name falls back to `name`.
+    displayName: text('display_name'),
+    logoUrl: text('logo_url'),
+    iconUrl: text('icon_url'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -58,6 +62,40 @@ export const offices = pgTable(
     unique('offices_tenant_id_id_uq').on(t.tenantId, t.id),
     uniqueIndex('offices_tenant_id_slug_uq').on(t.tenantId, t.slug),
     index('offices_tenant_id_idx').on(t.tenantId),
+  ],
+);
+
+/** Client addresses (ADR-0012). A removed row stays, so a hostname has one row for good. */
+export const tenantDomains = pgTable(
+  'tenant_domains',
+  {
+    id: uuid('id').primaryKey().$defaultFn(generateId),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    /** Reserved for office addresses; unused. */
+    officeId: uuid('office_id'),
+    hostname: text('hostname').notNull(),
+    status: text('status', { enum: ['pending', 'active', 'removed'] })
+      .notNull()
+      .default('pending'),
+    isPrimary: boolean('is_primary').notNull().default(false),
+    lastCheckResult: text('last_check_result'),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'tenant_domains_tenant_office_fk',
+      columns: [t.tenantId, t.officeId],
+      foreignColumns: [offices.tenantId, offices.id],
+    }).onDelete('cascade'),
+    uniqueIndex('tenant_domains_hostname_uq').on(t.hostname),
+    uniqueIndex('tenant_domains_primary_uq').on(t.tenantId).where(sql`${t.isPrimary}`),
+    index('tenant_domains_tenant_idx').on(t.tenantId),
+    check('tenant_domains_hostname_lowercase', sql`${t.hostname} = lower(${t.hostname})`),
+    check('tenant_domains_primary_is_active', sql`NOT ${t.isPrimary} OR ${t.status} = 'active'`),
   ],
 );
 

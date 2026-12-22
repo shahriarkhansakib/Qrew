@@ -11,7 +11,12 @@ import { routePath } from 'hono/route';
 import { secureHeaders } from 'hono/secure-headers';
 import { ZodError } from 'zod';
 import type { AppContainer } from './composition/container.js';
-import { createAuthRouter, createCsrfOriginMiddleware } from './modules/authn/index.js';
+import {
+  createAuthRouter,
+  createCsrfOriginMiddleware,
+  resolveClientIp,
+  resolveForwardedIp,
+} from './modules/authn/index.js';
 import {
   type AuthzEnvVariables,
   createAccessContextRouter,
@@ -45,6 +50,7 @@ import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import {
   createOfficeConfigRouter,
   createPlatformModuleRouter,
+  createPublicHostRouter,
   createTenancyRouter,
 } from './modules/tenancy/index.js';
 import {
@@ -178,8 +184,10 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     ),
   );
 
+  const isClientOrigin = (origin: string) => container.clientOrigins.isActiveOrigin(origin);
   const adminCors = cors({
-    origin: [container.env.WEB_PUBLIC_ORIGIN],
+    origin: async (origin) =>
+      origin === container.env.WEB_PUBLIC_ORIGIN || (await isClientOrigin(origin)) ? origin : null,
     allowHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Qrew-RSC-Prefetch'],
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     credentials: true,
@@ -191,7 +199,10 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
 
   app.use(
     '/api/v1/*',
-    createCsrfOriginMiddleware([container.env.WEB_PUBLIC_ORIGIN, container.env.API_INTERNAL_URL]),
+    createCsrfOriginMiddleware(
+      [container.env.WEB_PUBLIC_ORIGIN, container.env.API_INTERNAL_URL],
+      isClientOrigin,
+    ),
   );
 
   app.use('*', async (c, next) => {
@@ -369,6 +380,18 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       deleteCustomRole: container.deleteCustomRole,
       listTenantAuditLogs: container.listTenantAuditLogs,
       listOfficeAuditLogs: container.listOfficeAuditLogs,
+    }),
+  );
+  app.route(
+    '/',
+    createPublicHostRouter({
+      clientDomains: container.clientDomains,
+      // Through the client app's proxy the caller is proven by its secret; a direct call is not.
+      resolveCallerIp: (headers) =>
+        resolveClientIp(headers, {
+          trustedProxyHops: container.env.TRUSTED_PROXY_HOPS,
+          proxySharedSecret: container.env.PROXY_SHARED_SECRET,
+        }) ?? resolveForwardedIp(headers, container.env.STOREFRONT_TRUSTED_PROXY_HOPS),
     }),
   );
   app.route(

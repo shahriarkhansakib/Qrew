@@ -2,7 +2,9 @@ export {
   type AcceptInvitationResult,
   AcceptTenantInvitationUseCase,
 } from './application/accept-invitation.js';
+export { ActiveClientOrigins } from './application/active-client-origins.js';
 export { AssignOfficeMemberUseCase } from './application/assign-office-member.js';
+export { ClientDomainService } from './application/client-domains.js';
 export {
   CreateInvitationUseCase,
   type InvitationSummary,
@@ -68,6 +70,12 @@ export { UpdateMemberStatusUseCase } from './application/update-member-status.js
 export { UpdateOfficeUseCase } from './application/update-office.js';
 export { UpdateOfficeAssignmentUseCase } from './application/update-office-assignment.js';
 export type {
+  ClientDomainRecord,
+  ClientDomainRepositoryPort,
+  DomainProbePort,
+  DomainProbeResult,
+} from './domain/client-domains.js';
+export type {
   ModuleConfigRepositoryPort,
   OfficeModuleConfigEntry,
   OfficeModuleConfigReaderPort,
@@ -106,4 +114,5 @@ export type {
 } from './domain/tenancy.js';
 export { createOfficeConfigRouter } from './http/office-config-routes.js';
 export { createPlatformModuleRouter } from './http/platform-module-routes.js';
+export { createPublicHostRouter } from './http/public-host-routes.js';
 export { createTenancyRouter } from './http/routes.js';

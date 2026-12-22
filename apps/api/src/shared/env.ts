@@ -60,6 +60,22 @@ const EnvShape = z.object({
     (value) => (value === '' ? undefined : value),
     z.coerce.number().int().min(1).max(10).default(1),
   ),
+  /**
+   * The CNAME values a client address may point to, comma-separated: what Vercel shows for the
+   * client app's project. `domains check` refuses anything else.
+   */
+  CLIENT_DOMAIN_CNAME_TARGETS: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .default('cname.vercel-dns.com')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((entry) => entry.trim())
+          .filter(Boolean),
+      ),
+  ),
   /** Cloudflare Turnstile. Unset in production means every storefront checkout is refused. */
   TURNSTILE_SECRET_KEY: optionalValue,
   /** Whether anyone can create an account, by email or Google. */

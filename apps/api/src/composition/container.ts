@@ -180,15 +180,18 @@ import {
 } from '../modules/platform-admin/index.js';
 import {
   AcceptTenantInvitationUseCase,
+  ActiveClientOrigins,
   AssignOfficeMemberUseCase,
   AttachMemberCustomRoleUseCase,
   AttachOfficeMemberCustomRoleUseCase,
+  ClientDomainService,
   CreateInvitationUseCase,
   CreateOfficeUseCase,
   CreateTenantUseCase,
   DeleteMemberPermanentlyUseCase,
   DetachMemberCustomRoleUseCase,
   DetachOfficeMemberCustomRoleUseCase,
+  type DomainProbePort,
   GetEffectiveOfficeLabelsUseCase,
   GetOfficeConfigSettingsUseCase,
   GetOfficeDetailUseCase,
@@ -225,6 +228,8 @@ import {
   UpdatePlatformTenantModulesUseCase,
   UpdateTenantLabelsUseCase,
 } from '../modules/tenancy/index.js';
+import { DrizzleClientDomainRepository } from '../modules/tenancy/infrastructure/client-domain-repository.js';
+import { DnsHttpsDomainProbe } from '../modules/tenancy/infrastructure/domain-probe.js';
 import { CompositeActorSessionResolver } from '../modules/tenancy/infrastructure/member-session.js';
 import { DrizzleModuleConfigRepository } from '../modules/tenancy/infrastructure/module-config-repository.js';
 import { DrizzleOfficeModuleRepository } from '../modules/tenancy/infrastructure/office-module-repository.js';
@@ -267,6 +272,8 @@ export interface ContainerOverrides {
   readonly defaultRequirePlatformMfa?: boolean;
   readonly turnstile?: TurnstileVerifierPort;
   readonly errorTracker?: ErrorTracker;
+  /** Tests only: replaces the DNS and HTTPS check behind `domains check`. */
+  readonly domainProbe?: DomainProbePort;
   /**
    * Tests only: a cheap hasher so integration tests do not spend most of their time on scrypt.
    * Production and the CLIs never pass it and keep Better Auth's scrypt.
@@ -285,6 +292,8 @@ export interface AppContainer {
   readonly sessionResolver: SessionResolverPort;
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly passwordHasher: PasswordHasherPort;
+  readonly clientDomains: ClientDomainService;
+  readonly clientOrigins: ActiveClientOrigins;
   readonly userDirectory: AuthUserLookupPort;
   readonly authzRepo: AuthzRepositoryPort;
   readonly authorizationEngine: AuthorizationEnginePort;
@@ -480,7 +489,11 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
 
   const emailPort = overrides.emailPort ?? createEmailPort(env);
 
+  const clientDomainRepo = new DrizzleClientDomainRepository(db);
+  const clientOrigins = new ActiveClientOrigins(clientDomainRepo);
+
   const auth = createBetterAuth({
+    isClientOrigin: (origin) => clientOrigins.isActiveOrigin(origin),
     db,
     env,
     emailPort,
@@ -497,6 +510,18 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const actorSessionResolver = new CompositeActorSessionResolver(sessionResolver, tenancyRepo);
 
   const officeModuleRepo = new DrizzleOfficeModuleRepository(db);
+  const clientDomains = new ClientDomainService({
+    domains: clientDomainRepo,
+    tenants: tenancyRepo,
+    probe: overrides.domainProbe ?? new DnsHttpsDomainProbe(env.CLIENT_DOMAIN_CNAME_TARGETS),
+    origins: clientOrigins,
+    unitOfWork,
+    auditLog,
+    webPublicOrigin: env.WEB_PUBLIC_ORIGIN,
+    reservedHostnames: [env.WEB_PUBLIC_ORIGIN, env.API_INTERNAL_URL, env.BETTER_AUTH_URL].map(
+      (url) => new URL(url).hostname,
+    ),
+  });
 
   const defaultRequirePlatformMfa =
     overrides.defaultRequirePlatformMfa ?? env.NODE_ENV !== 'development';
@@ -1154,6 +1179,8 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     sessionResolver,
     actorSessionResolver,
     passwordHasher,
+    clientDomains,
+    clientOrigins,
     userDirectory,
     authzRepo,
     authorizationEngine,

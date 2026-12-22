@@ -6,7 +6,7 @@ The API runs as a Docker web service on [Render](https://render.com) (Singapore)
 
 ## Origins
 
-`WEB_PUBLIC_ORIGIN` is **the client app's domain**. It is the one origin the browser sees: cookies, CORS, CSRF checks and every emailed link use it. Better Auth's trusted origins are not a separate variable; they are `WEB_PUBLIC_ORIGIN` plus `API_INTERNAL_URL` (the API's own URL).
+`WEB_PUBLIC_ORIGIN` is **the client app's domain**: cookies, CORS, CSRF checks and every emailed link use it. Better Auth's trusted origins are not a separate variable; they are `WEB_PUBLIC_ORIGIN` plus `API_INTERNAL_URL` (the API's own URL). Active client addresses are trusted as well, read from the database ([Add a client domain](#add-a-client-domain)); emailed links do not use them yet (#148).
 
 The client app (wiring.qrew) proxies `/api/*` to the API, passing redirects and `Set-Cookie` through to the browser, and serves these pages (tracked in wiring.qrew#156). `apps/web` is not deployed.
 
@@ -21,6 +21,31 @@ The client app (wiring.qrew) proxies `/api/*` to the API, passing redirects and 
 | the `callbackURL` of email verification | Where `/api/auth/verify-email` redirects, with `?error=` on failure |
 
 The API sets no verification `callbackURL`: whoever calls sign-up, sign-in or `send-verification-email` chooses it, and it defaults to `/`. So the client app must serve `/` and any path it passes (`apps/web` passes `/dashboard`).
+
+## Add a client domain
+
+A client's staff app can be served from `app.<their-domain>` ([ADR-0012](adr/0012-custom-domains-and-white-label.md)). Their website stays where it is. Only the platform team does this, by hand:
+
+Run the `domains` commands against production as in [step 4](#4-first-admin-and-first-shop-from-your-computer), from `apps/api`:
+
+```bash
+node --env-file=../../.env.production.local --import tsx src/cli/domains.ts <command>
+```
+
+1. **DNS:** the client adds one `CNAME` record for `app.<their-domain>` with the value Vercel shows for the domain. Put that value in `CLIENT_DOMAIN_CNAME_TARGETS` in `.env.production.local` (comma-separated; empty means `cname.vercel-dns.com`).
+2. **Vercel:** add the domain to the client app's project in Vercel's dashboard.
+3. `domains add <tenant-slug> app.<their-domain>` (the address is `pending`).
+4. `domains check app.<their-domain>`. It reads the `CNAME` and opens `https://`; on success the address is `active`, otherwise it prints why and stays `pending`. The running API picks it up within 10 seconds.
+5. `domains primary app.<their-domain>`. Checking does not do this for you.
+6. `domains brand <tenant-slug> --name "<name>" --logo <https url> --icon <https url>` (an empty value clears a field).
+7. **R2:** add `https://app.<their-domain>` to the bucket's CORS `AllowedOrigins` ([Product images](#product-images-cloudflare-r2)), or image uploads fail there.
+8. **Brevo:** add the client's domain as a sender domain and its DNS records.
+
+`domains list` shows every address with its last check.
+
+**Removing one:** `domains remove app.<their-domain>` stops Qrew trusting it at once (the public lookup may be cached for a minute). Then delete the domain from the Vercel project **and** delete the DNS record: a record left behind is how an abandoned domain gets taken over. A removed address can be added again, to any tenant, and starts as `pending`.
+
+Google sign-in is not available on a client address.
 
 ## Accounts and shops
 
