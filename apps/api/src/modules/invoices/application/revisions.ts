@@ -102,6 +102,7 @@ const editableOf = (invoice: InvoiceRecord) => ({
 
 const FIELDS = [
   ['billedTo', 'Billed to'],
+  ['currency', 'Currency'],
   ['dueDate', 'Due date'],
   ['paymentTerms', 'Payment terms'],
   ['exchangeRate', 'Exchange rate'],
@@ -115,6 +116,7 @@ function fieldDifferences(
   const printed = printedOf(stored);
   const after = {
     billedTo: computed ? computed.billedTo : (next.recipientName ?? printed.billedTo),
+    currency: computed ? computed.currency : next.currency,
     dueDate: next.dueDate,
     paymentTerms: next.paymentTerms,
     exchangeRate: next.exchangeRate,

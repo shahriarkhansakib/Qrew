@@ -19,7 +19,6 @@ export class CreateOfficeUseCase {
     }>;
     readonly name: string;
     readonly slug: string;
-    readonly currency?: string;
   }): Promise<OfficeEntity> {
     const tenantId = input.decision.scope.tenantId;
     const normalizedSlug = input.slug.trim().toLowerCase();
@@ -44,7 +43,7 @@ export class CreateOfficeUseCase {
       );
 
       const currency = await this.officeCurrency.setInitialCurrency(
-        { tenantId, officeId: office.id, currency: input.currency },
+        { tenantId, officeId: office.id },
         tx,
       );
 

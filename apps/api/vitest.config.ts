@@ -23,7 +23,8 @@ export default defineConfig({
         test: {
           name: 'integration',
           include: ['tests/integration/**/*.test.ts'],
-          fileParallelism: false,
+          // Files run at the same time: each worker has its own database (see test-harness.ts).
+          maxWorkers: 4,
           testTimeout: 20_000,
           hookTimeout: 20_000,
         },

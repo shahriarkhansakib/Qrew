@@ -416,7 +416,7 @@ export const idempotencyKeys = pgTable(
   ],
 );
 
-/** One row per office. An office without one uses `DEFAULT_CURRENCY`. */
+/** One row per office. Without one, currency reads and writes answer `404 OFFICE_SETTINGS_NOT_FOUND`. */
 export const officeSettings = pgTable(
   'office_settings',
   {
