@@ -123,7 +123,17 @@ export interface OfficeAssignmentRecord {
   readonly membershipId: string;
   readonly roleId: string | null;
   readonly status: 'active' | 'revoked';
+  /** True for the office's one Office Owner. */
+  readonly isOwner: boolean;
   readonly createdAt: Date;
+}
+
+export interface OfficeOwnerRecord {
+  readonly officeId: OfficeId;
+  readonly assignmentId: string;
+  readonly membershipId: string;
+  readonly name: string;
+  readonly email: string;
 }
 
 export interface TenantInvitationEntity {
@@ -431,6 +441,16 @@ export interface TenancyRepositoryPort {
     },
     tx?: TransactionContext,
   ): Promise<OfficeAssignmentRecord>;
+  findActiveOfficeOwner(
+    tenantId: TenantId,
+    officeId: OfficeId,
+    tx?: TransactionContext,
+  ): Promise<OfficeOwnerRecord | null>;
+  /** The active owner of every office in the tenant that has one. */
+  listOfficeOwners(
+    tenantId: TenantId,
+    tx?: TransactionContext,
+  ): Promise<readonly OfficeOwnerRecord[]>;
   findPendingInvitationByEmail(
     tenantId: TenantId,
     email: string,

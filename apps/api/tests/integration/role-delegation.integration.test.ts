@@ -446,7 +446,7 @@ describe('role delegation on invitations and member role changes', () => {
       }
     });
 
-    it('refuses to un-archive an office whose assignments exceed the actor', async () => {
+    it('lets only the Tenant Owner un-archive an office and restore its roles', async () => {
       const ctx = await setup();
       const openerRoleId = await createRole(ctx, 'opener', ['office.read', 'office.create']);
       const opener = await join(ctx, 'opener@delegation.test', openerRoleId);
@@ -463,7 +463,7 @@ describe('role delegation on invitations and member role changes', () => {
       expect((await setStatus(ctx, path, 'archived')).status).toBe(200);
       const updatesBefore = await auditRows(ctx, 'office.updated');
 
-      await expectRefused(await setStatus(ctx, path, 'active', opener.jar));
+      expect((await setStatus(ctx, path, 'active', opener.jar)).status).toBe(403);
       expect(await auditRows(ctx, 'office.updated')).toHaveLength(updatesBefore.length);
       expect((await setStatus(ctx, path, 'active')).status).toBe(200);
     });
