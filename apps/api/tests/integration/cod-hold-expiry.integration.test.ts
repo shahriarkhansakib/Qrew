@@ -110,7 +110,7 @@ describe('Unconfirmed storefront COD stock hold expiry (#119)', () => {
     jar.ingest(signIn);
     const cookie = jar.toHeader();
 
-    for (const moduleKey of ['products', 'inventory', 'clients'] as const) {
+    for (const moduleKey of ['products', 'inventory', 'clients', 'orders', 'channels'] as const) {
       await officeModuleRepo.enableModule({
         tenantId: asTenantId(tenant.id),
         officeId: asOfficeId(office.id),
