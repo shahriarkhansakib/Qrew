@@ -30,6 +30,15 @@ Operator commands that run against the database directly: onboarding, template r
   pnpm --filter @qrew/api exec tsx src/cli/storefront-channel.ts list | add-origin | remove-origin | rotate-key | disable | enable [--id <id>] [--origin <origin>]
   ```
 
+- [domains.ts](domains.ts) ([domains/](domains/)): client addresses and brands ([Add a client domain](../../../../docs/deployment.md#add-a-client-domain)).
+
+  ```
+  pnpm --filter @qrew/api domains add <tenant-slug> <hostname>
+  pnpm --filter @qrew/api domains check | primary | remove <hostname>
+  pnpm --filter @qrew/api domains brand <tenant-slug> [--name <text>] [--logo <url>] [--icon <url>]
+  pnpm --filter @qrew/api domains list
+  ```
+
 - [onboarding/](onboarding/): `run-onboard.ts` (flags and wiring), `onboard-shop.ts` (the use case), `setup-email.ts` (new-owner setup email template), `template.ts` (Zod schema and loader).
 - [templates/](templates/): one JSON file per template, `{ modules[], roles[{ key, name, scope, permissions[] }], fields[{ entity, key, label, type, required, options, public }] }`. `public` (default `false`) lets the Storefront API show a product field.
 
@@ -43,7 +52,8 @@ Operator commands that run against the database directly: onboarding, template r
 - **Adding roles:** creates the template roles that are missing and adds `office.profile.read` to existing template office roles of that office. It changes no other permission. A `staff` role that already holds permissions is reported as `has_extra_permissions`; review it before inviting anyone with it. One transaction, audited, safe to re-run.
 - **Sample seed:** refused unless the tenant slug is in `SAMPLE_SEED_TENANTS` (comma-separated, default `test-shop`) and `--confirm` or `--dry-run` is given. It runs the commerce use cases as the tenant owner, after one `office.sample_data.seed_started` audit event with a `system` actor. A product is skipped when any of its SKUs is in use, a customer when the phone is, an order when its customer has one with the same `[sample-seed #NN]` note. Each record is its own transaction, so an interrupted run can leave an order short of its status.
 - **Storefront channels:** `--origin` repeats on `create`. Origins are exact (`https`, or `http` for localhost). Every change is audited with a `system` actor. A channel is disabled, never deleted; `enable` reopens it with the same key.
-- **Tests:** `apps/api/tests/integration/storefront.integration.test.ts`, `apps/api/tests/integration/launch-cli.integration.test.ts`, `onboarding/template.test.ts` and `apps/api/tests/integration/onboard-cli.integration.test.ts`.
+- **Domains:** `check` activates only when the `CNAME` is one of `CLIENT_DOMAIN_CNAME_TARGETS` and HTTPS answers with a valid certificate; a failed check never deactivates. `remove` prints the Vercel and DNS reminder. Every change is audited (`platform` scope, no actor).
+- **Tests:** `apps/api/tests/integration/client-domains.integration.test.ts`, `apps/api/tests/integration/storefront.integration.test.ts`, `apps/api/tests/integration/launch-cli.integration.test.ts`, `onboarding/template.test.ts` and `apps/api/tests/integration/onboard-cli.integration.test.ts`.
 
 ## Why
 

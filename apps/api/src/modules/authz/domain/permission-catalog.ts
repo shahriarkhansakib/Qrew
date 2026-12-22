@@ -11,7 +11,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '4.2.0';
+export const PERMISSION_CATALOG_VERSION = '4.3.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -558,6 +558,8 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'tenant',
     'Tenant settings',
     'View custom domains and verification status.',
+    // Only the platform manages domains (ADR-0012).
+    false,
   ],
   [
     'PER_000077',
@@ -565,6 +567,7 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'tenant',
     'Tenant settings',
     'Register a domain for this tenant.',
+    false,
   ],
   [
     'PER_000078',
@@ -572,6 +575,7 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'tenant',
     'Tenant settings',
     'Initiate verification of tenant domain control.',
+    false,
   ],
   [
     'PER_000079',
@@ -579,6 +583,7 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'tenant',
     'Tenant settings',
     'Disconnect a custom domain from this tenant.',
+    false,
   ],
   [
     'PER_000080',
