@@ -3,6 +3,7 @@ import { ConflictError, ForbiddenError, NotFoundError } from '../../../shared/er
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type { AuthorizationDecision, AuthzRepositoryPort, TenantId } from '../../authz/index.js';
 import type { TenancyRepositoryPort } from '../domain/tenancy.js';
+import { assertOwnsNoOffice } from './owner-protection.js';
 
 export class DeleteMemberPermanentlyUseCase {
   constructor(
@@ -50,6 +51,13 @@ export class DeleteMemberPermanentlyUseCase {
           'Cannot permanently delete a Tenant Owner; transfer ownership or change their role first',
         );
       }
+
+      await assertOwnsNoOffice({
+        tenancyRepo: this.tenancyRepo,
+        tenantId,
+        membershipId: membership.id,
+        tx,
+      });
 
       await this.tenancyRepo.deleteMembershipPermanently(
         { tenantId, membershipId: membership.id },

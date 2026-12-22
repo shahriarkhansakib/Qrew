@@ -3,7 +3,9 @@ export {
   AcceptTenantInvitationUseCase,
 } from './application/accept-invitation.js';
 export { ActiveClientOrigins } from './application/active-client-origins.js';
+export { AddTenantMemberToOfficeUseCase } from './application/add-tenant-member-to-office.js';
 export { AssignOfficeMemberUseCase } from './application/assign-office-member.js';
+export { AssignOfficeOwnerUseCase } from './application/assign-office-owner.js';
 export { ClientDomainService } from './application/client-domains.js';
 export {
   CreateInvitationUseCase,
@@ -64,6 +66,7 @@ export {
   PreviewTenantInvitationUseCase,
 } from './application/preview-tenant-invitation.js';
 export { RevokeInvitationUseCase } from './application/revoke-invitation.js';
+export { TransferOfficeOwnershipUseCase } from './application/transfer-office-ownership.js';
 export { TransferTenantOwnershipUseCase } from './application/transfer-tenant-ownership.js';
 export { UpdateMemberRoleUseCase } from './application/update-member-role.js';
 export { UpdateMemberStatusUseCase } from './application/update-member-status.js';
@@ -95,6 +98,7 @@ export type {
   OfficeAssignmentRecord,
   OfficeCurrencyPort,
   OfficeEntity,
+  OfficeOwnerRecord,
   OfficeWithRole,
   PlatformSummaryStatsRecord,
   PlatformTenantOfficeStatsRecord,

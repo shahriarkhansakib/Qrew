@@ -22,6 +22,7 @@ import {
   createAccessContextRouter,
   createAccessSnapshotRouter,
   createAuthzRoleRouter,
+  createPlatformOfficeRoleRouter,
 } from './modules/authz/index.js';
 import {
   createAnalyticsRouter,
@@ -31,6 +32,7 @@ import {
   createPlatformFieldRouter,
   createProductImageRouter,
   createProductRouter,
+  createRequireGrantedModule,
   createSettingsRouter,
   createStockRouter,
   createStorefrontRouter,
@@ -409,6 +411,9 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       listAccessibleOffices: container.listAccessibleOffices,
       getOfficeDetail: container.getOfficeDetail,
       updateOffice: container.updateOffice,
+      assignOfficeOwner: container.assignOfficeOwner,
+      transferOfficeOwnership: container.transferOfficeOwnership,
+      addTenantMemberToOffice: container.addTenantMemberToOffice,
       createInvitation: container.createInvitation,
       listInvitations: container.listInvitations,
       revokeInvitation: container.revokeInvitation,
@@ -687,6 +692,19 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       listCategories: container.expenses.listCategories,
       updateCategory: container.expenses.updateCategory,
       archiveCategory: container.expenses.archiveCategory,
+    }),
+  );
+  app.route(
+    '/',
+    createPlatformOfficeRoleRouter({
+      sessionResolver: container.sessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      requireRolesGranted: createRequireGrantedModule(container.officeModuleRepo)('roles'),
+      listPermissions: container.listPermissions,
+      listOfficeRoles: container.listOfficeRoles,
+      createCustomRole: container.createCustomRole,
+      updateCustomRole: container.updateCustomRole,
+      deleteCustomRole: container.deleteCustomRole,
     }),
   );
   app.route(

@@ -181,7 +181,9 @@ import {
 import {
   AcceptTenantInvitationUseCase,
   ActiveClientOrigins,
+  AddTenantMemberToOfficeUseCase,
   AssignOfficeMemberUseCase,
+  AssignOfficeOwnerUseCase,
   AttachMemberCustomRoleUseCase,
   AttachOfficeMemberCustomRoleUseCase,
   ClientDomainService,
@@ -216,6 +218,7 @@ import {
   ResetMemberPasswordUseCase,
   ResolveTenantPortalAccessContextUseCase,
   RevokeInvitationUseCase,
+  TransferOfficeOwnershipUseCase,
   TransferTenantOwnershipUseCase,
   UpdateMemberRoleUseCase,
   UpdateMemberStatusUseCase,
@@ -333,6 +336,9 @@ export interface AppContainer {
   readonly listAccessibleOffices: ListAccessibleOfficesUseCase;
   readonly getOfficeDetail: GetOfficeDetailUseCase;
   readonly updateOffice: UpdateOfficeUseCase;
+  readonly addTenantMemberToOffice: AddTenantMemberToOfficeUseCase;
+  readonly transferOfficeOwnership: TransferOfficeOwnershipUseCase;
+  readonly assignOfficeOwner: AssignOfficeOwnerUseCase;
   readonly createInvitation: CreateInvitationUseCase;
   readonly listInvitations: ListInvitationsUseCase;
   readonly revokeInvitation: RevokeInvitationUseCase;
@@ -1002,6 +1008,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const updateCustomRole = new UpdateCustomRoleUseCase(
     authzRepo,
     tenancyRepo,
+    tenancyRepo,
     unitOfWork,
     auditLog,
   );
@@ -1043,13 +1050,25 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     tenancyRepo,
   );
   const getOfficeDetail = new GetOfficeDetailUseCase(tenancyRepo, authzRepo);
-  const updateOffice = new UpdateOfficeUseCase(
+  const assignOfficeOwner = new AssignOfficeOwnerUseCase(
     tenancyRepo,
     authzRepo,
-    tenancyRepo,
     unitOfWork,
     auditLog,
   );
+  const transferOfficeOwnership = new TransferOfficeOwnershipUseCase(
+    tenancyRepo,
+    authzRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const addTenantMemberToOffice = new AddTenantMemberToOfficeUseCase(
+    tenancyRepo,
+    authzRepo,
+    unitOfWork,
+    auditLog,
+  );
+  const updateOffice = new UpdateOfficeUseCase(tenancyRepo, unitOfWork, auditLog);
   const createInvitation = new CreateInvitationUseCase(
     tenancyRepo,
     authzRepo,
@@ -1220,6 +1239,9 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     listAccessibleOffices,
     getOfficeDetail,
     updateOffice,
+    addTenantMemberToOffice,
+    transferOfficeOwnership,
+    assignOfficeOwner,
     createInvitation,
     listInvitations,
     revokeInvitation,
