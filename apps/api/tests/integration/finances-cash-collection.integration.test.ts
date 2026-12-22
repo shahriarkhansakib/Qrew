@@ -137,7 +137,7 @@ describe('Cash payments collected by staff into wallets (#115)', () => {
     }
 
     const officeBase = `/api/v1/tenants/${tenant.id}/offices/${north.id}`;
-    const clientRes = await request(cookie, 'POST', `${officeBase}/clients`, {
+    const clientRes = await request(cookie, 'POST', `${officeBase}/customers`, {
       name: 'Acme Client',
       phone: '01700000001',
     });
