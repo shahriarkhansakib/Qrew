@@ -35,6 +35,14 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 - **Revisions:** any change but cell values also needs `revise.structure` and the matching `rows.*` / `structure.*` key. Client, issued number and issue date never change. A revision prints the office's current currency, so after a relabel it differs from the earlier revisions, which keep theirs. `billedTo` and `client` header cells keep the printed values unless `refreshHeader` (`frozenClient` in [domain/compute.ts](domain/compute.ts)); a cell the edit adds reads the live client. Nothing changed: `409 INVOICE_REVISION_NO_CHANGES`.
 - **Ledger** (`LedgerService` of finances, `sourceType: 'invoice'`, client locked, whether or not `finances` is on): issue posts `charge` on the issue date; a revision that changes the total posts `charge_reversal` and `charge` dated today; void of an issued invoice posts `charge_reversal` dated today. A free-standing or zero total posts nothing.
 - An upgrade takes the new version's document, keeps the invoice's values by row and column id (locked rows take the template's) and keeps every row the invoice added. A result over the document limits answers `409 INVOICE_UPGRADE_INVALID`.
+- **File invoices** (`kind: 'file'`, `invoices.file_id`, set exactly for that kind):
+  - A `file` header source reads `number`, `title`, `stage`, `client_name` or a file custom field; `EXP_<TOKEN>` is the file's non-voided expenses of that category (`0` when there are none). Both are refused in `general` templates and invoices (`422`). [domain/file-values.ts](domain/file-values.ts) hands `file` cells to the engine as `input` cells, so `@qrew/formula` knows nothing of files; an editor that previews with the engine must do the same.
+  - A missing custom field is `FILE_VALUE_MISSING` on its cell; it, or `FILE_VALUE_NOT_NUMERIC`, stops the computation only when a formula reads the cell.
+  - Drafts compute on read, in the list too (the stored `total_minor` is as of the last save, and is what `sort=total` uses). Issue freezes the values: cells and `computed.expenseValues`. A revision keeps them unless `refreshHeader`.
+  - Keys are `office.invoice.file.*`; `rows.*` and `structure.*` are shared. Routes admit either kind's key, then demand the one of the invoice ([application/kind-permissions.ts](application/kind-permissions.ts)).
+  - Creating needs `ops_files` on and a file of the office that is not cancelled or archived; later changes to the file do not block issue. The invoice takes the file's client, and can only be moved to it while the file has one.
+  - Lock order: invoice, file, client. Recording an expense locks the file first too ([application/invoice-file.ts](application/invoice-file.ts)).
+  - `{FILE_NO}` in a number format is the file's display number. `GET /invoices?fileId=` lists a file's invoices.
 - **Templates:**
   - Routes authorize the permission, then `requireModule('invoice_templates')`. The list (no documents) also opens with `office.invoice.general.create`, so invoice staff can pick a template. A draft save needs one permission per changed part: header table `header_fields`; rows, charges and every formula (column, subtotal, grand total) `rows`; reserved rows `reserved_items`; columns, sections, constants and total label `layout`. Removing a column is `layout` only.
   - Template writes take one advisory lock per office, so the code, default and number checks cannot race. Each write and its audit log share that transaction. Do not query on another connection inside it (the draft permissions are checked before): the pool can run dry.
@@ -48,7 +56,7 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 - Money: decimal strings in documents, integer minor units for totals.
 - PDF input is a `ComputedInvoice` plus `InvoiceRenderMeta`; the renderer computes and rounds nothing. Every printed string goes through `toPrintable`, so add new printed fields there.
 - PDF layout: one table for all sections (headings repeat); rows that must share a page get a row span in a zero-width first column. Numbers are `noWrap`, so widths come from font metrics: portrait, then landscape, then a smaller font. A stored column `width` is a relative weight (none stored: by content).
-- Only `office.invoice.general.*` keys exist; `file` and `order` keys and kinds come in Phase 2 (`AVAILABLE_INVOICE_KINDS`).
+- Kinds are `general` and `file` (`AVAILABLE_INVOICE_KINDS`); `order` comes later.
 - `pdfWarnings` in the invoice response is `unsupportedTextFields` of what would print; empty while a draft does not compute.
 
 ## Why

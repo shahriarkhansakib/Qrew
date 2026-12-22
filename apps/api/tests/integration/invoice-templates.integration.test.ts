@@ -592,7 +592,7 @@ describe('Invoice templates', () => {
     it('refuses other kinds, and everything when the module is off', async () => {
       const seeded = await seed();
       await expectError(
-        await request(seeded.cookie, 'POST', seeded.url, { name: 'F', code: 'F', kind: 'file' }),
+        await request(seeded.cookie, 'POST', seeded.url, { name: 'F', code: 'F', kind: 'order' }),
         422,
         'VALIDATION_ERROR',
       );
