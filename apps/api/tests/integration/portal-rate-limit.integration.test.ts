@@ -235,14 +235,14 @@ describe('Tenant portal auth rate limiting (#118)', () => {
       for (let i = 0; i < PORTAL_AUTH_RATE_LIMITS.resetPassword.perIp.limit; i++) {
         const res = await post(
           `/api/v1/t/${alpha.slug}/auth/reset-password`,
-          { token: 'invalid-token', password: PASSWORD },
+          { token: 'invalid-token-000000000000', password: PASSWORD },
           attackerHeaders,
         );
         expect(res.status).not.toBe(429);
       }
       const reset429 = await post(
         `/api/v1/t/${alpha.slug}/auth/reset-password`,
-        { token: 'invalid-token', password: PASSWORD },
+        { token: 'invalid-token-000000000000', password: PASSWORD },
         attackerHeaders,
       );
       expect(reset429.status).toBe(429);
@@ -252,14 +252,14 @@ describe('Tenant portal auth rate limiting (#118)', () => {
       for (let i = 0; i < PORTAL_AUTH_RATE_LIMITS.acceptInvitation.perIp.limit; i++) {
         const res = await post(
           `/api/v1/t/${alpha.slug}/invitations/accept`,
-          { token: 'invalid-token', name: 'Test User', password: PASSWORD },
+          { token: 'invalid-token-000000000000', name: 'Test User', password: PASSWORD },
           attackerHeaders,
         );
         expect(res.status).not.toBe(429);
       }
       const accept429 = await post(
         `/api/v1/t/${alpha.slug}/invitations/accept`,
-        { token: 'invalid-token', name: 'Test User', password: PASSWORD },
+        { token: 'invalid-token-000000000000', name: 'Test User', password: PASSWORD },
         attackerHeaders,
       );
       expect(accept429.status).toBe(429);
