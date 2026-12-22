@@ -219,7 +219,7 @@ describe('Setup section switches ("client can change this", #144)', () => {
       const platCfg = await request(adminCookie, 'PUT', `${platformBase}/modules/finances/config`, {
         expectedVersion: 0,
         config: {
-          numbering: { prefix: 'RCP', separator: '-', seqDigits: 4, resetPeriod: 'never' },
+          numbering: { prefix: 'RCP', resetPeriod: 'never' },
         },
       });
       expect(platCfg.status).toBe(200);
@@ -241,7 +241,7 @@ describe('Setup section switches ("client can change this", #144)', () => {
           expectedVersion: 1,
           config: {
             labels: { nav: 'Receipts' },
-            numbering: { prefix: 'RCP', separator: '-', seqDigits: 4, resetPeriod: 'never' },
+            numbering: { prefix: 'RCP', resetPeriod: 'never' },
           },
         },
       );
