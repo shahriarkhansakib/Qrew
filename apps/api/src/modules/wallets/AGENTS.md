@@ -4,10 +4,10 @@ Staff wallets, requisitions, expense categories and expenses for the `wallets` a
 
 ## What
 
-- [domain/wallets.ts](domain/wallets.ts), [domain/expenses.ts](domain/expenses.ts): records, repository ports, `ExpenseTotalsPort` (what the invoice engine reads for `EXP_<TOKEN>`).
+- [domain/wallets.ts](domain/wallets.ts), [domain/expenses.ts](domain/expenses.ts), [domain/receipts.ts](domain/receipts.ts): records, repository ports, `ExpenseTotalsPort` (what the invoice engine reads for `EXP_<TOKEN>`).
 - [application/wallet-ledger.ts](application/wallet-ledger.ts): `WalletLedger.post(tx, office, entry)`, the only writer of `wallet_transactions`.
-- [application/wallets.ts](application/wallets.ts), [application/requisitions.ts](application/requisitions.ts), [application/expenses.ts](application/expenses.ts): one use case per action; each writes `audit_logs` in the same `UnitOfWork`.
-- [infrastructure/](infrastructure/): `wallets`, `wallet_transactions`, `requisitions`, `requisition_decisions`, `expense_categories`, `expenses` and their repositories.
+- [application/wallets.ts](application/wallets.ts), [application/requisitions.ts](application/requisitions.ts), [application/expenses.ts](application/expenses.ts), [application/receipts.ts](application/receipts.ts): one use case per action; each writes `audit_logs` in the same `UnitOfWork`.
+- [infrastructure/](infrastructure/): `wallets`, `wallet_transactions`, `requisitions`, `requisition_decisions`, `expense_categories`, `expenses`, `expense_receipts` and their repositories.
 - [http/wallet-routes.ts](http/wallet-routes.ts) (module `wallets`), under `/api/v1/tenants/{tenantId}/offices/{officeId}`:
   - `POST /wallets` `{ ownerMembershipId, name? }` (`office.wallet.create`; the owner must be an active office member, one wallet per member: `409 WALLET_EXISTS`), `GET /wallets`, `GET /wallets/{walletId}`, `GET /wallets/{walletId}/statement` (`office.wallet.read`; the statement is newest first and carries the balance)
   - `POST /wallets/{walletId}/settlements` `{ kind: return | reimbursement, amountMinor, note? }` (`office.wallet.settle`), `POST /wallets/{walletId}/adjustments` `{ amountMinor (signed), reason }` (`office.wallet.adjust`; no reason: `422`)
@@ -15,6 +15,9 @@ Staff wallets, requisitions, expense categories and expenses for the `wallets` a
 - [http/expense-routes.ts](http/expense-routes.ts) (module `expenses`):
   - `POST /expense-categories`, `PATCH /expense-categories/{id}`, `POST /expense-categories/{id}/archive` (`office.expense_category.manage`), `GET /expense-categories` (`office.expense_category.read`)
   - `POST /expenses` `{ walletId?, categoryId, amountMinor, description, fileId?, clientId?, spentOn? }` (`office.expense.create`), `GET /expenses?walletId&fileId&clientId&categoryId&status&from&to`, `GET /expenses/totals?fileId&from&to` (`office.expense.read`), `POST /expenses/{id}/void` `{ reason }` (`office.expense.void`)
+- [http/receipt-routes.ts](http/receipt-routes.ts) (module `expenses`), under `.../expenses/{expenseId}/receipts`:
+  - `POST /upload-url` `{ contentType, bytes }` answers `{ uploadUrl, storageKey, expiresAt }`; `POST /` `{ storageKey }` (`201`) after the browser's `PUT` (both `office.expense.receipt.upload`)
+  - `GET /` and `GET /{receiptId}/link` `{ url, expiresAt }` (`office.expense.receipt.read` **and** `office.expense.read`), `DELETE /{receiptId}` (`204`, `office.expense.receipt.delete`)
 - [http/platform-expense-category-routes.ts](http/platform-expense-category-routes.ts): platform setup mirror of `/expense-categories*` under `/api/v1/platform/tenants/{tenantId}/offices/{officeId}/expense-categories`, gated by `PLATFORM_OFFICE_MODULE_READ`/`UPDATE` and `requireGrantedModule('expenses')`.
 - [index.ts](index.ts) is the only import path for other modules.
 
@@ -27,6 +30,7 @@ Staff wallets, requisitions, expense categories and expenses for the `wallets` a
 - **Categories:** the token is upper case (`FUEL`, read as `EXP_FUEL`), unique per office (`409 CATEGORY_TOKEN_TAKEN`). Expenses point at the category id, so renaming a token keeps history. Categories are archived, never deleted; an archived one takes no new expenses (`409 CATEGORY_ARCHIVED`).
 - **Expense totals** (`ExpenseTotalsPort.totalsByCategoryForFile`) sum non-voided expenses per category for one file.
 - **Scope:** every repository method takes `{ tenantId, officeId }`; composite FKs tie each table to its office. Routes authorize at office scope, then check the module (`403 MODULE_NOT_ENABLED`).
+- **Receipts** live in the **private** bucket (`PrivateObjectStoragePort`, `R2_PRIVATE_BUCKET`), never the public image bucket. JPEG, PNG, WebP or PDF (`415`), up to 10 MB (`413`), 10 per expense (`409 RECEIPT_LIMIT_REACHED`). The browser `PUT`s under `uploads/`; confirm copies the object to a `receipts/` key no upload URL was signed for, then checks size, type and magic bytes on the copy (`422 RECEIPT_CONTENT_MISMATCH`), so a still-valid upload URL cannot change a stored receipt. Read links last 5 minutes. A voided expense keeps its receipts and takes no upload or delete (`409 EXPENSE_VOIDED`). Upload and delete lock the expense row, are audited, and are office-wide by permission. Without storage every receipt route answers `503 RECEIPTS_NOT_CONFIGURED`.
 - Money is an integer in minor units of the office currency (`MAX_MONEY_MINOR` per entry).
 - Two lookups read tables of other modules with plain SQL (`office_assignments`, `customers`), because modules may not import each other's tables.
 
@@ -34,7 +38,8 @@ Staff wallets, requisitions, expense categories and expenses for the `wallets` a
 
 ## Why
 
+- Receipt files never pass through the API (1 MB body limit). Abandoned `uploads/` objects are removed by a bucket lifecycle rule ([deployment](../../../../../docs/deployment.md)).
 - A ledger with a lock beats a stored balance: there is nothing to drift, and a void is a visible reversing entry.
-- `file_id` on `expenses` and `requisitions` references `ops_files(tenant_id, office_id, id)` (`ON DELETE RESTRICT`). `CreateRequisitionUseCase` and `CreateExpenseUseCase` validate `fileId` via `assertFileLinkValid` from `modules/files/index.ts` (`404 FILE_NOT_FOUND` for missing/other-office files, `422 FILE_CLIENT_MISMATCH` on expenses when both `clientId` and `fileId` are provided for different clients). A requisition's client comes from its file. Receipts are out of scope.
+- `file_id` on `expenses` and `requisitions` references `ops_files(tenant_id, office_id, id)` (`ON DELETE RESTRICT`). `CreateRequisitionUseCase` and `CreateExpenseUseCase` validate `fileId` via `assertFileLinkValid` from `modules/files/index.ts` (`404 FILE_NOT_FOUND` for missing/other-office files, `422 FILE_CLIENT_MISMATCH` on expenses when both `clientId` and `fileId` are provided for different clients). A requisition's client comes from its file.
 - Expenses point at their category and client with `ON DELETE RESTRICT`, so deleting either can never remove an expense and change a balance.
 - System roles hold none of the new permissions yet: grant them through custom roles until the owner decides which system roles get them.

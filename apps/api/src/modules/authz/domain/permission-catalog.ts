@@ -10,7 +10,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '4.0.0';
+export const PERMISSION_CATALOG_VERSION = '4.1.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -2272,6 +2272,27 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'office',
     'Invoices',
     'Edit the header table of a template.',
+  ],
+  [
+    'PER_000379',
+    'office.expense.receipt.upload',
+    'office',
+    'Expenses',
+    'Attach a receipt to an expense.',
+  ],
+  [
+    'PER_000380',
+    'office.expense.receipt.read',
+    'office',
+    'Expenses',
+    'View the receipts attached to expenses.',
+  ],
+  [
+    'PER_000381',
+    'office.expense.receipt.delete',
+    'office',
+    'Expenses',
+    'Delete a receipt from an expense.',
   ],
 ];
 

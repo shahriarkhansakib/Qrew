@@ -233,36 +233,49 @@ import {
   AdjustWalletUseCase,
   ApproveRequisitionUseCase,
   ArchiveExpenseCategoryUseCase,
+  ConfirmReceiptUseCase,
   CreateExpenseCategoryUseCase,
   CreateExpenseUseCase,
   CreateRequisitionUseCase,
   CreateWalletUseCase,
+  DeleteReceiptUseCase,
   DisburseRequisitionUseCase,
   GetExpenseTotalsUseCase,
+  GetReceiptLinkUseCase,
   GetWalletStatementUseCase,
   GetWalletUseCase,
   ListExpenseCategoriesUseCase,
   ListExpensesUseCase,
+  ListReceiptsUseCase,
   ListRequisitionsUseCase,
   ListWalletsUseCase,
   RejectRequisitionUseCase,
+  RequestReceiptUploadUseCase,
   SettleWalletUseCase,
   UpdateExpenseCategoryUseCase,
   VoidExpenseUseCase,
   WalletLedger,
 } from '../modules/wallets/index.js';
 import { DrizzleExpenseRepository } from '../modules/wallets/infrastructure/expense-repository.js';
+import { DrizzleReceiptRepository } from '../modules/wallets/infrastructure/receipt-repository.js';
 import { DrizzleWalletRepository } from '../modules/wallets/infrastructure/wallet-repository.js';
 import { createEmailPort, type EmailOutboundPort } from '../shared/email-port.js';
 import type { AppEnv } from '../shared/env.js';
 import { createNoopErrorTracker, type ErrorTracker } from '../shared/error-tracker.js';
 import { type AppLogger, createLogger } from '../shared/logger.js';
-import { createObjectStorage, type ObjectStoragePort } from '../shared/object-storage-port.js';
+import {
+  createObjectStorage,
+  createPrivateObjectStorage,
+  type ObjectStoragePort,
+  type PrivateObjectStoragePort,
+} from '../shared/object-storage-port.js';
 
 export interface ContainerOverrides {
   readonly emailPort?: EmailOutboundPort;
   /** `null` runs without object storage, as an unset `R2_*` does. */
   readonly objectStorage?: ObjectStoragePort | null;
+  /** `null` runs without private storage, as an unset `R2_PRIVATE_BUCKET` does. */
+  readonly privateStorage?: PrivateObjectStoragePort | null;
   readonly enableRateLimit?: boolean;
   readonly defaultRequirePlatformMfa?: boolean;
   readonly turnstile?: TurnstileVerifierPort;
@@ -444,6 +457,13 @@ export interface AppContainer {
     readonly approveRequisition: ApproveRequisitionUseCase;
     readonly rejectRequisition: RejectRequisitionUseCase;
     readonly disburseRequisition: DisburseRequisitionUseCase;
+  };
+  readonly receipts: {
+    readonly requestUpload: RequestReceiptUploadUseCase;
+    readonly confirmReceipt: ConfirmReceiptUseCase;
+    readonly listReceipts: ListReceiptsUseCase;
+    readonly getReceiptLink: GetReceiptLinkUseCase;
+    readonly deleteReceipt: DeleteReceiptUseCase;
   };
   readonly expenses: {
     readonly createCategory: CreateExpenseCategoryUseCase;
@@ -744,6 +764,24 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     listExpenses: new ListExpensesUseCase(expenseDeps),
     voidExpense: new VoidExpenseUseCase(expenseDeps),
     getExpenseTotals: new GetExpenseTotalsUseCase(expenseDeps),
+  };
+  const receiptDeps = {
+    expenses: expenseRepo,
+    receipts: new DrizzleReceiptRepository(db),
+    storage:
+      overrides.privateStorage === undefined
+        ? createPrivateObjectStorage(env)
+        : overrides.privateStorage,
+    unitOfWork,
+    auditLog,
+    logger,
+  };
+  const receiptUseCases = {
+    requestUpload: new RequestReceiptUploadUseCase(receiptDeps),
+    confirmReceipt: new ConfirmReceiptUseCase(receiptDeps),
+    listReceipts: new ListReceiptsUseCase(receiptDeps),
+    getReceiptLink: new GetReceiptLinkUseCase(receiptDeps),
+    deleteReceipt: new DeleteReceiptUseCase(receiptDeps),
   };
   const orderRepo = new DrizzleOrderRepository(db);
   const customerRepo = new DrizzleCustomerRepository(db);
@@ -1310,6 +1348,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     invoices: invoiceUseCases,
     wallets: walletUseCases,
     expenses: expenseUseCases,
+    receipts: receiptUseCases,
     close: async () => {
       try {
         await errorTracker.close();

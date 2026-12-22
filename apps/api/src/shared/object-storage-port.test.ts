@@ -29,6 +29,29 @@ describe('R2ObjectStorage', () => {
     });
   });
 
+  describe('private bucket', () => {
+    const privateStorage = new R2ObjectStorage({
+      accountId: 'acc',
+      accessKeyId: 'key-id',
+      secretAccessKey: 'secret-value',
+      bucket: 'receipts',
+    });
+
+    it('presigns a read that expires', async () => {
+      const url = new URL(
+        await privateStorage.presignGet({ key: 'receipts/a.pdf', expiresInSeconds: 300 }),
+      );
+      expect(url.pathname).toBe('/receipts/receipts/a.pdf');
+      expect(url.searchParams.get('X-Amz-Expires')).toBe('300');
+      expect(url.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
+      expect(url.toString()).not.toContain('secret-value');
+    });
+
+    it('has no public URL', () => {
+      expect(() => privateStorage.publicUrl('receipts/a.pdf')).toThrow(/no public URL/);
+    });
+  });
+
   describe('edge cases', () => {
     it('joins the public URL with one slash', () => {
       expect(storage.publicUrl('tenants/t/a.jpg')).toBe('https://img.example.com/tenants/t/a.jpg');

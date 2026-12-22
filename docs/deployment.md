@@ -76,6 +76,17 @@ The browser uploads straight to R2 with a URL the API signs, and both the admin 
 
 Files stay in the bucket when a product is archived. Uploads that were never confirmed also stay; nothing removes them.
 
+## Expense receipts (private R2 bucket)
+
+Receipts go to a **second** bucket that has no public access; reads use links the API signs for 5 minutes. Without `R2_PRIVATE_BUCKET`, receipt routes answer `503 RECEIPTS_NOT_CONFIGURED`.
+
+1. Create a bucket and leave public access off (no custom domain, no `r2.dev` URL).
+2. Give the R2 API token above **Object Read & Write** on this bucket too.
+3. Set `R2_PRIVATE_BUCKET` in Render. It needs `R2_ACCOUNT_ID` and the two keys, and must differ from `R2_BUCKET`.
+4. Set the bucket's CORS policy to the same JSON as above: the admin app uploads with `PUT`.
+5. Add a lifecycle rule that deletes objects under the `uploads/` prefix after 1 day. Confirmed receipts are copied to `receipts/`; `uploads/` only holds files that were never confirmed or not yet cleaned up.
+6. Check once with a real file: upload a receipt, confirm it, open its link, and see that the link answers `403` after 5 minutes.
+
 ## Storefront API
 
 Shop websites call `/api/storefront/v1` on the Render URL directly ([integration guide](storefront-integration.md)). It has its own CORS (the origins of each channel), and its rate limits live in the API process's memory: correct for the single instance, reset by a restart, and not shared if a second instance is added.
