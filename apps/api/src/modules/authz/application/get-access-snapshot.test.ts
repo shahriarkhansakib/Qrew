@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ForbiddenError } from '../../../shared/errors.js';
+import { runWithRequestCache } from '../../../shared/request-cache.js';
 import { type AuthenticatedIdentity, asSessionId, asUserId } from '../../authn/index.js';
 import { PERMISSION_CATALOG_VERSION } from '../domain/permission-catalog.js';
 import {
@@ -57,7 +58,6 @@ interface FakeWorld {
   readonly platformAssignment?: PlatformAssignmentRecord | null;
   readonly requirePlatformMfa?: boolean;
   readonly modules?: Partial<Record<OfficeId, readonly string[]>>;
-  readonly officeAdminRoleManagement?: Partial<Record<OfficeId, boolean>>;
 }
 
 function createUseCase(world: FakeWorld) {
@@ -121,23 +121,13 @@ function createUseCase(world: FakeWorld) {
       },
     },
     {
-      async listEnabledModulesByTenant(tenantId) {
+      async listUsableModules(office) {
+        return world.modules?.[office.officeId] ?? [];
+      },
+      async listUsableModulesByTenant(tenantId) {
+        calls.push('listUsableModulesByTenant');
         return new Map(
           (world.offices?.[tenantId] ?? []).map((id) => [id, world.modules?.[id] ?? []]),
-        );
-      },
-      async isModuleEnabled(office, moduleKey) {
-        return (world.modules?.[office.officeId] ?? []).includes(moduleKey);
-      },
-      async isOfficeAdminRoleManagementEnabled(office) {
-        return world.officeAdminRoleManagement?.[office.officeId] ?? false;
-      },
-      async listOfficeAdminRoleManagementByTenant(tenantId) {
-        return new Map(
-          (world.offices?.[tenantId] ?? []).map((id) => [
-            id,
-            world.officeAdminRoleManagement?.[id] ?? false,
-          ]),
         );
       },
     },
@@ -202,6 +192,11 @@ describe('GetAccessSnapshotUseCase', () => {
 
     it("gives an office member with one custom office role exactly that role's keys", async () => {
       const { useCase } = createUseCase({
+        modules: {
+          [OFFICE_A1]: ['products'],
+          [OFFICE_A2]: ['products'],
+          [OFFICE_B1]: ['products'],
+        },
         memberships: { [TENANT_A]: { membershipId: 'membership-1', roleId: 'none' } },
         offices: { [TENANT_A]: [OFFICE_A1, OFFICE_A2] },
         officeAccess: { [OFFICE_A1]: officeOnly('reader') },
@@ -240,6 +235,11 @@ describe('GetAccessSnapshotUseCase', () => {
   describe('edge cases', () => {
     it('unions primary and additional roles without duplicates', async () => {
       const { useCase } = createUseCase({
+        modules: {
+          [OFFICE_A1]: ['products'],
+          [OFFICE_A2]: ['products'],
+          [OFFICE_B1]: ['products'],
+        },
         memberships: { [TENANT_A]: { membershipId: 'membership-1', roleId: 'none' } },
         offices: { [TENANT_A]: [OFFICE_A1] },
         officeAccess: { [OFFICE_A1]: officeOnly('reader', ['editor', 'reader', 'members']) },
@@ -267,6 +267,11 @@ describe('GetAccessSnapshotUseCase', () => {
 
     it('limits a universal user on a tenant portal to that tenant', async () => {
       const { useCase } = createUseCase({
+        modules: {
+          [OFFICE_A1]: ['products'],
+          [OFFICE_A2]: ['products'],
+          [OFFICE_B1]: ['products'],
+        },
         memberships: {
           [TENANT_A]: { membershipId: 'membership-1', roleId: 'owner' },
           [TENANT_B]: { membershipId: 'membership-2', roleId: 'owner' },
@@ -362,75 +367,30 @@ describe('GetAccessSnapshotUseCase', () => {
       expect(snapshot.entitlements).toEqual([]);
     });
 
-    it('omits Office Config permissions from office grants unless office_config is enabled', async () => {
-      const { useCase } = createUseCase({
-        memberships: { [TENANT_A]: { membershipId: 'membership-1', roleId: 'configAdmin' } },
+    it('omits the permissions of modules an office cannot use, with one module query', async () => {
+      const { useCase, calls } = createUseCase({
+        modules: { [OFFICE_A1]: ['roles', 'members'], [OFFICE_A2]: ['office_config'] },
+        memberships: { [TENANT_A]: { membershipId: 'membership-1', roleId: 'none' } },
         offices: { [TENANT_A]: [OFFICE_A1, OFFICE_A2] },
         officeAccess: {
-          [OFFICE_A1]: {
-            membershipId: 'membership-1',
-            officeRoleId: 'configAdmin',
-          },
-          [OFFICE_A2]: {
-            membershipId: 'membership-1',
-            officeRoleId: 'configAdmin',
-          },
-        },
-        modules: {
-          [OFFICE_A1]: ['office_config'],
-          [OFFICE_A2]: ['products'],
-        },
-        officeAdminRoleManagement: {
-          [OFFICE_A1]: true,
-          [OFFICE_A2]: false,
+          [OFFICE_A1]: officeOnly('configAdmin'),
+          [OFFICE_A2]: officeOnly('configAdmin'),
         },
       });
 
-      const snapshot = await useCase.forUniversalUser(makeIdentity());
-      const a1 = snapshot.grants.find(
-        (g) => g.scope.type === 'office' && g.scope.officeId === OFFICE_A1,
-      );
-      const a2 = snapshot.grants.find(
-        (g) => g.scope.type === 'office' && g.scope.officeId === OFFICE_A2,
-      );
+      const snapshot = await runWithRequestCache(() => useCase.forUniversalUser(makeIdentity()));
 
-      expect(a1?.permissions).toEqual([
-        'office.custom_field.read',
-        'office.profile.read',
-        'office.role.create',
-        'office.role.read',
+      expect(snapshot.grants.map((grant) => grant.permissions)).toEqual([
+        [
+          'office.custom_field.read',
+          'office.profile.read',
+          'office.role.create',
+          'office.role.read',
+        ],
+        // office_config is only a switch: it opens no other module's permission.
+        ['office.custom_field.read', 'office.profile.read', 'office.role.read'],
       ]);
-      expect(a2?.permissions).toEqual(['office.profile.read', 'office.role.read']);
-    });
-
-    it('omits office role write permissions when officeAdminRoleManagement is false and office.settings.update is absent', async () => {
-      const { useCase } = createUseCase({
-        memberships: { [TENANT_A]: { membershipId: 'membership-1', roleId: 'configAdmin' } },
-        offices: { [TENANT_A]: [OFFICE_A1] },
-        officeAccess: {
-          [OFFICE_A1]: {
-            membershipId: 'membership-1',
-            officeRoleId: 'configAdmin',
-          },
-        },
-        modules: {
-          [OFFICE_A1]: ['office_config'],
-        },
-        officeAdminRoleManagement: {
-          [OFFICE_A1]: false,
-        },
-      });
-
-      const snapshot = await useCase.forUniversalUser(makeIdentity());
-      const a1 = snapshot.grants.find(
-        (g) => g.scope.type === 'office' && g.scope.officeId === OFFICE_A1,
-      );
-
-      expect(a1?.permissions).toEqual([
-        'office.custom_field.read',
-        'office.profile.read',
-        'office.role.read',
-      ]);
+      expect(calls.filter((call) => call === 'listUsableModulesByTenant')).toHaveLength(1);
     });
   });
 });

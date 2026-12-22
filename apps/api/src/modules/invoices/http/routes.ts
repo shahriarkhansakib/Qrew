@@ -30,8 +30,6 @@ import {
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
-import { createRequireModule } from '../../commerce/index.js';
-import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 import type { ExportInvoicePdfUseCase } from '../application/export.js';
 import type {
   ApplyTemplateUpgradeUseCase,
@@ -218,7 +216,6 @@ const attachment = (filename: string) =>
 export interface InvoicesRouterDeps {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
-  readonly officeModuleRepo: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>;
   readonly listInvoices: ListInvoicesUseCase;
   readonly getInvoice: GetInvoiceUseCase;
   readonly createInvoice: CreateInvoiceUseCase;
@@ -240,8 +237,6 @@ export function createInvoicesRouter(deps: InvoicesRouterDeps) {
     defaultHook: openApiDefaultHook,
   });
 
-  const requireInvoices = createRequireModule(deps.officeModuleRepo)('invoices');
-
   const guard = (method: 'GET' | 'POST' | 'PUT', path: string, permission: Permission) => {
     router.on(method, `${HonoBASE}${path}`, async (c, next) => {
       const parsed = OfficeParamsSchema.safeParse(c.req.param());
@@ -256,11 +251,7 @@ export function createInvoicesRouter(deps: InvoicesRouterDeps) {
         }),
         permission,
       );
-      let authorized = false;
-      await authorize(c, async () => {
-        authorized = true;
-      });
-      return authorized ? requireInvoices(c, next) : undefined;
+      return authorize(c, next);
     });
   };
 

@@ -140,7 +140,7 @@ export function createExpenseRouter(
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
-  const guard = createModuleGuard(router, deps, 'expenses');
+  const guard = createModuleGuard(router, deps);
 
   guard('POST', '/expense-categories', PERMISSIONS.OFFICE_EXPENSE_CATEGORY_MANAGE);
   guard('GET', '/expense-categories', PERMISSIONS.OFFICE_EXPENSE_CATEGORY_READ);

@@ -187,17 +187,15 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
     expect(ctgRes.status).toBe(201);
     const ctg = (await ctgRes.json()) as { id: string };
     for (const officeId of [dhaka.id, ctg.id]) {
-      await harness.container.officeModuleRepo.enableModule({
-        tenantId: asTenantId(tenantA.id),
-        officeId: asOfficeId(officeId),
-        moduleKey: 'office_config',
-        enabledBy: null,
-      });
+      for (const moduleKey of ['office_config', 'members', 'roles'] as const) {
+        await harness.container.officeModuleRepo.enableModule({
+          tenantId: asTenantId(tenantA.id),
+          officeId: asOfficeId(officeId),
+          moduleKey,
+          enabledBy: null,
+        });
+      }
     }
-    await harness.container.officeModuleRepo.updateOfficeAdminRoleManagement(
-      { tenantId: asTenantId(tenantA.id), officeId: asOfficeId(dhaka.id) },
-      true,
-    );
 
     // Outsider creates Tenant Beta
     const tenantBRes = await harness.app.request('/api/v1/tenants', {

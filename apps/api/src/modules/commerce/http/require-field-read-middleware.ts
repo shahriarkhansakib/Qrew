@@ -11,6 +11,7 @@ import {
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
+import { CUSTOM_FIELD_ENTITY_MODULES } from '../domain/custom-fields.js';
 
 /** The record read permission that also opens that entity's field definitions. */
 const ENTITY_READ_PERMISSIONS: Record<CustomFieldEntity, Permission> = {
@@ -76,12 +77,24 @@ export function createAuthorizeFieldRead(
     }
     if (!decision) throw refusal;
 
+    // Field definitions follow their entity's module, whichever permission opened them.
+    const usable: CustomFieldEntity[] = [];
+    for (const entity of readable) {
+      if (await authorizationEngine.isModuleUsable(scope, CUSTOM_FIELD_ENTITY_MODULES[entity])) {
+        usable.push(entity);
+      }
+    }
+    const [first] = readable;
+    if (usable.length === 0 && first) {
+      await authorizationEngine.assertModuleUsable(scope, CUSTOM_FIELD_ENTITY_MODULES[first]);
+    }
+
     c.set('actor', actor);
     if (actor.kind === 'universal_user') {
       c.set('identity', actor.identity);
     }
     c.set('authzDecision', decision);
-    c.set('readableFieldEntities', readable);
+    c.set('readableFieldEntities', usable);
     await next();
   });
 }

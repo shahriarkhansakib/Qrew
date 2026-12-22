@@ -254,7 +254,7 @@ describe('Office commerce settings', () => {
 
       const res = await request(s.cookie, 'GET', settingsPath(s.tenant.id, office.id));
 
-      await expectError(res, 403, 'MODULE_NOT_ENABLED');
+      await expectError(res, 403, 'MODULE_DISABLED');
     });
   });
 });

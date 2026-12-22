@@ -2,14 +2,6 @@ import { z } from 'zod';
 import { UuidV7Schema } from './common.js';
 import { OfficeModuleKeySchema } from './modules.js';
 
-export const OfficeModuleDtoSchema = z.object({
-  moduleKey: OfficeModuleKeySchema,
-  enabledAt: z.string(),
-  /** Tenant membership id of the actor who enabled the module. */
-  enabledBy: UuidV7Schema.nullable(),
-});
-export type OfficeModuleDto = z.infer<typeof OfficeModuleDtoSchema>;
-
 export const OfficeModuleStateDtoSchema = z.object({
   moduleKey: OfficeModuleKeySchema,
   /** The platform granted the module to the office (an `office_module_grants` row exists). */
@@ -24,10 +16,6 @@ export const OfficeModuleStateDtoSchema = z.object({
 export type OfficeModuleStateDto = z.infer<typeof OfficeModuleStateDtoSchema>;
 
 export const OfficeModulesDtoSchema = z.object({
-  /** `tenants.allow_module_toggle`: when false, enabling or disabling answers 403 MODULE_TOGGLE_DISABLED. */
-  allowModuleToggle: z.boolean(),
-  /** `offices.office_admin_role_management`: when false, only Office Config (`office.settings.update`) may write office roles. */
-  officeAdminRoleManagement: z.boolean(),
   /** One entry per active module key, so clients need no catalog of their own. */
   modules: z.array(OfficeModuleStateDtoSchema),
 });

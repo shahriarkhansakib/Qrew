@@ -1,7 +1,5 @@
 import { type OpenAPIHono, z } from '@hono/zod-openapi';
-import { ApiErrorSchema, type OfficeModuleKey, UuidV7Schema } from '@qrew/contracts';
-import { createMiddleware } from 'hono/factory';
-import { ForbiddenError, InternalServerError } from '../../../shared/errors.js';
+import { ApiErrorSchema, UuidV7Schema } from '@qrew/contracts';
 import {
   type ActorSessionResolverPort,
   type AuthorizationEnginePort,
@@ -11,7 +9,6 @@ import {
   createAuthorizeActorMiddleware,
   type Permission,
 } from '../../authz/index.js';
-import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 import type { Page, PageQuery } from '../domain/wallets.js';
 
 export const PREFIX = '/api/v1/tenants/{tenantId}/offices/{officeId}';
@@ -51,32 +48,16 @@ export function toPage<T, U>(page: Page<T>, query: PageQuery, map: (item: T) => 
 export interface WalletGuardDeps {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
-  readonly officeModuleRepo: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>;
 }
 
 /**
- * Returns `guard(method, path, permission)`: office-scope permission first, then the module
- * gate, so callers learn nothing about a module before they are authorized.
+ * Returns `guard(method, path, permission)`: the office-scope permission, which also covers its
+ * module.
  */
 export function createModuleGuard(
   router: OpenAPIHono<{ Variables: AuthzEnvVariables }>,
   deps: WalletGuardDeps,
-  moduleKey: OfficeModuleKey,
 ) {
-  const requireModule = createMiddleware<{ Variables: AuthzEnvVariables }>(async (c, next) => {
-    const scope = c.get('authzDecision')?.scope;
-    if (scope?.kind !== 'office') {
-      throw new InternalServerError('requireModule needs an office-scope authorization first');
-    }
-    if (!(await deps.officeModuleRepo.isModuleEnabled(scope, moduleKey))) {
-      throw new ForbiddenError(
-        'MODULE_NOT_ENABLED',
-        `The ${moduleKey} module is not enabled for this office`,
-      );
-    }
-    await next();
-  });
-
   return (method: 'GET' | 'POST' | 'PATCH', path: string, permission: Permission) => {
     router.on(method, `/api/v1/tenants/:tenantId/offices/:officeId${path}`, async (c, next) => {
       const parsed = OfficeParamsSchema.safeParse(c.req.param());
@@ -92,9 +73,7 @@ export function createModuleGuard(
           }) as const,
         permission,
       );
-      return authorize(c, async () => {
-        await requireModule(c, next);
-      });
+      return authorize(c, next);
     });
   };
 }

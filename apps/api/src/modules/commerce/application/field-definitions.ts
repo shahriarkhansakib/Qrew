@@ -7,13 +7,14 @@ import type {
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import type { AuthorizationEnginePort } from '../../authz/index.js';
 import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 import type {
   FieldDefinitionRecord,
   FieldDefinitionRepositoryPort,
   OfficeRef,
 } from '../domain/commerce.js';
-import { typeTakesOptions } from '../domain/custom-fields.js';
+import { CUSTOM_FIELD_ENTITY_MODULES, typeTakesOptions } from '../domain/custom-fields.js';
 import type { OfficeDecision } from './office-modules.js';
 
 export type FieldDefinitionActor =
@@ -54,6 +55,19 @@ async function assertPlatformOfficeExists(
   const exists = await modules.findOfficeModuleConfig(actor.scope, tx);
   if (!exists) {
     throw new NotFoundError('OFFICE_NOT_FOUND', 'Office was not found');
+  }
+}
+
+type ModuleAccess = Pick<AuthorizationEnginePort, 'assertModuleUsable'>;
+
+/** One permission covers every entity, so the entity's module is checked here, for office actors. */
+async function assertEntityModuleUsable(
+  actor: FieldDefinitionActor,
+  access: ModuleAccess,
+  entity: CustomFieldEntity,
+): Promise<void> {
+  if (actorScopeType(actor) === 'office') {
+    await access.assertModuleUsable(actor.scope, CUSTOM_FIELD_ENTITY_MODULES[entity]);
   }
 }
 
@@ -110,6 +124,7 @@ export class CreateFieldDefinitionUseCase {
     private readonly fields: FieldDefinitionRepositoryPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
+    private readonly access: ModuleAccess,
     private readonly modules?: Pick<OfficeModuleRepositoryPort, 'findOfficeModuleConfig'>,
   ) {}
 
@@ -123,6 +138,7 @@ export class CreateFieldDefinitionUseCase {
 
     return this.unitOfWork.execute(async (tx) => {
       await assertPlatformOfficeExists(decision, this.modules, tx);
+      await assertEntityModuleUsable(decision, this.access, definition.entity);
       const created = await this.fields.insert(
         {
           ...definition,
@@ -143,6 +159,7 @@ export class UpdateFieldDefinitionUseCase {
     private readonly fields: FieldDefinitionRepositoryPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
+    private readonly access: ModuleAccess,
     private readonly modules?: Pick<OfficeModuleRepositoryPort, 'findOfficeModuleConfig'>,
   ) {}
 
@@ -160,6 +177,7 @@ export class UpdateFieldDefinitionUseCase {
       if (!existing) {
         throw fieldNotFound();
       }
+      await assertEntityModuleUsable(decision, this.access, existing.entity);
       if (existing.retiredAt) {
         throw new ConflictError('FIELD_RETIRED', 'A retired field cannot be changed');
       }
@@ -179,6 +197,7 @@ export class RetireFieldDefinitionUseCase {
     private readonly fields: FieldDefinitionRepositoryPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
+    private readonly access: ModuleAccess,
     private readonly modules?: Pick<OfficeModuleRepositoryPort, 'findOfficeModuleConfig'>,
   ) {}
 
@@ -195,6 +214,7 @@ export class RetireFieldDefinitionUseCase {
       if (!existing) {
         throw fieldNotFound();
       }
+      await assertEntityModuleUsable(decision, this.access, existing.entity);
       if (existing.retiredAt) {
         return existing;
       }

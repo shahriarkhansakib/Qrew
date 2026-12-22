@@ -45,9 +45,8 @@ describe('Module grants schema, composite foreign keys and cascade', () => {
   }
 
   describe('happy paths', () => {
-    it('defaults tenants.allow_module_toggle to false and stores nested module grants', async () => {
+    it('stores nested module grants', async () => {
       const { tenant, office } = await createTenantAndOffice('acme');
-      expect(tenant.allowModuleToggle).toBe(false);
 
       for (const moduleKey of ACTIVE_OFFICE_MODULE_KEYS) {
         await harness.container.db

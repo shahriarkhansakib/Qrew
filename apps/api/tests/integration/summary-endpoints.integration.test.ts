@@ -156,7 +156,14 @@ describe('Summary endpoints', () => {
     }
 
     for (const office of [north, south]) {
-      for (const moduleKey of ['products', 'clients'] as const) {
+      for (const moduleKey of [
+        'products',
+        'inventory',
+        'orders',
+        'clients',
+        'members',
+        'roles',
+      ] as const) {
         await harness.container.officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),
           officeId: asOfficeId(office.id),

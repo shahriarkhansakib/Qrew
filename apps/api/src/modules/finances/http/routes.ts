@@ -31,8 +31,6 @@ import {
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
-import { createRequireModule } from '../../commerce/index.js';
-import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 import type {
   AdjustLedgerUseCase,
   GetClientLedgerUseCase,
@@ -207,7 +205,6 @@ function pageMeta({ page, pageSize }: { page: number; pageSize: number }, totalI
 export interface FinancesRouterDeps {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
-  readonly officeModuleRepo: Pick<OfficeModuleRepositoryPort, 'isModuleEnabled'>;
   readonly getClientLedger: GetClientLedgerUseCase;
   readonly recordPayment: RecordPaymentUseCase;
   readonly voidPayment: VoidPaymentUseCase;
@@ -228,9 +225,8 @@ export function createFinancesRouter(
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
-  const requireFinances = createRequireModule(deps.officeModuleRepo)('finances');
 
-  /** Office-scope permission, then the module gate. Malformed ids fall through to a 422. */
+  /** The office-scope permission covers the module. Malformed ids fall through to a 422. */
   const guard = (method: 'GET' | 'POST' | 'PATCH', path: string, permission: Permission) => {
     router.on(
       method,
@@ -249,9 +245,7 @@ export function createFinancesRouter(
             }) as const,
           permission,
         );
-        return authorize(c, async () => {
-          await requireFinances(c, next);
-        });
+        return authorize(c, next);
       },
     );
   };

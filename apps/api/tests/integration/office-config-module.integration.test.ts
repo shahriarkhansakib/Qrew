@@ -1,17 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import {
-  AccessSnapshotDtoSchema,
-  ApiErrorSchema,
-  OfficeConfigSettingsDtoSchema,
-  OfficeModulesDtoSchema,
-} from '@qrew/contracts';
+import { AccessSnapshotDtoSchema, ApiErrorSchema, type OfficeModuleKey } from '@qrew/contracts';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
-import { auditLogs } from '../../src/modules/authz/infrastructure/schema.js';
 import {
   officeModuleGrants,
   officeModules,
@@ -20,15 +14,8 @@ import {
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
-const DEPENDENTS = [
-  'roles',
-  'custom_fields',
-  'theme',
-  'invoice_templates',
-  'dashboard_config',
-] as const;
 
-describe('office_config module (#90)', () => {
+describe('office_config is only a switch (ADR-0011)', () => {
   let harness: TestHarness;
 
   beforeAll(async () => {
@@ -119,101 +106,65 @@ describe('office_config module (#90)', () => {
     return parsed.error;
   }
 
+  type Shop = Awaited<ReturnType<typeof seedShop>>;
+
+  const officePath = (shop: Shop) => `/api/v1/tenants/${shop.tenant.id}/offices/${shop.office.id}`;
+
+  /** The platform is the only one who grants and enables. */
+  async function setModules(
+    adminCookie: string,
+    shop: Shop,
+    granted: readonly OfficeModuleKey[],
+    enabled: readonly OfficeModuleKey[] = granted,
+  ) {
+    const platform = `/api/v1/platform/tenants/${shop.tenant.id}`;
+    const tenantRes = await request(adminCookie, 'PUT', `${platform}/modules`, { granted });
+    expect(tenantRes.status).toBe(200);
+    const officeRes = await request(
+      adminCookie,
+      'PUT',
+      `${platform}/offices/${shop.office.id}/modules`,
+      { granted, enabled },
+    );
+    expect(officeRes.status).toBe(200);
+  }
+
+  async function officePermissions(cookie: string, officeId: string): Promise<readonly string[]> {
+    const res = await request(cookie, 'GET', '/api/v1/me/access');
+    expect(res.status).toBe(200);
+    const snapshot = AccessSnapshotDtoSchema.parse(await res.json());
+    const grant = snapshot.grants.find(
+      (g) => g.scope.type === 'office' && g.scope.officeId === officeId,
+    );
+    return grant?.permissions ?? [];
+  }
+
+  const createRole = (cookie: string, shop: Shop, key: string, permissions: string[] = []) =>
+    request(cookie, 'POST', `${officePath(shop)}/roles`, { key, name: key, permissions });
+
+  const superAdmin = () => signInUser('admin@qrew.test', 'Super Admin', true);
+
+  const SETUP_MODULES = ['members', 'roles', 'products', 'invoices', 'invoice_templates'] as const;
+
   describe('happy paths', () => {
-    it('grants office_config and dependents, opens Office Config endpoints, and lists them in snapshot', async () => {
-      const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
-      const { tenant, office, ownerCookie } = await seedShop('acme');
+    it('opens Roles, Members and Invoice Templates routes without office_config', async () => {
+      const admin = await superAdmin();
+      const shop = await seedShop('acme');
+      await setModules(admin.cookie, shop, SETUP_MODULES);
 
-      const tenantGrantRes = await request(
-        admin.cookie,
-        'PUT',
-        `/api/v1/platform/tenants/${tenant.id}/modules`,
-        {
-          granted: ['office_config', 'invoices', ...DEPENDENTS, 'products'],
-          allowModuleToggle: true,
-        },
-      );
-      expect(tenantGrantRes.status).toBe(200);
-
-      const officeGrantRes = await request(
-        admin.cookie,
-        'PUT',
-        `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-        {
-          granted: ['office_config', 'invoices', ...DEPENDENTS, 'products'],
-        },
-      );
-      expect(officeGrantRes.status).toBe(200);
-
-      const listRolesRes = await request(
-        ownerCookie,
-        'GET',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
-      );
-      expect(listRolesRes.status).toBe(200);
-
-      const createRoleRes = await request(
-        ownerCookie,
-        'POST',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
-        {
-          key: 'catalog-editor',
-          name: 'Catalog Editor',
-          permissions: ['office.commerce.product.read'],
-        },
-      );
-      expect(createRoleRes.status).toBe(201);
-
-      const listFieldsRes = await request(
-        ownerCookie,
-        'GET',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/field-definitions`,
-      );
-      expect(listFieldsRes.status).toBe(200);
-
-      const createFieldRes = await request(
-        ownerCookie,
-        'POST',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/field-definitions`,
-        {
-          entity: 'product',
-          key: 'material',
-          label: 'Material',
-          type: 'text',
-          required: false,
-        },
-      );
-      expect(createFieldRes.status).toBe(201);
-
-      const disableProductRes = await request(
-        ownerCookie,
-        'DELETE',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
-      );
-      expect(disableProductRes.status).toBe(200);
-
-      const enableProductRes = await request(
-        ownerCookie,
-        'PUT',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
-      );
-      expect(enableProductRes.status).toBe(200);
-
-      const snapshotRes = await request(ownerCookie, 'GET', '/api/v1/me/access');
-      expect(snapshotRes.status).toBe(200);
-      const snapshot = AccessSnapshotDtoSchema.parse(await snapshotRes.json());
-      const officeGrant = snapshot.grants.find(
-        (g) => g.scope.type === 'office' && g.scope.officeId === office.id,
-      );
-      expect(officeGrant?.permissions).toContain('office.role.read');
-      expect(officeGrant?.permissions).toContain('office.custom_field.create');
-      expect(officeGrant?.permissions).toContain('office.module.enable');
-
-      const entitlement = snapshot.entitlements.find((e) => e.officeId === office.id);
-      expect(entitlement?.modules).toContain('office_config');
-      for (const dep of DEPENDENTS) {
-        expect(entitlement?.modules).toContain(dep);
+      expect((await createRole(shop.ownerCookie, shop, 'catalog-editor')).status).toBe(201);
+      for (const path of ['roles', 'field-definitions', 'invoice-templates']) {
+        const res = await request(shop.ownerCookie, 'GET', `${officePath(shop)}/${path}`);
+        expect(res.status).toBe(200);
       }
+      expect(await officePermissions(shop.ownerCookie, shop.office.id)).toEqual(
+        expect.arrayContaining([
+          'office.role.create',
+          'office.member.add',
+          'office.invoice_template.create',
+          'office.custom_field.create',
+        ]),
+      );
     });
   });
 
@@ -242,7 +193,7 @@ describe('office_config module (#90)', () => {
 
       await officeModuleRepo.grantTenantModules(
         asTenantId(tenantA.id),
-        ['roles', 'custom_fields', 'products'],
+        ['roles', 'theme', 'products'],
         null,
       );
       await officeModuleRepo.grantOfficeModules(
@@ -252,7 +203,7 @@ describe('office_config module (#90)', () => {
       );
       await officeModuleRepo.grantOfficeModules(
         { tenantId: asTenantId(tenantA.id), officeId: asOfficeId(officeB.id) },
-        ['custom_fields'],
+        ['theme'],
         null,
       );
 
@@ -323,725 +274,94 @@ describe('office_config module (#90)', () => {
       expect(officeCEnabled.map((r) => r.moduleKey)).not.toContain('office_config');
     });
 
-    it('enforces office_config dependency conflicts on grant, revoke, and batch revoke', async () => {
-      const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
-      const { tenant, office, ownerCookie } = await seedShop('deps');
+    it("keeps a role's permissions while its module is off and back on", async () => {
+      const admin = await superAdmin();
+      const shop = await seedShop('offon');
+      await setModules(admin.cookie, shop, SETUP_MODULES);
+      const created = await createRole(shop.ownerCookie, shop, 'editor', [
+        'office.commerce.product.read',
+      ]);
+      expect(created.status).toBe(201);
+      const stored = async () => {
+        const rows = await harness.container.db.execute(
+          sql`SELECT permission FROM role_permissions JOIN roles ON roles.id = role_permissions.role_id WHERE roles.key = 'editor'`,
+        );
+        return rows.rows;
+      };
 
-      for (const dep of DEPENDENTS) {
-        const missingRes = await request(
+      await setModules(admin.cookie, shop, SETUP_MODULES, ['members', 'roles']);
+      expect(await officePermissions(shop.ownerCookie, shop.office.id)).not.toContain(
+        'office.commerce.product.read',
+      );
+      expect(await stored()).toEqual([{ permission: 'office.commerce.product.read' }]);
+
+      await setModules(admin.cookie, shop, SETUP_MODULES);
+      expect(await officePermissions(shop.ownerCookie, shop.office.id)).toContain(
+        'office.commerce.product.read',
+      );
+    });
+
+    it('makes roles depend on members and invoice_templates on invoices', async () => {
+      const admin = await superAdmin();
+      const shop = await seedShop('deps');
+
+      for (const [module, dependency] of [
+        ['roles', 'members'],
+        ['invoice_templates', 'invoices'],
+      ] as const) {
+        const res = await request(
           admin.cookie,
           'PUT',
-          `/api/v1/platform/tenants/${tenant.id}/modules`,
-          { granted: [dep] },
+          `/api/v1/platform/tenants/${shop.tenant.id}/modules`,
+          { granted: [module] },
         );
-        const err = await expectError(missingRes, 409, 'MODULE_DEPENDENCY_MISSING');
-        expect(err.missingDependencies).toEqual(
-          dep === 'invoice_templates' ? ['invoices', 'office_config'] : ['office_config'],
-        );
+        const err = await expectError(res, 409, 'MODULE_DEPENDENCY_MISSING');
+        expect(err.missingDependencies).toEqual([dependency]);
       }
-
-      expect(
-        (
-          await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-            granted: ['office_config', 'invoices', ...DEPENDENTS],
-            allowModuleToggle: true,
-          })
-        ).status,
-      ).toBe(200);
-
-      expect(
-        (
-          await request(
-            admin.cookie,
-            'PUT',
-            `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-            { granted: ['office_config', 'invoices', ...DEPENDENTS] },
-          )
-        ).status,
-      ).toBe(200);
-
-      // Revoking office_config at tenant level while dependents remain -> 409 MODULE_HAS_DEPENDENTS
-      const tenantRevokeErr = await expectError(
-        await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-          granted: ['invoices', ...DEPENDENTS],
-        }),
-        409,
-        'MODULE_HAS_DEPENDENTS',
-      );
-      expect(tenantRevokeErr.dependents).toEqual([...DEPENDENTS].sort());
-
-      // Revoking office_config at office grant level while dependents remain -> 409
-      const officeRevokeErr = await expectError(
-        await request(
-          admin.cookie,
-          'PUT',
-          `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-          { granted: ['invoices', ...DEPENDENTS] },
-        ),
-        409,
-        'MODULE_HAS_DEPENDENTS',
-      );
-      expect(officeRevokeErr.dependents).toEqual([...DEPENDENTS].sort());
-
-      // Disabling office_config on tenant side while dependents remain enabled -> 409
-      const tenantDisableErr = await expectError(
-        await request(
-          ownerCookie,
-          'DELETE',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/office_config`,
-        ),
-        409,
-        'MODULE_HAS_DEPENDENTS',
-      );
-      expect(tenantDisableErr.dependents).toEqual([...DEPENDENTS].sort());
-
-      // Batch revoking office_config + all dependents succeeds and cascades cleanly
-      const batchRevokeRes = await request(
-        admin.cookie,
-        'PUT',
-        `/api/v1/platform/tenants/${tenant.id}/modules`,
-        { granted: [] },
-      );
-      expect(batchRevokeRes.status).toBe(200);
-
-      const remainingOfficeGrants = await harness.container.db
-        .select()
-        .from(officeModuleGrants)
-        .where(eq(officeModuleGrants.officeId, office.id));
-      expect(remainingOfficeGrants).toEqual([]);
     });
   });
 
   describe('error cases', () => {
-    it('returns 403 MODULE_DISABLED on Office Config endpoints when office_config is not granted or disabled, and omits from snapshot', async () => {
-      const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
-      const { tenant, office, ownerCookie } = await seedShop('nogrant');
+    it('refuses a module that is not granted, or granted but off, and omits it from the snapshot', async () => {
+      const admin = await superAdmin();
+      const shop = await seedShop('nogrant');
 
-      // Nothing granted -> Office Config write/config endpoints return 403 MODULE_DISABLED,
-      // while GET /roles stays open for Office Admin assignment and GET /field-definitions
-      // falls back to entity read keys for owner/admin/manager (#92).
-      expect(
-        (
-          await request(
-            ownerCookie,
-            'GET',
-            `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
-          )
-        ).status,
-      ).toBe(200);
-      await expectError(
-        await request(
-          ownerCookie,
-          'POST',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
-          { key: 'r1', name: 'R1', permissions: [] },
-        ),
-        403,
-        'MODULE_DISABLED',
-      );
-      expect(
-        (
-          await request(
-            ownerCookie,
-            'GET',
-            `/api/v1/tenants/${tenant.id}/offices/${office.id}/field-definitions`,
-          )
-        ).status,
-      ).toBe(200);
-      await expectError(
-        await request(
-          ownerCookie,
-          'POST',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/field-definitions`,
-          { entity: 'product', key: 'brand', label: 'Brand', type: 'text', required: false },
-        ),
-        403,
-        'MODULE_DISABLED',
-      );
-      await expectError(
-        await request(
-          ownerCookie,
-          'PUT',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
-        ),
-        403,
-        'MODULE_DISABLED',
-      );
-      await expectError(
-        await request(
-          ownerCookie,
-          'DELETE',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
-        ),
-        403,
-        'MODULE_DISABLED',
-      );
+      const expectClosed = async () => {
+        await expectError(await createRole(shop.ownerCookie, shop, 'r1'), 403, 'MODULE_DISABLED');
+        const permissions = await officePermissions(shop.ownerCookie, shop.office.id);
+        expect(permissions).toContain('office.role.read');
+        expect(permissions).not.toContain('office.role.create');
+      };
 
-      // Snapshot omits Office Config permissions (except office.role.read which is ungated)
-      const snapshotRes = await request(ownerCookie, 'GET', '/api/v1/me/access');
-      expect(snapshotRes.status).toBe(200);
-      const snapshot = AccessSnapshotDtoSchema.parse(await snapshotRes.json());
-      const officeGrant = snapshot.grants.find(
-        (g) => g.scope.type === 'office' && g.scope.officeId === office.id,
-      );
-      expect(officeGrant?.permissions).toContain('office.role.read');
-      expect(officeGrant?.permissions).not.toContain('office.role.create');
-      expect(officeGrant?.permissions).not.toContain('office.custom_field.read');
-      expect(officeGrant?.permissions).not.toContain('office.module.enable');
-
-      // Granted at office level, but explicitly disabled -> role writes still 403 MODULE_DISABLED
-      expect(
-        (
-          await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-            granted: ['office_config'],
-            allowModuleToggle: true,
-          })
-        ).status,
-      ).toBe(200);
-      expect(
-        (
-          await request(
-            admin.cookie,
-            'PUT',
-            `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-            { granted: ['office_config'], enabled: [] },
-          )
-        ).status,
-      ).toBe(200);
-
-      await expectError(
-        await request(
-          ownerCookie,
-          'POST',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
-          { key: 'r1', name: 'R1', permissions: [] },
-        ),
-        403,
-        'MODULE_DISABLED',
-      );
+      await expectClosed();
+      await setModules(admin.cookie, shop, ['members', 'roles'], ['members']);
+      await expectClosed();
     });
 
-    it('returns 403 MODULE_TOGGLE_DISABLED when office_config is enabled but allow_module_toggle is false', async () => {
-      const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
-      const { tenant, office, ownerCookie } = await seedShop('notoggle');
+    it('has no client routes for module toggles or office config settings', async () => {
+      const shop = await seedShop('removed');
 
-      expect(
-        (
-          await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-            granted: ['office_config', 'products'],
-            allowModuleToggle: false,
-          })
-        ).status,
-      ).toBe(200);
-      expect(
-        (
-          await request(
-            admin.cookie,
-            'PUT',
-            `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-            { granted: ['office_config', 'products'] },
-          )
-        ).status,
-      ).toBe(200);
-
-      await expectError(
-        await request(
-          ownerCookie,
-          'DELETE',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
-        ),
-        403,
-        'MODULE_TOGGLE_DISABLED',
-      );
-      await expectError(
-        await request(
-          ownerCookie,
-          'PUT',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
-        ),
-        403,
-        'MODULE_TOGGLE_DISABLED',
-      );
+      for (const [method, path] of [
+        ['PUT', 'modules/products'],
+        ['DELETE', 'modules/products'],
+        ['GET', 'config/settings'],
+        ['PATCH', 'config/settings'],
+      ] as const) {
+        const res = await request(shop.ownerCookie, method, `${officePath(shop)}/${path}`);
+        expect(res.status).toBe(404);
+      }
     });
 
-    it('returns 403 FORBIDDEN (not MODULE_DISABLED) on cross-tenant Office Config requests', async () => {
-      const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
+    it('answers FORBIDDEN, not MODULE_DISABLED, across tenants', async () => {
       const shopA = await seedShop('tenant-a');
       const shopB = await seedShop('tenant-b');
 
-      await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${shopA.tenant.id}/modules`, {
-        granted: ['office_config', 'roles', 'custom_fields'],
-        allowModuleToggle: true,
-      });
-      await request(
-        admin.cookie,
-        'PUT',
-        `/api/v1/platform/tenants/${shopA.tenant.id}/offices/${shopA.office.id}/modules`,
-        { granted: ['office_config', 'roles', 'custom_fields'] },
-      );
-
+      await expectError(await createRole(shopB.ownerCookie, shopA, 'r1'), 403, 'FORBIDDEN');
       await expectError(
-        await request(
-          shopB.ownerCookie,
-          'GET',
-          `/api/v1/tenants/${shopA.tenant.id}/offices/${shopA.office.id}/roles`,
-        ),
+        await request(shopB.ownerCookie, 'GET', `${officePath(shopA)}/roles`),
         403,
         'FORBIDDEN',
       );
-      await expectError(
-        await request(
-          shopB.ownerCookie,
-          'POST',
-          `/api/v1/tenants/${shopA.tenant.id}/offices/${shopA.office.id}/field-definitions`,
-          { entity: 'product', key: 'brand', label: 'Brand', type: 'text', required: false },
-        ),
-        403,
-        'FORBIDDEN',
-      );
-      await expectError(
-        await request(
-          shopB.ownerCookie,
-          'DELETE',
-          `/api/v1/tenants/${shopA.tenant.id}/offices/${shopA.office.id}/modules/roles`,
-        ),
-        403,
-        'FORBIDDEN',
-      );
-    });
-  });
-
-  describe('officeAdminRoleManagement & field-read fallback (#92)', () => {
-    async function seedOfficeMemberWithRole(input: {
-      tenantId: string;
-      officeId: string;
-      email: string;
-      officeRoleId: string;
-      emptyTenantRoleId: string;
-    }) {
-      const user = await signInUser(input.email, input.email);
-      const membership = await harness.container.tenancyRepo.insertMembership({
-        tenantId: asTenantId(input.tenantId),
-        userId: asUserId(user.userId),
-        email: input.email,
-        name: input.email,
-        roleId: input.emptyTenantRoleId,
-      });
-      await harness.container.tenancyRepo.insertOfficeAssignment({
-        tenantId: asTenantId(input.tenantId),
-        officeId: asOfficeId(input.officeId),
-        membershipId: membership.id,
-        roleId: input.officeRoleId,
-      });
-      return user;
-    }
-
-    describe('happy paths', () => {
-      it('allows field-definitions read fallback without office_config and GET /roles without office_config', async () => {
-        const { roles, tenant, office, ownerCookie } = await seedShop('fallback');
-
-        const emptyTenantRole = await harness.container.authzRepo.insertCustomRole({
-          tenantId: asTenantId(tenant.id),
-          officeId: null,
-          scopeType: 'tenant',
-          key: 'empty-tenant',
-          name: 'Empty Tenant',
-          permissions: [],
-        });
-        const manager = await seedOfficeMemberWithRole({
-          tenantId: tenant.id,
-          officeId: office.id,
-          email: 'manager@fallback.test',
-          officeRoleId: roles.office_owner,
-          emptyTenantRoleId: emptyTenantRole.id,
-        });
-
-        const ownerFieldsRes = await request(
-          ownerCookie,
-          'GET',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/field-definitions`,
-        );
-        expect(ownerFieldsRes.status).toBe(200);
-
-        const managerFieldsRes = await request(
-          manager.cookie,
-          'GET',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/field-definitions?entity=product`,
-        );
-        expect(managerFieldsRes.status).toBe(200);
-
-        const managerRolesRes = await request(
-          manager.cookie,
-          'GET',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
-        );
-        expect(managerRolesRes.status).toBe(200);
-      });
-
-      it('manages officeAdminRoleManagement via Office Config settings with audit logs and exposes it on GET /modules', async () => {
-        const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
-        const { roles, tenant, office, ownerCookie } = await seedShop('cfg-switch');
-
-        await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-          granted: ['office_config', 'roles'],
-        });
-        await request(
-          admin.cookie,
-          'PUT',
-          `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-          { granted: ['office_config', 'roles'] },
-        );
-
-        const initialCfgRes = await request(
-          ownerCookie,
-          'GET',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
-        );
-        expect(initialCfgRes.status).toBe(200);
-        expect(OfficeConfigSettingsDtoSchema.parse(await initialCfgRes.json())).toEqual({
-          officeAdminRoleManagement: false,
-        });
-
-        const initialModulesRes = await request(
-          ownerCookie,
-          'GET',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules`,
-        );
-        expect(initialModulesRes.status).toBe(200);
-        expect(
-          OfficeModulesDtoSchema.parse(await initialModulesRes.json()).officeAdminRoleManagement,
-        ).toBe(false);
-
-        const emptyTenantRole = await harness.container.authzRepo.insertCustomRole({
-          tenantId: asTenantId(tenant.id),
-          officeId: null,
-          scopeType: 'tenant',
-          key: 'empty-tenant',
-          name: 'Empty Tenant',
-          permissions: [],
-        });
-        const roleWriterOnly = await harness.container.authzRepo.insertCustomRole({
-          tenantId: asTenantId(tenant.id),
-          officeId: asOfficeId(office.id),
-          scopeType: 'office',
-          key: 'role-writer-only',
-          name: 'Role Writer Only',
-          permissions: ['office.role.read', 'office.role.create', 'office.role.update'],
-        });
-        const settingsAndRoleWriter = await harness.container.authzRepo.insertCustomRole({
-          tenantId: asTenantId(tenant.id),
-          officeId: asOfficeId(office.id),
-          scopeType: 'office',
-          key: 'settings-role-writer',
-          name: 'Settings Role Writer',
-          permissions: [
-            'office.settings.update',
-            'office.role.read',
-            'office.role.create',
-            'office.role.update',
-          ],
-        });
-
-        const officeAdminUser = await seedOfficeMemberWithRole({
-          tenantId: tenant.id,
-          officeId: office.id,
-          email: 'office-admin@cfg-switch.test',
-          officeRoleId: roleWriterOnly.id,
-          emptyTenantRoleId: emptyTenantRole.id,
-        });
-        const configAdminUser = await seedOfficeMemberWithRole({
-          tenantId: tenant.id,
-          officeId: office.id,
-          email: 'config-admin@cfg-switch.test',
-          officeRoleId: settingsAndRoleWriter.id,
-          emptyTenantRoleId: emptyTenantRole.id,
-        });
-        // Unused system role ref silenced by checking office_owner role exists
-        expect(roles.office_owner).toBeTruthy();
-
-        // Flag off: configAdminUser (has office.settings.update) succeeds
-        const configCreateRes = await request(
-          configAdminUser.cookie,
-          'POST',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
-          { key: 'created-by-config', name: 'Created By Config', permissions: [] },
-        );
-        expect(configCreateRes.status).toBe(201);
-
-        // Turn flag on via Office Config settings endpoint
-        const patchRes = await request(
-          ownerCookie,
-          'PATCH',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
-          { officeAdminRoleManagement: true },
-        );
-        expect(patchRes.status).toBe(200);
-        expect(OfficeConfigSettingsDtoSchema.parse(await patchRes.json())).toEqual({
-          officeAdminRoleManagement: true,
-        });
-
-        const updatedModulesRes = await request(
-          ownerCookie,
-          'GET',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules`,
-        );
-        expect(
-          OfficeModulesDtoSchema.parse(await updatedModulesRes.json()).officeAdminRoleManagement,
-        ).toBe(true);
-
-        const logs = await harness.container.db
-          .select({ action: auditLogs.action, metadata: auditLogs.metadata })
-          .from(auditLogs)
-          .where(eq(auditLogs.tenantId, tenant.id));
-        expect(logs).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({
-              action: 'office.config.role_management.updated',
-              metadata: expect.objectContaining({ officeAdminRoleManagement: true }),
-            }),
-          ]),
-        );
-
-        // Flag on: officeAdminUser (no office.settings.update) now succeeds
-        const officeAdminCreateRes = await request(
-          officeAdminUser.cookie,
-          'POST',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
-          { key: 'created-by-office-admin', name: 'Created By Office Admin', permissions: [] },
-        );
-        expect(officeAdminCreateRes.status).toBe(201);
-      });
-    });
-
-    describe('edge cases', () => {
-      it('keeps access snapshot in sync with officeAdminRoleManagement and leaves tenant-scope role CRUD unaffected', async () => {
-        const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
-        const { tenant, office, ownerCookie } = await seedShop('edge-sync');
-
-        await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-          granted: ['office_config', 'roles'],
-        });
-        await request(
-          admin.cookie,
-          'PUT',
-          `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-          { granted: ['office_config', 'roles'] },
-        );
-
-        const emptyTenantRole = await harness.container.authzRepo.insertCustomRole({
-          tenantId: asTenantId(tenant.id),
-          officeId: null,
-          scopeType: 'tenant',
-          key: 'empty-tenant',
-          name: 'Empty Tenant',
-          permissions: [],
-        });
-        const roleWriterOnly = await harness.container.authzRepo.insertCustomRole({
-          tenantId: asTenantId(tenant.id),
-          officeId: asOfficeId(office.id),
-          scopeType: 'office',
-          key: 'role-writer-only',
-          name: 'Role Writer Only',
-          permissions: ['office.role.read', 'office.role.create'],
-        });
-        const writerUser = await seedOfficeMemberWithRole({
-          tenantId: tenant.id,
-          officeId: office.id,
-          email: 'writer@edge-sync.test',
-          officeRoleId: roleWriterOnly.id,
-          emptyTenantRoleId: emptyTenantRole.id,
-        });
-
-        // Flag off -> snapshot omits office.role.create
-        const snapOff = AccessSnapshotDtoSchema.parse(
-          await (await request(writerUser.cookie, 'GET', '/api/v1/me/access')).json(),
-        );
-        const officeGrantOff = snapOff.grants.find(
-          (g) => g.scope.type === 'office' && g.scope.officeId === office.id,
-        );
-        expect(officeGrantOff?.permissions).toContain('office.role.read');
-        expect(officeGrantOff?.permissions).not.toContain('office.role.create');
-
-        // Flag on -> snapshot includes office.role.create
-        await request(
-          ownerCookie,
-          'PATCH',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
-          { officeAdminRoleManagement: true },
-        );
-        const snapOn = AccessSnapshotDtoSchema.parse(
-          await (await request(writerUser.cookie, 'GET', '/api/v1/me/access')).json(),
-        );
-        const officeGrantOn = snapOn.grants.find(
-          (g) => g.scope.type === 'office' && g.scope.officeId === office.id,
-        );
-        expect(officeGrantOn?.permissions).toContain('office.role.create');
-
-        // Tenant-scope role CRUD works even when flag is false
-        await request(
-          ownerCookie,
-          'PATCH',
-          `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
-          { officeAdminRoleManagement: false },
-        );
-        const tenantRoleRes = await request(
-          ownerCookie,
-          'POST',
-          `/api/v1/tenants/${tenant.id}/roles`,
-          {
-            key: 'tenant-auditor',
-            name: 'Tenant Auditor',
-            scopeType: 'tenant',
-            permissions: ['tenant.read'],
-          },
-        );
-        expect(tenantRoleRes.status).toBe(201);
-      });
-    });
-
-    describe('error cases', () => {
-      it('refuses field-definitions with no read keys (403 FORBIDDEN), role writes without office.settings.update when flag is off (403 ROLE_MANAGEMENT_DISABLED), and unauthorized/cross-tenant config settings access', async () => {
-        const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
-        const { tenant, office, ownerCookie } = await seedShop('err-92');
-        const otherShop = await seedShop('other-92');
-
-        const emptyTenantRole = await harness.container.authzRepo.insertCustomRole({
-          tenantId: asTenantId(tenant.id),
-          officeId: null,
-          scopeType: 'tenant',
-          key: 'empty-tenant',
-          name: 'Empty Tenant',
-          permissions: [],
-        });
-        const noReadRole = await harness.container.authzRepo.insertCustomRole({
-          tenantId: asTenantId(tenant.id),
-          officeId: asOfficeId(office.id),
-          scopeType: 'office',
-          key: 'no-read',
-          name: 'No Read',
-          permissions: ['office.profile.read'],
-        });
-        const roleWriterOnly = await harness.container.authzRepo.insertCustomRole({
-          tenantId: asTenantId(tenant.id),
-          officeId: asOfficeId(office.id),
-          scopeType: 'office',
-          key: 'role-writer-only',
-          name: 'Role Writer Only',
-          permissions: ['office.role.read', 'office.role.create'],
-        });
-
-        const noReadUser = await seedOfficeMemberWithRole({
-          tenantId: tenant.id,
-          officeId: office.id,
-          email: 'noread@err-92.test',
-          officeRoleId: noReadRole.id,
-          emptyTenantRoleId: emptyTenantRole.id,
-        });
-        const roleWriterUser = await seedOfficeMemberWithRole({
-          tenantId: tenant.id,
-          officeId: office.id,
-          email: 'writer@err-92.test',
-          officeRoleId: roleWriterOnly.id,
-          emptyTenantRoleId: emptyTenantRole.id,
-        });
-
-        // No read keys -> 403 FORBIDDEN on field-definitions
-        await expectError(
-          await request(
-            noReadUser.cookie,
-            'GET',
-            `/api/v1/tenants/${tenant.id}/offices/${office.id}/field-definitions`,
-          ),
-          403,
-          'FORBIDDEN',
-        );
-
-        // Config settings without office_config -> 403 MODULE_DISABLED
-        await expectError(
-          await request(
-            ownerCookie,
-            'GET',
-            `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
-          ),
-          403,
-          'MODULE_DISABLED',
-        );
-        await expectError(
-          await request(
-            ownerCookie,
-            'PATCH',
-            `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
-            { officeAdminRoleManagement: true },
-          ),
-          403,
-          'MODULE_DISABLED',
-        );
-
-        // Grant office_config + roles (flag remains false)
-        await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-          granted: ['office_config', 'roles'],
-        });
-        await request(
-          admin.cookie,
-          'PUT',
-          `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-          { granted: ['office_config', 'roles'] },
-        );
-
-        // Role write without office.settings.update when flag is off -> 403 ROLE_MANAGEMENT_DISABLED
-        await expectError(
-          await request(
-            roleWriterUser.cookie,
-            'POST',
-            `/api/v1/tenants/${tenant.id}/offices/${office.id}/roles`,
-            { key: 'blocked-role', name: 'Blocked Role', permissions: [] },
-          ),
-          403,
-          'ROLE_MANAGEMENT_DISABLED',
-        );
-
-        // Config settings without office.settings.update -> 403 FORBIDDEN
-        await expectError(
-          await request(
-            roleWriterUser.cookie,
-            'GET',
-            `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
-          ),
-          403,
-          'FORBIDDEN',
-        );
-        await expectError(
-          await request(
-            roleWriterUser.cookie,
-            'PATCH',
-            `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
-            { officeAdminRoleManagement: true },
-          ),
-          403,
-          'FORBIDDEN',
-        );
-
-        // Cross-tenant access to config settings -> 403 FORBIDDEN
-        await expectError(
-          await request(
-            otherShop.ownerCookie,
-            'GET',
-            `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
-          ),
-          403,
-          'FORBIDDEN',
-        );
-        await expectError(
-          await request(
-            otherShop.ownerCookie,
-            'PATCH',
-            `/api/v1/tenants/${tenant.id}/offices/${office.id}/config/settings`,
-            { officeAdminRoleManagement: true },
-          ),
-          403,
-          'FORBIDDEN',
-        );
-      });
     });
   });
 });

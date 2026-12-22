@@ -1,5 +1,5 @@
 import type { OfficeModuleKey } from '@qrew/contracts';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import {
@@ -54,14 +54,39 @@ export class DrizzleOfficeModuleRepository
     return rows.map(toModule);
   }
 
-  async listEnabledModulesByTenant(
-    tenantId: TenantId,
-  ): Promise<ReadonlyMap<OfficeId, readonly string[]>> {
-    const rows = await this.db
+  /** Usable means enabled and still granted to both the office and the tenant. */
+  private selectUsableModules(where: SQL | undefined) {
+    return this.db
       .select({ officeId: officeModules.officeId, moduleKey: officeModules.moduleKey })
       .from(officeModules)
-      .where(eq(officeModules.tenantId, tenantId))
+      .innerJoin(
+        officeModuleGrants,
+        and(
+          eq(officeModuleGrants.tenantId, officeModules.tenantId),
+          eq(officeModuleGrants.officeId, officeModules.officeId),
+          eq(officeModuleGrants.moduleKey, officeModules.moduleKey),
+        ),
+      )
+      .innerJoin(
+        tenantModuleGrants,
+        and(
+          eq(tenantModuleGrants.tenantId, officeModules.tenantId),
+          eq(tenantModuleGrants.moduleKey, officeModules.moduleKey),
+        ),
+      )
+      .where(where)
       .orderBy(asc(officeModules.moduleKey));
+  }
+
+  async listUsableModules(office: OfficeModuleRef): Promise<readonly string[]> {
+    const rows = await this.selectUsableModules(moduleScope(office));
+    return rows.map((row) => row.moduleKey);
+  }
+
+  async listUsableModulesByTenant(
+    tenantId: TenantId,
+  ): Promise<ReadonlyMap<OfficeId, readonly string[]>> {
+    const rows = await this.selectUsableModules(eq(officeModules.tenantId, tenantId));
     const byOffice = new Map<OfficeId, string[]>();
     for (const row of rows) {
       const officeId = asOfficeId(row.officeId);
@@ -169,7 +194,7 @@ export class DrizzleOfficeModuleRepository
   ): Promise<TenantModuleConfigRecord | null> {
     const executor = resolveDbExecutor(this.db, tx);
     const [tenant] = await executor
-      .select({ allowModuleToggle: tenants.allowModuleToggle })
+      .select({ id: tenants.id })
       .from(tenants)
       .where(eq(tenants.id, tenantId))
       .limit(1);
@@ -182,20 +207,8 @@ export class DrizzleOfficeModuleRepository
       .where(eq(tenantModuleGrants.tenantId, tenantId))
       .orderBy(asc(tenantModuleGrants.moduleKey));
     return {
-      allowModuleToggle: tenant.allowModuleToggle,
       granted: grantRows.map((row) => row.moduleKey as OfficeModuleKey),
     };
-  }
-
-  async updateTenantAllowModuleToggle(
-    tenantId: TenantId,
-    allowModuleToggle: boolean,
-    tx?: TransactionContext,
-  ): Promise<void> {
-    await resolveDbExecutor(this.db, tx)
-      .update(tenants)
-      .set({ allowModuleToggle, updatedAt: new Date() })
-      .where(eq(tenants.id, tenantId));
   }
 
   async grantTenantModules(
@@ -341,34 +354,6 @@ export class DrizzleOfficeModuleRepository
       .where(and(moduleScope(office), inArray(officeModules.moduleKey, [...moduleKeys])));
   }
 
-  async isTenantModuleToggleAllowed(tenantId: TenantId, tx?: TransactionContext): Promise<boolean> {
-    const [row] = await resolveDbExecutor(this.db, tx)
-      .select({ allowModuleToggle: tenants.allowModuleToggle })
-      .from(tenants)
-      .where(eq(tenants.id, tenantId))
-      .limit(1);
-    return row?.allowModuleToggle ?? false;
-  }
-
-  async hasOfficeModuleGrant(
-    office: OfficeModuleRef,
-    moduleKey: OfficeModuleKey,
-    tx?: TransactionContext,
-  ): Promise<boolean> {
-    const [row] = await resolveDbExecutor(this.db, tx)
-      .select({ moduleKey: officeModuleGrants.moduleKey })
-      .from(officeModuleGrants)
-      .where(
-        and(
-          eq(officeModuleGrants.tenantId, office.tenantId),
-          eq(officeModuleGrants.officeId, office.officeId),
-          eq(officeModuleGrants.moduleKey, moduleKey),
-        ),
-      )
-      .limit(1);
-    return Boolean(row);
-  }
-
   async lockTenant(tenantId: TenantId, tx: TransactionContext): Promise<boolean> {
     const [row] = await resolveDbExecutor(this.db, tx)
       .select({ id: tenants.id })
@@ -401,47 +386,5 @@ export class DrizzleOfficeModuleRepository
       officeId: asOfficeId(row.officeId),
       moduleKey: row.moduleKey as OfficeModuleKey,
     }));
-  }
-
-  async findOfficeAdminRoleManagement(
-    office: OfficeModuleRef,
-    tx?: TransactionContext,
-  ): Promise<boolean | null> {
-    const [row] = await resolveDbExecutor(this.db, tx)
-      .select({ officeAdminRoleManagement: offices.officeAdminRoleManagement })
-      .from(offices)
-      .where(and(eq(offices.tenantId, office.tenantId), eq(offices.id, office.officeId)))
-      .limit(1);
-    return row ? row.officeAdminRoleManagement : null;
-  }
-
-  async isOfficeAdminRoleManagementEnabled(
-    office: OfficeModuleRef,
-    tx?: TransactionContext,
-  ): Promise<boolean> {
-    return (await this.findOfficeAdminRoleManagement(office, tx)) ?? false;
-  }
-
-  async listOfficeAdminRoleManagementByTenant(
-    tenantId: TenantId,
-  ): Promise<ReadonlyMap<OfficeId, boolean>> {
-    const rows = await this.db
-      .select({ id: offices.id, officeAdminRoleManagement: offices.officeAdminRoleManagement })
-      .from(offices)
-      .where(eq(offices.tenantId, tenantId));
-    return new Map(rows.map((row) => [asOfficeId(row.id), row.officeAdminRoleManagement]));
-  }
-
-  async updateOfficeAdminRoleManagement(
-    office: OfficeModuleRef,
-    enabled: boolean,
-    tx?: TransactionContext,
-  ): Promise<boolean> {
-    const updated = await resolveDbExecutor(this.db, tx)
-      .update(offices)
-      .set({ officeAdminRoleManagement: enabled, updatedAt: new Date() })
-      .where(and(eq(offices.tenantId, office.tenantId), eq(offices.id, office.officeId)))
-      .returning({ id: offices.id });
-    return updated.length > 0;
   }
 }

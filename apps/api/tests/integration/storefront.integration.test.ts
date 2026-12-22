@@ -146,7 +146,13 @@ describe('Storefront API', () => {
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
     for (const { id } of [main, branch]) {
-      for (const moduleKey of ['products', 'clients', 'office_config'] as const) {
+      for (const moduleKey of [
+        'products',
+        'inventory',
+        'orders',
+        'clients',
+        'office_config',
+      ] as const) {
         await harness.container.officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),
           officeId: asOfficeId(id),

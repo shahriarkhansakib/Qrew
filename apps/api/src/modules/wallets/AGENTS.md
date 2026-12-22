@@ -26,7 +26,7 @@ Staff wallets, requisitions, expense categories and expenses for the `wallets` a
 - **Own wallet only, opened on first use.** A requisition or expense is made on the actor's own wallet (`403 NOT_WALLET_OWNER` for another's); without `walletId` the wallet is created in the same transaction when the member has none (`ensureOwnWallet`; the `(office, owner)` unique index makes a race safe). `POST /wallets` stays for managers.
 - **Categories:** the token is upper case (`FUEL`, read as `EXP_FUEL`), unique per office (`409 CATEGORY_TOKEN_TAKEN`). Expenses point at the category id, so renaming a token keeps history. Categories are archived, never deleted; an archived one takes no new expenses (`409 CATEGORY_ARCHIVED`).
 - **Expense totals** (`ExpenseTotalsPort.totalsByCategoryForFile`) sum non-voided expenses per category for one file.
-- **Scope:** every repository method takes `{ tenantId, officeId }`; composite FKs tie each table to its office. Routes authorize at office scope, then check the module (`403 MODULE_NOT_ENABLED`).
+- **Scope:** every repository method takes `{ tenantId, officeId }`; composite FKs tie each table to its office. Routes authorize at office scope, which also checks the `wallets` or `expenses` module (`403 MODULE_DISABLED`).
 - Money is an integer in minor units of the office currency (`MAX_MONEY_MINOR` per entry).
 - Two lookups read tables of other modules with plain SQL (`office_assignments`, `customers`), because modules may not import each other's tables.
 

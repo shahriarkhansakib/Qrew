@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
+import { setOfficeModule } from '../helpers/office-modules.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
@@ -91,12 +92,8 @@ describe('Stock ledger', () => {
     const cookie = jar.toHeader();
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
-    await harness.container.officeModuleRepo.updateTenantAllowModuleToggle(
-      asTenantId(tenant.id),
-      true,
-    );
     for (const { id } of [north, south]) {
-      for (const moduleKey of ['products', 'office_config'] as const) {
+      for (const moduleKey of ['products', 'inventory', 'office_config'] as const) {
         await harness.container.officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),
           officeId: asOfficeId(id),
@@ -408,16 +405,12 @@ describe('Stock ledger', () => {
     it('requires the commerce module', async () => {
       const { cookie, shop, office, north } = await seedShop('off');
       const { variantId } = await seedVariant(cookie, shop, 'M-1', 2);
-      const disabled = await harness.app.request(`${office(north.id)}/modules/products`, {
-        method: 'DELETE',
-        headers: { cookie, origin: harness.env.WEB_PUBLIC_ORIGIN },
-      });
-      expect(disabled.status).toBe(200);
+      await setOfficeModule(harness, office(north.id), 'inventory', false);
 
       const received = await receive(cookie, shop, variantId, { quantity: 1 });
-      await expectError(received, 403, 'MODULE_NOT_ENABLED');
+      await expectError(received, 403, 'MODULE_DISABLED');
       const low = await request(cookie, 'GET', `${shop}/stock/low`);
-      await expectError(low, 403, 'MODULE_NOT_ENABLED');
+      await expectError(low, 403, 'MODULE_DISABLED');
     });
   });
 });

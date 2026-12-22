@@ -48,10 +48,6 @@ export {
   UpdateTenantLabelsUseCase,
 } from './application/module-config.js';
 export {
-  GetOfficeConfigSettingsUseCase,
-  UpdateOfficeConfigSettingsUseCase,
-} from './application/office-config-settings.js';
-export {
   GetPlatformOfficeModulesUseCase,
   GetPlatformTenantModulesUseCase,
   UpdatePlatformOfficeModulesUseCase,

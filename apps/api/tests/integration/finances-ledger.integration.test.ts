@@ -98,12 +98,15 @@ describe('Finances client ledger', () => {
     const cookie = jar.toHeader();
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
-    await harness.container.officeModuleRepo.updateTenantAllowModuleToggle(
-      asTenantId(tenant.id),
-      true,
-    );
     for (const { id } of [north, south]) {
-      for (const moduleKey of ['products', 'clients', 'finances', 'office_config'] as const) {
+      for (const moduleKey of [
+        'products',
+        'inventory',
+        'orders',
+        'clients',
+        'finances',
+        'office_config',
+      ] as const) {
         await harness.container.officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),
           officeId: asOfficeId(id),
@@ -911,7 +914,7 @@ describe('Finances client ledger', () => {
       );
     });
 
-    it('answers 403 MODULE_NOT_ENABLED when the office has not enabled finances', async () => {
+    it('answers 403 MODULE_DISABLED when the office has not enabled finances', async () => {
       const seeded = await seedShop('acme');
       await harness.container.officeModuleRepo.disableModule(
         { tenantId: asTenantId(seeded.tenant.id), officeId: asOfficeId(seeded.north.id) },
@@ -921,7 +924,7 @@ describe('Finances client ledger', () => {
         await expectError(
           await request(seeded.cookie, 'GET', `${seeded.northBase}/finances/${path}`),
           403,
-          'MODULE_NOT_ENABLED',
+          'MODULE_DISABLED',
         );
       }
     });

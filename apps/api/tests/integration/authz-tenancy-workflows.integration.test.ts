@@ -195,12 +195,14 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
     });
     expect(ctgRes.status).toBe(201);
     const ctg = (await ctgRes.json()) as { id: string };
-    await harness.container.officeModuleRepo.enableModule({
-      tenantId: asTenantId(tenantA.id),
-      officeId: asOfficeId(dhaka.id),
-      moduleKey: 'office_config',
-      enabledBy: null,
-    });
+    for (const moduleKey of ['office_config', 'members', 'roles'] as const) {
+      await harness.container.officeModuleRepo.enableModule({
+        tenantId: asTenantId(tenantA.id),
+        officeId: asOfficeId(dhaka.id),
+        moduleKey,
+        enabledBy: null,
+      });
+    }
 
     // Bob creates Tenant B
     const tenantBRes = await harness.app.request('/api/v1/tenants', {
@@ -1257,12 +1259,14 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
     });
     expect(office1Res.status).toBe(201);
     const dhakaOffice = (await office1Res.clone().json()) as { id: string };
-    await harness.container.officeModuleRepo.enableModule({
-      tenantId: asTenantId(tenant.id),
-      officeId: asOfficeId(dhakaOffice.id),
-      moduleKey: 'office_config',
-      enabledBy: null,
-    });
+    for (const moduleKey of ['office_config', 'members', 'roles'] as const) {
+      await harness.container.officeModuleRepo.enableModule({
+        tenantId: asTenantId(tenant.id),
+        officeId: asOfficeId(dhakaOffice.id),
+        moduleKey,
+        enabledBy: null,
+      });
+    }
     const dhaka = (await office1Res.json()) as { id: string };
 
     const office2Res = await harness.app.request(`/api/v1/tenants/${tenant.id}/offices`, {
@@ -1276,12 +1280,14 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
     });
     expect(office2Res.status).toBe(201);
     const sylhet = (await office2Res.json()) as { id: string };
-    await harness.container.officeModuleRepo.enableModule({
-      tenantId: asTenantId(tenant.id),
-      officeId: asOfficeId(sylhet.id),
-      moduleKey: 'office_config',
-      enabledBy: null,
-    });
+    for (const moduleKey of ['office_config', 'members', 'roles'] as const) {
+      await harness.container.officeModuleRepo.enableModule({
+        tenantId: asTenantId(tenant.id),
+        officeId: asOfficeId(sylhet.id),
+        moduleKey,
+        enabledBy: null,
+      });
+    }
 
     const createRole = async (body: Record<string, unknown>) => {
       const res = await harness.app.request(`/api/v1/tenants/${tenant.id}/roles`, {

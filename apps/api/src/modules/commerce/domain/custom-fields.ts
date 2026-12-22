@@ -1,4 +1,4 @@
-import type { CustomFieldEntity, CustomFieldType } from '@qrew/contracts';
+import type { CustomFieldEntity, CustomFieldType, OfficeModuleKey } from '@qrew/contracts';
 import { z } from 'zod';
 import { type ErrorDetail, ValidationError } from '../../../shared/errors.js';
 import type { FieldDefinitionRecord } from './commerce.js';
@@ -14,6 +14,14 @@ const MAX_LENGTH = { text: 500, textarea: 5000 } as const;
 const HttpUrlSchema = z.url({ protocol: /^https?$/ }).max(2048);
 const EmailSchema = z.email().max(254);
 const PHONE_PATTERN = /^\+?[0-9 ().-]{3,32}$/;
+
+/** The module whose page an entity's custom fields belong to (ADR-0011 section 5). */
+export const CUSTOM_FIELD_ENTITY_MODULES: Readonly<Record<CustomFieldEntity, OfficeModuleKey>> = {
+  product: 'products',
+  variant: 'products',
+  customer: 'clients',
+  file: 'ops_files',
+};
 
 export function typeTakesOptions(type: CustomFieldType): boolean {
   return type === 'select' || type === 'multiselect';

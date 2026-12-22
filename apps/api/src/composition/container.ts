@@ -50,8 +50,6 @@ import {
   CreateOrderUseCase,
   CreateProductUseCase,
   DeleteProductImageUseCase,
-  DisableOfficeModuleUseCase,
-  EnableOfficeModuleUseCase,
   GetCommerceAnalyticsUseCase,
   GetCustomerUseCase,
   GetOfficeSettingsUseCase,
@@ -190,7 +188,6 @@ import {
   DetachMemberCustomRoleUseCase,
   DetachOfficeMemberCustomRoleUseCase,
   GetEffectiveOfficeLabelsUseCase,
-  GetOfficeConfigSettingsUseCase,
   GetOfficeDetailUseCase,
   GetOfficeModuleConfigUseCase,
   GetPlatformOfficeModuleConfigUseCase,
@@ -217,7 +214,6 @@ import {
   UpdateMemberRoleUseCase,
   UpdateMemberStatusUseCase,
   UpdateOfficeAssignmentUseCase,
-  UpdateOfficeConfigSettingsUseCase,
   UpdateOfficeModuleConfigUseCase,
   UpdateOfficeUseCase,
   UpdatePlatformOfficeModuleConfigUseCase,
@@ -354,8 +350,6 @@ export interface AppContainer {
   readonly updatePlatformTenantModules: UpdatePlatformTenantModulesUseCase;
   readonly getPlatformOfficeModules: GetPlatformOfficeModulesUseCase;
   readonly updatePlatformOfficeModules: UpdatePlatformOfficeModulesUseCase;
-  readonly getOfficeConfigSettings: GetOfficeConfigSettingsUseCase;
-  readonly updateOfficeConfigSettings: UpdateOfficeConfigSettingsUseCase;
   readonly getOfficeModuleConfig: GetOfficeModuleConfigUseCase;
   readonly updateOfficeModuleConfig: UpdateOfficeModuleConfigUseCase;
   readonly getPlatformOfficeModuleConfig: GetPlatformOfficeModuleConfigUseCase;
@@ -367,8 +361,6 @@ export interface AppContainer {
   readonly getCommerceAnalytics: GetCommerceAnalyticsUseCase;
   readonly getOfficeSummary: GetOfficeSummaryUseCase;
   readonly listOfficeModules: ListOfficeModulesUseCase;
-  readonly enableOfficeModule: EnableOfficeModuleUseCase;
-  readonly disableOfficeModule: DisableOfficeModuleUseCase;
   readonly listFieldDefinitions: ListFieldDefinitionsUseCase;
   readonly createFieldDefinition: CreateFieldDefinitionUseCase;
   readonly updateFieldDefinition: UpdateFieldDefinitionUseCase;
@@ -590,12 +582,6 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   );
-  const getOfficeConfigSettings = new GetOfficeConfigSettingsUseCase(officeModuleRepo);
-  const updateOfficeConfigSettings = new UpdateOfficeConfigSettingsUseCase(
-    officeModuleRepo,
-    unitOfWork,
-    auditLog,
-  );
   const getOfficeModuleConfig = new GetOfficeModuleConfigUseCase(
     officeModuleRepo,
     moduleConfigRepo,
@@ -642,12 +628,6 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     tenancyRepo,
   );
   const listOfficeModules = new ListOfficeModulesUseCase(officeModuleRepo);
-  const enableOfficeModule = new EnableOfficeModuleUseCase(officeModuleRepo, unitOfWork, auditLog);
-  const disableOfficeModule = new DisableOfficeModuleUseCase(
-    officeModuleRepo,
-    unitOfWork,
-    auditLog,
-  );
   const listFieldDefinitions = new ListFieldDefinitionsUseCase(
     fieldDefinitionRepo,
     officeModuleRepo,
@@ -656,18 +636,21 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     fieldDefinitionRepo,
     unitOfWork,
     auditLog,
+    authorizationEngine,
     officeModuleRepo,
   );
   const updateFieldDefinition = new UpdateFieldDefinitionUseCase(
     fieldDefinitionRepo,
     unitOfWork,
     auditLog,
+    authorizationEngine,
     officeModuleRepo,
   );
   const retireFieldDefinition = new RetireFieldDefinitionUseCase(
     fieldDefinitionRepo,
     unitOfWork,
     auditLog,
+    authorizationEngine,
     officeModuleRepo,
   );
 
@@ -1223,8 +1206,6 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     updatePlatformTenantModules,
     getPlatformOfficeModules,
     updatePlatformOfficeModules,
-    getOfficeConfigSettings,
-    updateOfficeConfigSettings,
     getOfficeModuleConfig,
     updateOfficeModuleConfig,
     getPlatformOfficeModuleConfig,
@@ -1236,8 +1217,6 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     getCommerceAnalytics,
     getOfficeSummary,
     listOfficeModules,
-    enableOfficeModule,
-    disableOfficeModule,
     listFieldDefinitions,
     createFieldDefinition,
     updateFieldDefinition,

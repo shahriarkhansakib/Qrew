@@ -12,6 +12,7 @@ import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
+import { setOfficeModule } from '../helpers/office-modules.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
@@ -102,12 +103,14 @@ describe('Orders', () => {
     const cookie = jar.toHeader();
 
     const office = (officeId: string) => `/api/v1/tenants/${tenant.id}/offices/${officeId}`;
-    await harness.container.officeModuleRepo.updateTenantAllowModuleToggle(
-      asTenantId(tenant.id),
-      true,
-    );
     for (const { id } of [north, south]) {
-      for (const moduleKey of ['products', 'clients', 'office_config'] as const) {
+      for (const moduleKey of [
+        'products',
+        'inventory',
+        'orders',
+        'clients',
+        'office_config',
+      ] as const) {
         await harness.container.officeModuleRepo.enableModule({
           tenantId: asTenantId(tenant.id),
           officeId: asOfficeId(id),
@@ -718,9 +721,9 @@ describe('Orders', () => {
         await expectError(moved, 404, 'ORDER_NOT_FOUND');
       }
 
-      await request(acme.cookie, 'DELETE', `${acme.office(acme.north.id)}/modules/products`);
+      await setOfficeModule(harness, acme.office(acme.north.id), 'orders', false);
       const off = await request(acme.cookie, 'GET', `${acme.shop}/orders`);
-      await expectError(off, 403, 'MODULE_NOT_ENABLED');
+      await expectError(off, 403, 'MODULE_DISABLED');
     });
   });
 });

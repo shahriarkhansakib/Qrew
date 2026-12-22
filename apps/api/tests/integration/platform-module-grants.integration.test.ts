@@ -102,7 +102,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
   }
 
   describe('happy paths', () => {
-    it('grants tenant and office modules (enable-by-default), records audit logs, and allows tenant toggle when enabled', async () => {
+    it('grants tenant and office modules (enable-by-default), records audit logs, and gives tenant users no toggle', async () => {
       const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
       const { tenant, office, ownerCookie } = await seedShop();
 
@@ -112,13 +112,11 @@ describe('Platform module grants & dependency checks (#82)', () => {
         `/api/v1/platform/tenants/${tenant.id}/modules`,
         {
           granted: ['products', 'inventory', 'clients', 'office_config'],
-          allowModuleToggle: true,
         },
       );
       expect(tenantRes.status).toBe(200);
       expect(PlatformTenantModulesDtoSchema.parse(await tenantRes.json())).toEqual({
         tenantId: tenant.id,
-        allowModuleToggle: true,
         granted: ['clients', 'inventory', 'office_config', 'products'],
       });
 
@@ -128,6 +126,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
         {
           granted: ['products', 'inventory', 'office_config'],
+          enabled: ['products', 'inventory', 'office_config'],
         },
       );
       expect(officeRes.status).toBe(200);
@@ -171,25 +170,20 @@ describe('Platform module grants & dependency checks (#82)', () => {
       expect(logs.map((l) => l.action)).toEqual(
         expect.arrayContaining([
           'tenant.module.granted',
-          'tenant.module_toggle.updated',
           'office.module.granted',
           'office.module.enabled',
         ]),
       );
 
-      // Tenant owner can toggle within office grants when allowModuleToggle is true
-      const disableInv = await request(
-        ownerCookie,
-        'DELETE',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/inventory`,
-      );
-      expect(disableInv.status).toBe(200);
-      const enableInv = await request(
-        ownerCookie,
-        'PUT',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/inventory`,
-      );
-      expect(enableInv.status).toBe(200);
+      // Only the platform switches modules: the client routes are gone.
+      for (const method of ['PUT', 'DELETE']) {
+        const toggle = await request(
+          ownerCookie,
+          method,
+          `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/inventory`,
+        );
+        expect(toggle.status).toBe(404);
+      }
     });
 
     it('grants office.theme.* and office.dashboard_config.* to office_owner and not tenant_owner', async () => {
@@ -224,6 +218,7 @@ describe('Platform module grants & dependency checks (#82)', () => {
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
         {
           granted: ['products', 'inventory', 'clients'],
+          enabled: ['products', 'inventory', 'clients'],
         },
       );
 
@@ -278,19 +273,18 @@ describe('Platform module grants & dependency checks (#82)', () => {
       );
     });
 
-    it('lets a platform admin disable an office module even when allow_module_toggle is false', async () => {
+    it('lets a platform admin disable an office module while it stays granted', async () => {
       const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
       const { tenant, office } = await seedShop('override');
 
       await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
         granted: ['products', 'inventory'],
-        allowModuleToggle: false,
       });
       await request(
         admin.cookie,
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-        { granted: ['products', 'inventory'] },
+        { granted: ['products', 'inventory'], enabled: ['products', 'inventory'] },
       );
 
       const disableRes = await request(
@@ -326,17 +320,19 @@ describe('Platform module grants & dependency checks (#82)', () => {
 
     it('returns 409 MODULE_HAS_DEPENDENTS at tenant, office grant, and enabled levels', async () => {
       const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
-      const { tenant, office, ownerCookie } = await seedShop('has-deps');
+      const { tenant, office } = await seedShop('has-deps');
 
       await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
         granted: ['products', 'inventory', 'office_config'],
-        allowModuleToggle: true,
       });
       await request(
         admin.cookie,
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-        { granted: ['products', 'inventory', 'office_config'] },
+        {
+          granted: ['products', 'inventory', 'office_config'],
+          enabled: ['products', 'inventory', 'office_config'],
+        },
       );
 
       // Tenant grant level
@@ -380,54 +376,25 @@ describe('Platform module grants & dependency checks (#82)', () => {
         code: 'MODULE_HAS_DEPENDENTS',
         dependents: ['inventory'],
       });
-
-      // Enabled level (tenant DELETE)
-      const tenantDisable = await request(
-        ownerCookie,
-        'DELETE',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
-      );
-      expect(tenantDisable.status).toBe(409);
-      expect(ApiErrorSchema.parse(await tenantDisable.json()).error).toMatchObject({
-        code: 'MODULE_HAS_DEPENDENTS',
-        dependents: ['inventory'],
-      });
     });
 
-    it('returns 403 when tenant user toggles modules while allow_module_toggle is false', async () => {
+    it('refuses enabling a module the office was not granted', async () => {
       const admin = await signInUser('admin@qrew.test', 'Super Admin', true);
-      const { tenant, office, ownerCookie } = await seedShop('toggle-off');
-
+      const { tenant, office } = await seedShop('ungranted');
       await request(admin.cookie, 'PUT', `/api/v1/platform/tenants/${tenant.id}/modules`, {
-        granted: ['products', 'office_config'],
-        allowModuleToggle: false,
+        granted: ['products', 'clients'],
       });
-      await request(
+
+      const res = await request(
         admin.cookie,
         'PUT',
         `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules`,
-        { granted: ['products', 'office_config'], enabled: ['office_config'] },
+        { granted: ['products'], enabled: ['products', 'clients'] },
       );
 
-      const enableRes = await request(
-        ownerCookie,
-        'PUT',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
-      );
-      expect(enableRes.status).toBe(403);
-      expect(ApiErrorSchema.parse(await enableRes.json()).error.code).toBe(
-        'MODULE_TOGGLE_DISABLED',
-      );
-
-      const disableRes = await request(
-        ownerCookie,
-        'DELETE',
-        `/api/v1/tenants/${tenant.id}/offices/${office.id}/modules/products`,
-      );
-      expect(disableRes.status).toBe(403);
-      expect(ApiErrorSchema.parse(await disableRes.json()).error.code).toBe(
-        'MODULE_TOGGLE_DISABLED',
-      );
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(res.status).toBeLessThan(500);
+      expect(await harness.container.db.select().from(officeModules)).toEqual([]);
     });
 
     it('returns 401 unauthenticated and 403 for non-admin calling platform endpoints', async () => {

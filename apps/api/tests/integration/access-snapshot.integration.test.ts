@@ -61,6 +61,16 @@ describe('Access snapshot (GET /api/v1/me/access)', () => {
       name: 'South',
       slug: 'south',
     });
+    for (const { id } of [north, south]) {
+      for (const moduleKey of ['products', 'members', 'roles'] as const) {
+        await harness.container.officeModuleRepo.enableModule({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(id),
+          moduleKey,
+          enabledBy: null,
+        });
+      }
+    }
     return { roles, tenant, north, south };
   }
 
@@ -265,7 +275,9 @@ describe('Access snapshot (GET /api/v1/me/access)', () => {
       );
       expect(snapshot.grants).toHaveLength(3);
       expect(snapshot.entitlements).toHaveLength(2);
-      expect(snapshot.entitlements.every((e) => e.modules.length === 0)).toBe(true);
+      for (const entitlement of snapshot.entitlements) {
+        expect([...entitlement.modules].sort()).toEqual(['members', 'products', 'roles']);
+      }
       expect(Date.parse(snapshot.expiresAt) - Date.parse(snapshot.issuedAt)).toBe(300_000);
     });
 

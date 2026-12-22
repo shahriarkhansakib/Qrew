@@ -1,15 +1,14 @@
 import { ForbiddenError } from '../../../shared/errors.js';
+import { cachedPerRequest } from '../../../shared/request-cache.js';
 import type { AuthenticatedIdentity, UserId } from '../../authn/index.js';
 import { PERMISSION_CATALOG_BY_KEY } from '../domain/permission-catalog.js';
+import { moduleOfPermission } from '../domain/permission-modules.js';
 import {
   type AccessContext,
   type ActorPrincipal,
   type AuthorizationDecision,
   type AuthorizationEnginePort,
   type AuthzRepositoryPort,
-  OFFICE_CONFIG_GATED_PERMISSIONS,
-  OFFICE_CONFIG_MODULE_KEY,
-  OFFICE_ROLE_WRITE_PERMISSIONS,
   type OfficeId,
   type OfficeModuleLookupPort,
   PERMISSIONS,
@@ -57,40 +56,40 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
     this.officeModuleLookup = options.officeModuleLookup;
   }
 
-  private async assertOfficeModuleEnabled(
-    scope: { readonly tenantId: TenantId; readonly officeId: OfficeId },
-    permission: Permission,
-  ): Promise<void> {
-    if (!this.officeModuleLookup || !OFFICE_CONFIG_GATED_PERMISSIONS.has(permission)) {
-      return;
+  async isModuleUsable(
+    office: { readonly tenantId: TenantId; readonly officeId: OfficeId },
+    moduleKey: string,
+  ): Promise<boolean> {
+    const lookup = this.officeModuleLookup;
+    if (!lookup) {
+      return true;
     }
-    const enabled = await this.officeModuleLookup.isModuleEnabled(scope, OFFICE_CONFIG_MODULE_KEY);
-    if (!enabled) {
+    const usable = await cachedPerRequest(
+      `usable-modules:${office.tenantId}:${office.officeId}`,
+      () => lookup.listUsableModules(office),
+    );
+    return usable.includes(moduleKey);
+  }
+
+  async assertModuleUsable(
+    office: { readonly tenantId: TenantId; readonly officeId: OfficeId },
+    moduleKey: string,
+  ): Promise<void> {
+    if (!(await this.isModuleUsable(office, moduleKey))) {
       throw new ForbiddenError(
         'MODULE_DISABLED',
-        'The office_config module is not enabled for this office',
+        `The ${moduleKey} module is not enabled for this office`,
       );
     }
   }
 
-  private async assertOfficeRoleWriteAllowed(
-    scope: { readonly tenantId: TenantId; readonly officeId: OfficeId },
-    roleIds: readonly string[],
+  private async assertPermissionModuleUsable(
+    office: { readonly tenantId: TenantId; readonly officeId: OfficeId },
     permission: Permission,
   ): Promise<void> {
-    if (!this.officeModuleLookup || !OFFICE_ROLE_WRITE_PERMISSIONS.has(permission)) {
-      return;
-    }
-    const settingsRole = await this.findGrantingRole(roleIds, PERMISSIONS.OFFICE_SETTINGS_UPDATE);
-    if (settingsRole) {
-      return;
-    }
-    const allowed = await this.officeModuleLookup.isOfficeAdminRoleManagementEnabled(scope);
-    if (!allowed) {
-      throw new ForbiddenError(
-        'ROLE_MANAGEMENT_DISABLED',
-        'Office Admin role management is disabled for this office',
-      );
+    const moduleKey = moduleOfPermission(permission);
+    if (moduleKey) {
+      await this.assertModuleUsable(office, moduleKey);
     }
   }
 
@@ -295,8 +294,7 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
       ];
       const matchedOfficeRole = await this.findGrantingRole(officeRoleIds, permission);
       if (matchedOfficeRole) {
-        await this.assertOfficeModuleEnabled(scope, permission);
-        await this.assertOfficeRoleWriteAllowed(scope, officeRoleIds, permission);
+        await this.assertPermissionModuleUsable(scope, permission);
         return {
           actorKind: 'tenant_member',
           actorUserId: null as AuthorizationDecision<TScope>['actorUserId'],
@@ -404,8 +402,7 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
     ];
     const matchedOfficeRole = await this.findGrantingRole(officeRoleIds, permission);
     if (matchedOfficeRole) {
-      await this.assertOfficeModuleEnabled(scope, permission);
-      await this.assertOfficeRoleWriteAllowed(scope, officeRoleIds, permission);
+      await this.assertPermissionModuleUsable(scope, permission);
       return {
         actorKind: 'universal_user',
         actorUserId: identity.userId as AuthorizationDecision<TScope>['actorUserId'],

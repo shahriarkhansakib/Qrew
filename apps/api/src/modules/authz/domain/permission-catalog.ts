@@ -11,7 +11,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '4.1.0';
+export const PERMISSION_CATALOG_VERSION = '5.0.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -628,20 +628,6 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'office',
     'Office features',
     'View modules available and enabled for an office.',
-  ],
-  [
-    'PER_000087',
-    'office.module.enable',
-    'office',
-    'Office features',
-    'Enable a subscribed module for an office.',
-  ],
-  [
-    'PER_000088',
-    'office.module.disable',
-    'office',
-    'Office features',
-    'Disable a module for an office.',
   ],
   [
     'PER_000089',

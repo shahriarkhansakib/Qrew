@@ -187,7 +187,7 @@ export function createWalletRouter(
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
-  const guard = createModuleGuard(router, deps, 'wallets');
+  const guard = createModuleGuard(router, deps);
 
   guard('POST', '/wallets', PERMISSIONS.OFFICE_WALLET_CREATE);
   guard('GET', '/wallets', PERMISSIONS.OFFICE_WALLET_READ);
