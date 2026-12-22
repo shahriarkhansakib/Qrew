@@ -17,6 +17,7 @@ export { DeleteMemberPermanentlyUseCase } from './application/delete-member-perm
 export { GetOfficeDetailUseCase } from './application/get-office-detail.js';
 export { GetTenantSummaryUseCase } from './application/get-tenant-summary.js';
 export { ListAccessibleOfficesUseCase } from './application/list-accessible-offices.js';
+export { ListAssignableOfficeRolesUseCase } from './application/list-assignable-office-roles.js';
 export { ListInvitationsUseCase } from './application/list-invitations.js';
 export { ListOfficeMembersUseCase } from './application/list-office-members.js';
 export { ListOfficesUseCase } from './application/list-offices.js';

@@ -416,6 +416,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       assignOfficeOwner: container.assignOfficeOwner,
       transferOfficeOwnership: container.transferOfficeOwnership,
       addTenantMemberToOffice: container.addTenantMemberToOffice,
+      listAssignableOfficeRoles: container.listAssignableOfficeRoles,
       createInvitation: container.createInvitation,
       listInvitations: container.listInvitations,
       revokeInvitation: container.revokeInvitation,

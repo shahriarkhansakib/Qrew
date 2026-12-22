@@ -210,6 +210,7 @@ import {
   GetTenantPortalSummaryUseCase,
   GetTenantSummaryUseCase,
   ListAccessibleOfficesUseCase,
+  ListAssignableOfficeRolesUseCase,
   ListInvitationsUseCase,
   ListOfficeMembersUseCase,
   ListOfficesUseCase,
@@ -357,6 +358,7 @@ export interface AppContainer {
   readonly getOfficeDetail: GetOfficeDetailUseCase;
   readonly updateOffice: UpdateOfficeUseCase;
   readonly addTenantMemberToOffice: AddTenantMemberToOfficeUseCase;
+  readonly listAssignableOfficeRoles: ListAssignableOfficeRolesUseCase;
   readonly transferOfficeOwnership: TransferOfficeOwnershipUseCase;
   readonly assignOfficeOwner: AssignOfficeOwnerUseCase;
   readonly createInvitation: CreateInvitationUseCase;
@@ -1137,6 +1139,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   );
+  const listAssignableOfficeRoles = new ListAssignableOfficeRolesUseCase(tenancyRepo, authzRepo);
   const addTenantMemberToOffice = new AddTenantMemberToOfficeUseCase(
     tenancyRepo,
     authzRepo,
@@ -1331,6 +1334,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     getOfficeDetail,
     updateOffice,
     addTenantMemberToOffice,
+    listAssignableOfficeRoles,
     transferOfficeOwnership,
     assignOfficeOwner,
     createInvitation,
