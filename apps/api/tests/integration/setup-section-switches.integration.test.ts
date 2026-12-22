@@ -177,7 +177,7 @@ describe('Setup section switches ("client can change this", #144)', () => {
       const { adminCookie, ownerCookie, platformBase, officeBase } = await seedShop('edge-sec');
 
       // Daily work works with all switches off: create client, list payment methods, record payment
-      const clientRes = await request(ownerCookie, 'POST', `${officeBase}/customers`, {
+      const clientRes = await request(ownerCookie, 'POST', `${officeBase}/commerce/customers`, {
         name: 'Daily Client',
         phone: '01700000002',
       });

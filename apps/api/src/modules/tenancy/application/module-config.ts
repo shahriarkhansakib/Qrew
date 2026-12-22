@@ -189,14 +189,14 @@ export class OfficeSectionAccessService implements OfficeSectionAccessPort {
         },
       ]);
     }
+    if (!this.enforceSectionSwitches) {
+      return;
+    }
     const scope: OfficeModuleRef = {
       tenantId: asTenantId(office.tenantId),
       officeId: asOfficeId(office.officeId),
     };
     await assertCustomerModuleConfigAccess(this.modules, scope, moduleKey, tx);
-    if (!this.enforceSectionSwitches) {
-      return;
-    }
     const entry = await this.configs.findSectionSwitches(scope, moduleKey, tx);
     if (entry?.sections[section] !== true) {
       throw new ForbiddenError(
