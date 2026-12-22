@@ -2,7 +2,11 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../../shared/errors.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type { AuthzRepositoryPort, RoleTenantContextPort } from '../domain/policy.js';
-import { isPlatformRoleActor, type RoleActor } from './role-actor.js';
+import {
+  assertActiveOfficeForPlatform,
+  isPlatformRoleActor,
+  type RoleActor,
+} from './role-actor.js';
 
 export class DeleteCustomRoleUseCase {
   constructor(
@@ -16,6 +20,8 @@ export class DeleteCustomRoleUseCase {
     const tenantId = input.decision.scope.tenantId;
 
     await this.unitOfWork.execute(async (tx) => {
+      await assertActiveOfficeForPlatform(input.decision, this.roleTenantContext, tx);
+
       const existing = await this.authzRepo.findRoleById(input.roleId, tx);
       if (!existing || (existing.tenantId !== null && existing.tenantId !== tenantId)) {
         throw new NotFoundError('ROLE_NOT_FOUND', 'Role not found in this tenant');

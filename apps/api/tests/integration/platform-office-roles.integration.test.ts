@@ -6,6 +6,7 @@ import { asUserId } from '../../src/modules/authn/index.js';
 import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
 import { asOfficeId, asTenantId, PERMISSIONS } from '../../src/modules/authz/index.js';
 import { auditLogs } from '../../src/modules/authz/infrastructure/schema.js';
+import { offices } from '../../src/modules/tenancy/infrastructure/schema.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'PlatformPassword#2026!';
@@ -295,7 +296,45 @@ describe('Platform office role routes (ADR-0011 §5, #142)', () => {
       expect((await req('', 'GET', platformPath)).status).toBe(401);
     });
 
-    it('does not reach the roles of another office', async () => {
+    it('does not reach the roles of a sibling office in the same tenant', async () => {
+      const { admin, tenant, platformPath } = await seedGranted();
+      const role = await createRole(admin.cookie, platformPath, []);
+      const sibling = await harness.container.tenancyRepo.insertOffice({
+        tenantId: tenant.id,
+        name: 'Branch Office',
+        slug: 'branch',
+      });
+      await grantRoles(tenant.id, sibling.id);
+      const path = `/api/v1/platform/tenants/${tenant.id}/offices/${sibling.id}/roles/${role.id}`;
+
+      await expectError(
+        await req(admin.cookie, 'PATCH', path, { name: 'Taken' }),
+        404,
+        'ROLE_NOT_FOUND',
+      );
+      await expectError(await req(admin.cookie, 'DELETE', path), 404, 'ROLE_NOT_FOUND');
+    });
+
+    it('refuses to read or change the roles of an archived office', async () => {
+      const { admin, office, platformPath } = await seedGranted();
+      const role = await createRole(admin.cookie, platformPath, []);
+      await harness.container.db
+        .update(offices)
+        .set({ status: 'archived' })
+        .where(eq(offices.id, office.id));
+      const rolePath = `${platformPath}/${role.id}`;
+
+      const calls = [
+        ['GET', platformPath, undefined],
+        ['PATCH', rolePath, { name: 'Renamed' }],
+        ['DELETE', rolePath, undefined],
+      ] as const;
+      for (const [method, path, body] of calls) {
+        await expectError(await req(admin.cookie, method, path, body), 404, 'OFFICE_NOT_FOUND');
+      }
+    });
+
+    it('does not reach the roles of another tenant', async () => {
       const { admin, platformPath } = await seedGranted();
       const role = await createRole(admin.cookie, platformPath, []);
       const other = await seedOffice('other');

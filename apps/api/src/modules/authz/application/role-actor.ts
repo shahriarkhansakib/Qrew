@@ -1,5 +1,12 @@
+import { NotFoundError } from '../../../shared/errors.js';
+import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type { UserId } from '../../authn/index.js';
-import type { AuthorizationDecision, OfficeId, TenantId } from '../domain/policy.js';
+import type {
+  AuthorizationDecision,
+  OfficeId,
+  RoleTenantContextPort,
+  TenantId,
+} from '../domain/policy.js';
 
 type OfficeScope = {
   readonly kind: 'office';
@@ -27,4 +34,20 @@ export type RoleActor =
 
 export function isPlatformRoleActor(actor: RoleActor): actor is PlatformRoleActor {
   return 'scopeType' in actor;
+}
+
+/**
+ * Office authorization already refuses a customer on an archived office. A platform actor is
+ * authorized at platform scope, so writes to an existing role must check the office themselves.
+ */
+export async function assertActiveOfficeForPlatform(
+  actor: RoleActor,
+  roleTenantContext: RoleTenantContextPort,
+  tx: TransactionContext,
+): Promise<void> {
+  if (!isPlatformRoleActor(actor)) return;
+  const { tenantId, officeId } = actor.scope;
+  if (!(await roleTenantContext.officeExistsInTenant(tenantId, officeId, tx))) {
+    throw new NotFoundError('OFFICE_NOT_FOUND', 'Office not found in this tenant');
+  }
 }

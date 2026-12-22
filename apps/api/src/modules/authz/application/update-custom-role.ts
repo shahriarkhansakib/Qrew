@@ -3,6 +3,7 @@ import { ForbiddenError, NotFoundError } from '../../../shared/errors.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type {
   AuthzRepositoryPort,
+  RoleTenantContextPort,
   RoleWithPermissionsRecord,
   TenantScopeMembershipLookupPort,
 } from '../domain/policy.js';
@@ -10,11 +11,16 @@ import {
   resolveEligibleCustomRolePermissions,
   validateAndResolveCustomRolePermissions,
 } from './custom-role-validation.js';
-import { isPlatformRoleActor, type RoleActor } from './role-actor.js';
+import {
+  assertActiveOfficeForPlatform,
+  isPlatformRoleActor,
+  type RoleActor,
+} from './role-actor.js';
 
 export class UpdateCustomRoleUseCase {
   constructor(
     private readonly authzRepo: AuthzRepositoryPort,
+    private readonly roleTenantContext: RoleTenantContextPort,
     private readonly membershipLookup: TenantScopeMembershipLookupPort,
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly auditLog: AuditLogPort,
@@ -69,6 +75,8 @@ export class UpdateCustomRoleUseCase {
     }
 
     return this.unitOfWork.execute(async (tx) => {
+      await assertActiveOfficeForPlatform(input.decision, this.roleTenantContext, tx);
+
       const updated = await this.authzRepo.updateCustomRole(
         {
           roleId: existing.id,
