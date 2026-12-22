@@ -10,7 +10,7 @@ import {
   ReceiptUploadDtoSchema,
 } from '@qrew/contracts';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
 import { createTestHarness, type TestHarness } from '../helpers/test-harness.js';
@@ -124,7 +124,7 @@ describe('Expense receipts', () => {
       });
       await tenancyRepo.insertOfficeAssignment({
         tenantId: tenant.id,
-        officeId: office.id,
+        officeId: asOfficeId(office.id),
         membershipId: membership.id,
         roleId: officeRole.id,
       });
@@ -331,7 +331,66 @@ describe('Expense receipts', () => {
     });
   });
 
+  describe('concurrency', () => {
+    it('lets only one of two uploads take the last place', async () => {
+      const office = await seed();
+      for (let count = 1; count < MAX_EXPENSE_RECEIPTS; count += 1) {
+        await office.attach();
+      }
+      const uploads = [
+        await office.upload('image/jpeg', JPEG),
+        await office.upload('application/pdf', PDF),
+      ];
+
+      const responses = await Promise.all(uploads.map((key) => office.confirm(key)));
+
+      expect(responses.map((res) => res.status).sort()).toEqual([201, 409]);
+      expect(await office.list()).toHaveLength(MAX_EXPENSE_RECEIPTS);
+    });
+
+    it('answers a retry whose upload was removed meanwhile with 409', async () => {
+      const office = await seed();
+      const storageKey = await office.upload('image/jpeg', JPEG);
+      const copy = harness.privateStorage.copy.bind(harness.privateStorage);
+      // The other request runs to the end between this one's checks and its copy.
+      const spy = vi
+        .spyOn(harness.privateStorage, 'copy')
+        .mockImplementationOnce(async (from, to, contentType) => {
+          expect((await office.confirm(storageKey)).status).toBe(201);
+          await copy(from, to, contentType);
+        });
+
+      await expectError(await office.confirm(storageKey), 409, 'RECEIPT_ALREADY_ADDED');
+      spy.mockRestore();
+      expect(await office.list()).toHaveLength(1);
+    });
+  });
+
   describe('error cases', () => {
+    it('hides receipts from another tenant', async () => {
+      const acme = await seed('acme');
+      const receipt = await acme.attach();
+      const beta = await seed('beta');
+      const own = beta.receipts;
+      const foreign = `${beta.north.base}/expenses/${acme.expense.id}/receipts`;
+
+      await expectError(
+        await request(beta.admin.cookie, 'GET', `${own}/${receipt.id}/link`),
+        404,
+        'RECEIPT_NOT_FOUND',
+      );
+      await expectError(await request(beta.admin.cookie, 'GET', foreign), 404, 'EXPENSE_NOT_FOUND');
+      for (const [method, path] of [
+        ['GET', acme.receipts],
+        ['GET', `${acme.receipts}/${receipt.id}/link`],
+        ['DELETE', `${acme.receipts}/${receipt.id}`],
+      ] as const) {
+        const res = await request(beta.admin.cookie, method, path);
+        expect([401, 403, 404]).toContain(res.status);
+      }
+      expect(await acme.list()).toEqual([receipt]);
+    });
+
     it('refuses a type that is not accepted', async () => {
       const office = await seed();
 

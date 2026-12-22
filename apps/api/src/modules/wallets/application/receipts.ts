@@ -190,7 +190,7 @@ export class ConfirmReceiptUseCase {
 
     // A fresh key per attempt: two confirms at once never write over each other's copy.
     const keptKey = receiptKey(decision.scope, expenseId, generateId(), upload.contentType);
-    await storage.copy(storageKey, keptKey);
+    await this.keep(storage, input, upload, keptKey);
     let created: ReceiptRecord;
     try {
       const bytes = await this.checkFile(storage, keptKey, upload.contentType);
@@ -217,11 +217,49 @@ export class ConfirmReceiptUseCase {
         return receipt;
       });
     } catch (error) {
-      await discard(this.deps, storage, keptKey);
+      await this.discardUnlessStored(storage, input, upload.id, keptKey);
       throw error;
     }
     await discard(this.deps, storage, storageKey);
     return created;
+  }
+
+  /** Copies the upload to its kept key. */
+  private async keep(
+    storage: PrivateObjectStoragePort,
+    { decision, expenseId, receipt }: ExpenseInput & { readonly receipt: ConfirmReceiptRequest },
+    upload: { readonly id: string; readonly contentType: ReceiptContentType },
+    keptKey: string,
+  ): Promise<void> {
+    try {
+      await storage.copy(receipt.storageKey, keptKey, upload.contentType);
+    } catch (error) {
+      // Another confirm of this upload may have finished and removed the source meanwhile.
+      if (await this.deps.receipts.find(decision.scope, expenseId, upload.id)) {
+        throw receiptAlreadyAdded();
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * A failed commit can still have reached the database, so the copy is removed only when no
+   * row points at it.
+   */
+  private async discardUnlessStored(
+    storage: PrivateObjectStoragePort,
+    { decision, expenseId }: ExpenseInput,
+    receiptId: string,
+    keptKey: string,
+  ): Promise<void> {
+    try {
+      const stored = await this.deps.receipts.find(decision.scope, expenseId, receiptId);
+      if (stored?.storageKey !== keptKey) {
+        await discard(this.deps, storage, keptKey);
+      }
+    } catch (error) {
+      this.deps.logger.warn({ storageKey: keptKey, err: error }, 'expense_receipt_copy_kept');
+    }
   }
 
   /** The size of a stored file that is what it claims to be. */

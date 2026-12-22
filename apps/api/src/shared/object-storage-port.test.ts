@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { R2ObjectStorage } from './object-storage-port.js';
 
 const storage = new R2ObjectStorage({
@@ -30,6 +30,10 @@ describe('R2ObjectStorage', () => {
   });
 
   describe('private bucket', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
     const privateStorage = new R2ObjectStorage({
       accountId: 'acc',
       accessKeyId: 'key-id',
@@ -45,6 +49,31 @@ describe('R2ObjectStorage', () => {
       expect(url.searchParams.get('X-Amz-Expires')).toBe('300');
       expect(url.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
       expect(url.toString()).not.toContain('secret-value');
+    });
+
+    it('copies with the given content type only, and reads just the start', async () => {
+      const calls: Request[] = [];
+      vi.stubGlobal('fetch', async (input: Request) => {
+        calls.push(input);
+        return input.method === 'PUT'
+          ? new Response('<CopyObjectResult></CopyObjectResult>')
+          : new Response('%PDF-', { status: 206 });
+      });
+
+      await privateStorage.copy('uploads/a.pdf', 'receipts/b.pdf', 'application/pdf');
+      const start = await privateStorage.readStart('receipts/b.pdf', 5);
+
+      expect(calls[0]?.headers.get('x-amz-copy-source')).toBe('/receipts/uploads/a.pdf');
+      expect(calls[0]?.headers.get('x-amz-metadata-directive')).toBe('REPLACE');
+      expect(calls[0]?.headers.get('content-type')).toBe('application/pdf');
+      expect(calls[1]?.headers.get('range')).toBe('bytes=0-4');
+      expect(start).toHaveLength(5);
+    });
+
+    it('fails a copy that answers 200 with an error', async () => {
+      vi.stubGlobal('fetch', async () => new Response('<Error></Error>'));
+
+      await expect(privateStorage.copy('a', 'b', 'image/png')).rejects.toThrow(/copy failed/);
     });
 
     it('has no public URL', () => {

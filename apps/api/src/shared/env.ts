@@ -144,19 +144,16 @@ const EnvSchema = EnvShape.superRefine((env, ctx) => {
   } else if (env.SMTP_USER || env.SMTP_PASSWORD) {
     required.push('SMTP_USER', 'SMTP_PASSWORD');
   }
-  if (R2_KEYS.some((key) => env[key])) {
+  if (env.R2_PRIVATE_BUCKET || R2_KEYS.some((key) => env[key])) {
     required.push(...R2_KEYS);
   }
-  if (env.R2_PRIVATE_BUCKET) {
-    required.push('R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY');
-    // The image bucket is publicly readable.
-    if (env.R2_PRIVATE_BUCKET === env.R2_BUCKET) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['R2_PRIVATE_BUCKET'],
-        message: 'R2_PRIVATE_BUCKET must differ from R2_BUCKET',
-      });
-    }
+  // The image bucket is publicly readable.
+  if (env.R2_PRIVATE_BUCKET && env.R2_PRIVATE_BUCKET === env.R2_BUCKET) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['R2_PRIVATE_BUCKET'],
+      message: 'R2_PRIVATE_BUCKET must differ from R2_BUCKET',
+    });
   }
   for (const key of required) {
     if (!env[key]) {

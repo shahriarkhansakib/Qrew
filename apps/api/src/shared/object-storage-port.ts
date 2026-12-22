@@ -39,8 +39,11 @@ export interface PrivateObjectStoragePort extends DirectUploadStorage {
   presignGet(input: PresignGetInput): Promise<string>;
   /** The first `length` bytes, for checking what a file really is. `null` when missing. */
   readStart(key: string, length: number): Promise<Uint8Array | null>;
-  /** Server-side copy inside the bucket; fails when the source is missing. */
-  copy(fromKey: string, toKey: string): Promise<void>;
+  /**
+   * Server-side copy inside the bucket; fails when the source is missing. The copy carries this
+   * content type and none of the headers the uploader may have set.
+   */
+  copy(fromKey: string, toKey: string, contentType: string): Promise<void>;
 }
 
 export interface R2Config {
@@ -134,9 +137,11 @@ export class R2ObjectStorage implements ObjectStoragePort, PrivateObjectStorageP
     return new Uint8Array(await response.arrayBuffer()).subarray(0, length);
   }
 
-  async copy(fromKey: string, toKey: string): Promise<void> {
+  async copy(fromKey: string, toKey: string, contentType: string): Promise<void> {
     const response = await this.request('PUT', toKey, {
       'x-amz-copy-source': `/${this.config.bucket}/${fromKey}`,
+      'x-amz-metadata-directive': 'REPLACE',
+      'content-type': contentType,
     });
     // S3 can answer 200 and still report a failed copy in the body.
     if (!response.ok || !(await response.text()).includes('<CopyObjectResult')) {
@@ -184,12 +189,12 @@ export class InMemoryObjectStorage implements ObjectStoragePort, PrivateObjectSt
     return this.contents.get(key)?.subarray(0, length) ?? null;
   }
 
-  async copy(fromKey: string, toKey: string): Promise<void> {
+  async copy(fromKey: string, toKey: string, contentType: string): Promise<void> {
     const object = this.objects.get(fromKey);
     if (!object) {
       throw new Error('Object storage copy failed: the source is missing');
     }
-    this.put(toKey, object, this.contents.get(fromKey));
+    this.put(toKey, { ...object, contentType }, this.contents.get(fromKey));
   }
 
   async presignPut({ key, expiresInSeconds }: PresignPutInput): Promise<string> {
