@@ -254,6 +254,43 @@ describe('Company sign-in page for linked universal accounts (#147)', () => {
   });
 
   describe('edge cases', () => {
+    it('lets the owner transfer ownership from a company session, but no one else', async () => {
+      const { alpha } = await setUpOwner();
+      const local = await addLocalMember(alpha.id, 'local@alpha.test');
+      const path = `/api/v1/tenants/${alpha.id}/ownership/transfer`;
+      const asLocal = await signIn(alpha.slug, 'local@alpha.test');
+      const asOwner = await signIn(alpha.slug, OWNER);
+
+      expect((await post(path, { targetMembershipId: local.id }, asLocal.jar)).status).toBe(403);
+      expect((await post(path, { targetMembershipId: local.id }, asOwner.jar)).status).toBe(200);
+    });
+
+    it('ends company sessions and reset links after a universal password reset', async () => {
+      const { alpha } = await setUpOwner();
+      const { jar } = await signIn(alpha.slug, OWNER);
+      const tokenFromLastEmail = () => {
+        const url = new URL(extractFirstUrl(harness.emailSpy.sent.at(-1)?.text ?? ''));
+        return url.searchParams.get('token') ?? url.pathname.split('/').at(-1);
+      };
+      harness.emailSpy.clear();
+      await post(`/api/v1/t/${alpha.slug}/auth/forgot-password`, { email: OWNER });
+      const companyToken = tokenFromLastEmail();
+      await post('/api/auth/request-password-reset', { email: OWNER });
+
+      const reset = await post('/api/auth/reset-password', {
+        token: tokenFromLastEmail(),
+        newPassword: NEW_PASSWORD,
+      });
+
+      expect(reset.status).toBe(200);
+      expect((await get(`/api/v1/t/${alpha.slug}/access-context`, jar)).status).toBe(401);
+      const stale = await post(`/api/v1/t/${alpha.slug}/auth/reset-password`, {
+        token: companyToken,
+        password: PASSWORD,
+      });
+      expect(await errorCode(stale)).toBe('RESET_TOKEN_USED');
+    });
+
     it('grants nothing in another tenant of the same owner', async () => {
       const { alpha, beta } = await setUpOwner();
 
@@ -293,6 +330,28 @@ describe('Company sign-in page for linked universal accounts (#147)', () => {
   });
 
   describe('error cases', () => {
+    it('limits code attempts per challenge and locks the account after ten', async () => {
+      const { owner, alpha } = await setUpOwner();
+      const { totpURI } = await enableTwoFactor(owner.jar);
+      const path = `/api/v1/t/${alpha.slug}/auth/two-factor`;
+      const wrong = totpCode(totpURI) === '000000' ? '111111' : '000000';
+
+      const codes: string[] = [];
+      for (let challenge = 0; challenge < 3; challenge++) {
+        const { jar } = await signIn(alpha.slug, OWNER);
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const res = await post(path, { code: wrong }, jar);
+          codes.push(`${res.status} ${await errorCode(res)}`);
+        }
+      }
+
+      expect(codes).toContain('400 TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE');
+      expect(codes).toContain('429 ACCOUNT_TEMPORARILY_LOCKED');
+      const { jar } = await signIn(alpha.slug, OWNER);
+      const locked = await post(path, { code: totpCode(totpURI) }, jar);
+      expect(locked.status).toBe(429);
+    });
+
     it('answers unknown email, wrong password and wrong tenant alike', async () => {
       const { alpha } = await setUpOwner();
       await registerUser('outsider@other.test');
@@ -380,7 +439,7 @@ describe('Company sign-in page for linked universal accounts (#147)', () => {
       const { jar } = await signIn(alpha.slug, OWNER);
       await harness.container.authzRepo.insertPlatformAssignment({
         userId: owner.userId as never,
-        roleKey: 'platform_super_admin',
+        roleKey: 'platform_admin',
         grantedByUserId: null,
       });
 

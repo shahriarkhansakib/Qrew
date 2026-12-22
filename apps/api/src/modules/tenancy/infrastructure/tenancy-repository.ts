@@ -1057,12 +1057,38 @@ export class DrizzleTenancyRepository
     };
   }
 
-  async markMemberPasswordResetUsed(resetId: string, tx?: TransactionContext): Promise<void> {
+  async markMemberPasswordResetUsed(resetId: string, tx?: TransactionContext): Promise<boolean> {
+    const executor = resolveDbExecutor(this.db, tx);
+    const rows = await executor
+      .update(tenantMemberPasswordResets)
+      .set({ usedAt: new Date() })
+      .where(
+        and(
+          eq(tenantMemberPasswordResets.id, resetId),
+          sql`${tenantMemberPasswordResets.usedAt} IS NULL`,
+        ),
+      )
+      .returning({ id: tenantMemberPasswordResets.id });
+    return rows.length > 0;
+  }
+
+  async expireMemberPasswordResetsForUser(userId: UserId, tx?: TransactionContext): Promise<void> {
     const executor = resolveDbExecutor(this.db, tx);
     await executor
       .update(tenantMemberPasswordResets)
       .set({ usedAt: new Date() })
-      .where(eq(tenantMemberPasswordResets.id, resetId));
+      .where(
+        and(
+          sql`${tenantMemberPasswordResets.usedAt} IS NULL`,
+          inArray(
+            tenantMemberPasswordResets.membershipId,
+            executor
+              .select({ id: tenantMemberships.id })
+              .from(tenantMemberships)
+              .where(eq(tenantMemberships.userId, userId)),
+          ),
+        ),
+      );
   }
 
   async listTenantMembershipsForUser(userId: UserId): Promise<readonly TenantMembershipRow[]> {

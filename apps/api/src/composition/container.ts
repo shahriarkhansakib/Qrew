@@ -494,7 +494,10 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     passwordHasher: overrides.passwordHasher,
     onAccountProfileChanged: ({ userId, name, email }) =>
       tenancyRepo.syncMembershipProfile(asUserId(userId), { name, email }),
-    onAccountPasswordChanged: (userId) => tenancyRepo.deleteMemberSessionsForUser(asUserId(userId)),
+    onAccountPasswordChanged: async (userId) => {
+      await tenancyRepo.deleteMemberSessionsForUser(asUserId(userId));
+      await tenancyRepo.expireMemberPasswordResetsForUser(asUserId(userId));
+    },
   });
 
   const sessionResolver = new BetterAuthSessionResolver(auth);

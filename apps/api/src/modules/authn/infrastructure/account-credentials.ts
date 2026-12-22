@@ -102,7 +102,12 @@ export class BetterAuthAccountCredentials implements AccountCredentialsPort {
       await this.deleteSession(response.token);
       return {
         userId: asUserId(response.user.id),
-        setCookies: [`${cookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`],
+        // Browsers drop a `__Secure-` cookie header that lacks `Secure`, expiry included.
+        setCookies: [
+          `${cookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${
+            cookieName.startsWith('__Secure-') ? '; Secure' : ''
+          }`,
+        ],
       };
     } catch (err) {
       // A wrong code, a used-up challenge or a locked account: keep Better Auth's code and status.

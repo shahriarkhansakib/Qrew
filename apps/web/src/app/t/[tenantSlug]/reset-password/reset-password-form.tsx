@@ -66,7 +66,7 @@ export function ResetPasswordForm({ tenant, token }: ResetPasswordFormProps) {
       title="Set a new password"
       subtitle={`Choose a new password for your ${tenant.name} workspace account (/t/${tenant.slug}).`}
       asideBadge={`${tenant.name} · Password Reset`}
-      asideHeadline="Update Your Tenant Password"
+      asideHeadline="Update Your Password"
       asideCopy="Resetting your password signs out your earlier sessions. A Qrew account has one password everywhere."
       domainBadge={`url: qrew.org/t/${tenant.slug}/reset-password`}
     >

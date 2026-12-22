@@ -167,6 +167,10 @@ const memberTwoFactorRoute = createRoute({
       content: { 'application/json': { schema: TenantPortalAccessContextDtoSchema } },
       description: 'Tenant session established',
     },
+    400: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Too many attempts on this challenge, or a malformed code',
+    },
     401: {
       content: { 'application/json': { schema: ApiErrorSchema } },
       description: 'Wrong code or expired challenge',

@@ -7,7 +7,7 @@ import {
   NotFoundError,
   UnauthorizedError,
 } from '../../../shared/errors.js';
-import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import {
   type AccountCredentials,
   type AccountCredentialsPort,
@@ -35,8 +35,12 @@ const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 /** Looked up when there is no linked account, so every sign-in attempt runs the same queries. */
 const NO_ACCOUNT_ID = asUserId('00000000-0000-0000-0000-000000000000');
 
-async function assertNotPlatformAdmin(authzRepo: AuthzRepositoryPort, userId: UserId) {
-  if (await authzRepo.findActivePlatformAssignment(userId)) {
+async function assertNotPlatformAdmin(
+  authzRepo: AuthzRepositoryPort,
+  userId: UserId,
+  tx?: TransactionContext,
+) {
+  if (await authzRepo.findActivePlatformAssignment(userId, tx)) {
     throw new ForbiddenError(
       'PLATFORM_ADMIN_CUSTOMER_ACCESS_DENIED',
       'Platform administrators cannot access customer tenant workspaces',
@@ -336,9 +340,11 @@ export class MemberLoginUseCase {
         email: account.email,
         password: input.password,
       });
-      if (challenge) {
-        return { kind: 'two_factor_required', setCookie: challenge.setCookie };
+      // Never a session without the code for an account that has two-factor on.
+      if (!challenge) {
+        throw new UnauthorizedError('INVALID_CREDENTIALS', 'Invalid email or password');
       }
+      return { kind: 'two_factor_required', setCookie: challenge.setCookie };
     }
 
     return { kind: 'signed_in', ...(await this.startSession.execute(tenant, membership)) };
@@ -521,12 +527,18 @@ export class ResetMemberPasswordUseCase {
         );
       }
 
-      await this.tenancyRepo.markMemberPasswordResetUsed(resetRecord.id, tx);
+      if (!(await this.tenancyRepo.markMemberPasswordResetUsed(resetRecord.id, tx))) {
+        throw new ConflictError(
+          'RESET_TOKEN_USED',
+          'This password reset link has already been used',
+        );
+      }
       if (membership.userId !== null) {
         // One shared password: every session that was opened with the old one ends.
-        await assertNotPlatformAdmin(this.authzRepo, membership.userId);
+        await assertNotPlatformAdmin(this.authzRepo, membership.userId, tx);
         await this.accounts.setPassword(membership.userId, newPasswordHash, tx);
         await this.tenancyRepo.deleteMemberSessionsForUser(membership.userId, tx);
+        await this.tenancyRepo.expireMemberPasswordResetsForUser(membership.userId, tx);
       } else {
         await this.tenancyRepo.updateMembershipPasswordHash(
           { tenantId: tenant.id, membershipId: membership.id, passwordHash: newPasswordHash },

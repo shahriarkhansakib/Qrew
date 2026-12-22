@@ -321,7 +321,10 @@ export interface TenancyRepositoryPort {
     tokenHash: string,
     tx?: TransactionContext,
   ): Promise<TenantMemberPasswordResetRecord | null>;
-  markMemberPasswordResetUsed(resetId: string, tx?: TransactionContext): Promise<void>;
+  /** `false` when the link was already used. */
+  markMemberPasswordResetUsed(resetId: string, tx?: TransactionContext): Promise<boolean>;
+  /** Spends every unused reset link of a universal account, in every tenant. */
+  expireMemberPasswordResetsForUser(userId: UserId, tx?: TransactionContext): Promise<void>;
   listTenantMembershipsForUser(userId: UserId): Promise<readonly TenantMembershipRow[]>;
   listMembershipScopeBindings(
     membershipId: string,
