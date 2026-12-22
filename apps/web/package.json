@@ -17,18 +17,18 @@
   "dependencies": {
     "@qrew/contracts": "workspace:*",
     "better-auth": "^1.7.31",
-    "lucide-react": "^1.79.0",
-    "next": "^16.4.6",
+    "lucide-react": "^1.94.0",
+    "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.66.1",
     "@qrew/config": "workspace:*",
     "@tailwindcss/postcss": "^4.3.5",
-    "@types/node": "^22.15.0",
-    "@types/react": "^19.3.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3"

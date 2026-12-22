@@ -42,14 +42,14 @@
     ]
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8",
+    "@biomejs/biome": "^2.6.11",
     "@qrew/config": "workspace:*",
-    "@types/node": "^22.15.0",
+    "@types/node": "^22.20.8",
     "eslint": "^9.25.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.1",
-    "modern-web-guidance": "^1.0.3",
-    "turbo": "^2.11.0",
+    "lint-staged": "^17.7.0",
+    "modern-web-guidance": "^1.0.5",
+    "turbo": "^2.11.17",
     "typescript": "^5.9.3"
   }
 }
