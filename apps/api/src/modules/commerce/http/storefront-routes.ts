@@ -15,6 +15,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { PayloadTooLargeError, RateLimitError } from '../../../shared/errors.js';
 import type { AppLogger } from '../../../shared/logger.js';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
+import { FixedWindowRateLimiter } from '../../../shared/rate-limiter.js';
 import type {
   AuthenticateStorefrontUseCase,
   GetStorefrontCatalogUseCase,
@@ -24,7 +25,6 @@ import type {
   StorefrontContext,
 } from '../application/storefront.js';
 import { body, errors, json } from './commerce-route-helpers.js';
-import { FixedWindowRateLimiter } from './rate-limiter.js';
 
 export const STOREFRONT_PATH = '/api/storefront';
 const PREFIX = `${STOREFRONT_PATH}/v1`;

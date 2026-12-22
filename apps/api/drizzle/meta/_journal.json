@@ -257,8 +257,22 @@
     {
       "idx": 36,
       "version": "7",
-      "when": 1797920226388,
-      "tag": "0036_chilly_logan",
+      "when": 1797919587205,
+      "tag": "0036_client_domains",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797919588784,
+      "tag": "0037_deactivate_tenant_domain_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797921974491,
+      "tag": "0038_cooing_the_hood",
       "breakpoints": true
     }
   ]

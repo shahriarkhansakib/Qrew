@@ -7,7 +7,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { loadTemplate } from '../../../cli/onboarding/template.js';
 import type { AppLogger } from '../../../shared/logger.js';
-import { FixedWindowRateLimiter } from '../http/rate-limiter.js';
+import { FixedWindowRateLimiter } from '../../../shared/rate-limiter.js';
 import { CloudflareTurnstileVerifier } from '../infrastructure/turnstile-verifier.js';
 import { parseOrigin } from './storefront.js';
 
