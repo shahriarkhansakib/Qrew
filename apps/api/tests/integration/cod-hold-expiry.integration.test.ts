@@ -175,7 +175,13 @@ describe('Unconfirmed storefront COD stock hold expiry (#119)', () => {
       idempotencyKey,
     );
     expect(res.status).toBe(201);
-    return StorefrontCheckoutDtoSchema.parse(await res.json());
+    const dto = StorefrontCheckoutDtoSchema.parse(await res.json());
+    const [row] = await harness.container.db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(eq(orders.number, dto.orderNumber));
+    if (!row) throw new Error(`order #${dto.orderNumber} not found`);
+    return { ...dto, orderId: row.id };
   }
 
   async function backdateOrder(orderId: string, hoursAgo: number) {
