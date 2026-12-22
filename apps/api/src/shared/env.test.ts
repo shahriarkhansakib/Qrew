@@ -243,3 +243,33 @@ describe('loadEnv error tracking', () => {
     });
   });
 });
+
+describe('loadEnv storefront COD hold expiry', () => {
+  describe('happy', () => {
+    it('accepts an explicit STOREFRONT_COD_HOLD_EXPIRY_HOURS override', () => {
+      expect(
+        load({ STOREFRONT_COD_HOLD_EXPIRY_HOURS: '24' }).STOREFRONT_COD_HOLD_EXPIRY_HOURS,
+      ).toBe(24);
+    });
+  });
+
+  describe('edge', () => {
+    it('defaults STOREFRONT_COD_HOLD_EXPIRY_HOURS to 48 when unset or empty', () => {
+      expect(load({}).STOREFRONT_COD_HOLD_EXPIRY_HOURS).toBe(48);
+      expect(load({ STOREFRONT_COD_HOLD_EXPIRY_HOURS: '' }).STOREFRONT_COD_HOLD_EXPIRY_HOURS).toBe(
+        48,
+      );
+    });
+  });
+
+  describe('error', () => {
+    it.each(['0', '-5', '721', '12.5', 'abc'])(
+      'rejects invalid STOREFRONT_COD_HOLD_EXPIRY_HOURS: %s',
+      (bad) => {
+        expect(() => load({ STOREFRONT_COD_HOLD_EXPIRY_HOURS: bad })).toThrow(
+          /STOREFRONT_COD_HOLD_EXPIRY_HOURS/,
+        );
+      },
+    );
+  });
+});
