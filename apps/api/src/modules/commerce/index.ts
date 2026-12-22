@@ -56,6 +56,11 @@ export {
   UpdateVariantUseCase,
 } from './application/products.js';
 export {
+  type ReleaseExpiredCodHoldsDeps,
+  type ReleaseExpiredCodHoldsResult,
+  ReleaseExpiredCodHoldsUseCase,
+} from './application/release-expired-cod-holds.js';
+export {
   AdjustStockUseCase,
   ListLowStockUseCase,
   ListStockMovementsUseCase,

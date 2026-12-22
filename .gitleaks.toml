@@ -1,0 +1,11 @@
+title = "Qrew Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Allow documented local/CI placeholder credentials in ci.yml and .env.example"
+paths = [
+  '''^\.github/workflows/ci\.yml$''',
+  '''^\.env\.example$''',
+]

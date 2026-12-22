@@ -62,6 +62,11 @@ const EnvShape = z.object({
   ),
   /** Cloudflare Turnstile. Unset in production means every storefront checkout is refused. */
   TURNSTILE_SECRET_KEY: optionalValue,
+  /** Hours before an unconfirmed (`pending`) storefront COD order releases its stock hold. */
+  STOREFRONT_COD_HOLD_EXPIRY_HOURS: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(1).max(720).default(48),
+  ),
   /** Whether anyone can create an account, by email or Google. */
   PUBLIC_SIGN_UP_ENABLED: optionalFlag,
   /** Whether a signed-in account can create its own tenant through the API. */

@@ -73,6 +73,7 @@ import {
   ListStorefrontProductsUseCase,
   ManageStorefrontChannelsUseCase,
   ReceiveStockUseCase,
+  ReleaseExpiredCodHoldsUseCase,
   ReorderProductImagesUseCase,
   RequestImageUploadUseCase,
   RetireFieldDefinitionUseCase,
@@ -417,6 +418,7 @@ export interface AppContainer {
   readonly createOrder: CreateOrderUseCase;
   readonly updateOrderStatus: UpdateOrderStatusUseCase;
   readonly cancelOrder: CancelOrderUseCase;
+  readonly releaseExpiredCodHolds: ReleaseExpiredCodHoldsUseCase;
   readonly ledgerService: LedgerService;
   readonly getClientLedger: GetClientLedgerUseCase;
   readonly recordPayment: RecordPaymentUseCase;
@@ -897,6 +899,14 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const createOrder = new CreateOrderUseCase(orderDeps);
   const updateOrderStatus = new UpdateOrderStatusUseCase(orderDeps);
   const cancelOrder = new CancelOrderUseCase(orderDeps);
+  const releaseExpiredCodHolds = new ReleaseExpiredCodHoldsUseCase({
+    orders: orderRepo,
+    stock: stockService,
+    unitOfWork,
+    auditLog,
+    expiryHours: env.STOREFRONT_COD_HOLD_EXPIRY_HOURS,
+    logger,
+  });
 
   const customerDeps = {
     customers: customerRepo,
@@ -1375,6 +1385,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     createOrder,
     updateOrderStatus,
     cancelOrder,
+    releaseExpiredCodHolds,
     ledgerService: ledgerDeps.ledgerService,
     getClientLedger,
     recordPayment,

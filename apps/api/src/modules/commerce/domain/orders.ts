@@ -153,6 +153,21 @@ export interface OrderRepositoryPort {
     customerId: string,
     tx?: TransactionContext,
   ): Promise<CustomerTotals>;
+  /** Oldest unconfirmed storefront COD orders created on or before `cutoff`. */
+  findExpiredStorefrontOrderRefs(
+    cutoff: Date,
+    limit: number,
+  ): Promise<readonly (OfficeRef & { readonly id: string })[]>;
+  /**
+   * Locks one pending storefront order if it is still eligible for expiry, skipping locked rows
+   * so overlapping sweeps never double-release stock.
+   */
+  lockPendingStorefrontOrder(
+    office: OfficeRef,
+    id: string,
+    cutoff: Date,
+    tx: TransactionContext,
+  ): Promise<OrderRecord | null>;
 }
 
 export function orderNotFound(): NotFoundError {

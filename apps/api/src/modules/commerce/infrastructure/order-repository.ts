@@ -1,4 +1,19 @@
-import { and, asc, count, desc, eq, gte, ilike, inArray, lt, ne, or, sql, sum } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+  sum,
+} from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import { asOfficeId, asTenantId } from '../../authz/index.js';
@@ -259,5 +274,50 @@ export class DrizzleOrderRepository implements OrderRepositoryPort {
         and(orderScope(office), eq(orders.customerId, customerId), ne(orders.status, 'cancelled')),
       );
     return { orderCount: row?.orderCount ?? 0, totalSpentMinor: Number(row?.total ?? 0) };
+  }
+
+  async findExpiredStorefrontOrderRefs(
+    cutoff: Date,
+    limit: number,
+  ): Promise<readonly (OfficeRef & { readonly id: string })[]> {
+    const rows = await this.db
+      .select({
+        tenantId: orders.tenantId,
+        officeId: orders.officeId,
+        id: orders.id,
+      })
+      .from(orders)
+      .where(
+        and(eq(orders.source, 'web'), eq(orders.status, 'pending'), lte(orders.createdAt, cutoff)),
+      )
+      .orderBy(asc(orders.createdAt), asc(orders.id))
+      .limit(limit);
+    return rows.map((row) => ({
+      tenantId: asTenantId(row.tenantId),
+      officeId: asOfficeId(row.officeId),
+      id: row.id,
+    }));
+  }
+
+  async lockPendingStorefrontOrder(
+    office: OfficeRef,
+    id: string,
+    cutoff: Date,
+    tx: TransactionContext,
+  ): Promise<OrderRecord | null> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select()
+      .from(orders)
+      .where(
+        and(
+          orderScope(office),
+          eq(orders.id, id),
+          eq(orders.source, 'web'),
+          eq(orders.status, 'pending'),
+          lte(orders.createdAt, cutoff),
+        ),
+      )
+      .for('update', { skipLocked: true });
+    return row ? toOrder(row) : null;
   }
 }

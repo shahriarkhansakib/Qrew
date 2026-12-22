@@ -13,6 +13,37 @@ concurrency:
 
 # The jobs run side by side, so a run takes as long as its slowest job, not the sum of all steps.
 jobs:
+  secret-scan:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download and verify pinned gitleaks binary
+        env:
+          GITLEAKS_VERSION: "8.24.2"
+          GITLEAKS_SHA256: "fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e"
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}" -o "/tmp/${archive}"
+          echo "${GITLEAKS_SHA256}  /tmp/${archive}" | sha256sum -c -
+          tar -xzf "/tmp/${archive}" -C /tmp gitleaks
+          chmod +x /tmp/gitleaks
+
+      - name: Run gitleaks secret scan
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            /tmp/gitleaks git --config .gitleaks.toml --redact --verbose --log-opts="origin/${{ github.base_ref }}..HEAD" .
+          else
+            /tmp/gitleaks git --config .gitleaks.toml --redact --verbose .
+          fi
+
   checks:
     name: Format, Lint, Typecheck, Unit & Build
     runs-on: ubuntu-latest
