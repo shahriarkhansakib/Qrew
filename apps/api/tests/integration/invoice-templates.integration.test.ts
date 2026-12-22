@@ -216,6 +216,7 @@ describe('Invoice templates', () => {
       const seeded = await seed();
       const created = await createTemplate(seeded, 'INV');
       expect(created).toMatchObject({ latestVersionNo: 0, isDefault: false, problems: [] });
+      expect(created.document.sections[0]?.title).toBe('Section 1');
 
       const first = await templateFrom(await saveDraft(seeded, created, withRow(created, '1')));
       expect(first.lockVersion).toBe(1);
@@ -385,6 +386,25 @@ describe('Invoice templates', () => {
         403,
         'FORBIDDEN',
       );
+    });
+
+    it('allows clearing or renaming section titles and preserves them on duplicate', async () => {
+      const seeded = await seed();
+      const created = await createTemplate(seeded, 'INV');
+      expect(created.document.sections[0]?.title).toBe('Section 1');
+
+      const clearedDoc = structuredClone(created.document);
+      if (clearedDoc.sections[0]) clearedDoc.sections[0].title = '';
+      const cleared = await templateFrom(await saveDraft(seeded, created, clearedDoc));
+      expect(cleared.document.sections[0]?.title).toBe('');
+
+      const duplicate = await createTemplate(seeded, 'INV_COPY', cleared.id);
+      expect(duplicate.document.sections[0]?.title).toBe('');
+
+      const renamedDoc = structuredClone(duplicate.document);
+      if (renamedDoc.sections[0]) renamedDoc.sections[0].title = 'Labor & Materials';
+      const renamed = await templateFrom(await saveDraft(seeded, duplicate, renamedDoc));
+      expect(renamed.document.sections[0]?.title).toBe('Labor & Materials');
     });
   });
 
