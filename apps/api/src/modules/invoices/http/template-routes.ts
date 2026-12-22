@@ -220,7 +220,13 @@ export function createInvoiceTemplatesRouter(deps: InvoiceTemplatesRouterDeps) {
 
   const read = PERMISSIONS.OFFICE_INVOICE_TEMPLATE_READ;
   // Whoever creates invoices has to pick a template; the list holds no document.
-  guard('GET', '', read, PERMISSIONS.OFFICE_INVOICE_GENERAL_CREATE);
+  guard(
+    'GET',
+    '',
+    read,
+    PERMISSIONS.OFFICE_INVOICE_GENERAL_CREATE,
+    PERMISSIONS.OFFICE_INVOICE_FILE_CREATE,
+  );
   guard('POST', '', PERMISSIONS.OFFICE_INVOICE_TEMPLATE_CREATE);
   guard('GET', '/:templateId', read);
   guard('PATCH', '/:templateId', PERMISSIONS.OFFICE_INVOICE_TEMPLATE_LAYOUT);

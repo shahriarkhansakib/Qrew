@@ -79,8 +79,8 @@ describe('invoice contracts', () => {
       expect(InvoiceDocumentSchema.parse(validDocument())).toEqual(validDocument());
     });
 
-    it('offers only the general kind and has valid default numbering', () => {
-      expect(AVAILABLE_INVOICE_KINDS).toEqual(['general']);
+    it('offers the general and file kinds and has valid default numbering', () => {
+      expect(AVAILABLE_INVOICE_KINDS).toEqual(['general', 'file']);
       expect(InvoiceNumberingSchema.safeParse(DEFAULT_INVOICE_NUMBERING).success).toBe(true);
     });
   });

@@ -1,5 +1,5 @@
 {
-  "id": "2ae9be79-87a5-4b0e-88d7-c54014af7701",
+  "id": "382244a4-2b88-4741-956a-84ede1666ad7",
   "prevId": "f427ebae-ab5a-4c64-bdcd-708c094c4379",
   "version": "7",
   "dialect": "postgresql",
@@ -4906,6 +4906,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "file_id": {
+          "name": "file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -5136,6 +5142,33 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "invoices_file_idx": {
+          "name": "invoices_file_idx",
+          "columns": [
+            {
+              "expression": "office_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "file_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -5208,6 +5241,23 @@
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"
+        },
+        "invoices_file_fk": {
+          "name": "invoices_file_fk",
+          "tableFrom": "invoices",
+          "tableTo": "ops_files",
+          "columnsFrom": [
+            "tenant_id",
+            "office_id",
+            "file_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "office_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -5227,6 +5277,10 @@
         "invoices_kind_check": {
           "name": "invoices_kind_check",
           "value": "\"invoices\".\"kind\" IN ('general', 'file', 'order')"
+        },
+        "invoices_file_check": {
+          "name": "invoices_file_check",
+          "value": "(\"invoices\".\"kind\" = 'file') = (\"invoices\".\"file_id\" IS NOT NULL)"
         },
         "invoices_status_check": {
           "name": "invoices_status_check",
@@ -6225,6 +6279,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'active'"
+        },
+        "office_admin_role_management": {
+          "name": "office_admin_role_management",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -7628,6 +7689,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'enterprise'"
+        },
+        "allow_module_toggle": {
+          "name": "allow_module_toggle",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "display_name": {
           "name": "display_name",

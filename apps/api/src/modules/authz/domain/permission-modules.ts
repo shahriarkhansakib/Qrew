@@ -281,6 +281,12 @@ export const OFFICE_MODULE_PERMISSIONS: Readonly<
     'office.finance.ledger.adjust',
   ],
   invoices: [
+    'office.invoice.file.create',
+    'office.invoice.file.update',
+    'office.invoice.file.issue',
+    'office.invoice.file.revise.values',
+    'office.invoice.file.revise.structure',
+    'office.invoice.file.void',
     'office.invoice.general.create',
     'office.invoice.general.update',
     'office.invoice.general.issue',

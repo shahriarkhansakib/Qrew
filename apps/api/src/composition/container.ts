@@ -831,12 +831,16 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     officeSettings: officeSettingsRepo,
     numbering: numberingService,
     offices: tenancyRepo,
+    authorizationEngine,
+    files: filesRepo,
+    expenses: expenseRepo,
     renderer: new PdfmakeInvoiceRenderer(),
     ledgerService,
     unitOfWork,
     auditLog,
   };
   const invoiceUseCases = {
+    invoiceKinds: invoiceDeps.invoices,
     listInvoices: new ListInvoicesUseCase(invoiceDeps),
     getInvoice: new GetInvoiceUseCase(invoiceDeps),
     createInvoice: new CreateInvoiceUseCase(invoiceDeps),

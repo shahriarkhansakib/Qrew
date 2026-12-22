@@ -33,6 +33,7 @@ import {
 import type { NumberingService } from '../../numbering/index.js';
 import { blankInvoiceDocument, copyInvoiceDocument, problemPath } from '../domain/documents.js';
 import { changedDraftParts, type DraftPart } from '../domain/draft-changes.js';
+import { toValidationDocument, usesFileValues } from '../domain/file-values.js';
 import { numberingsConflict } from '../domain/number-overlap.js';
 import type {
   InvoiceTemplatePatch,
@@ -93,11 +94,21 @@ function assertLockVersion(template: InvoiceTemplateRecord, lockVersion: number)
 }
 
 function problemsOf(kind: InvoiceKind, document: InvoiceDocument) {
-  return validateDocument(document, { kind }).map(({ code, message, location }) => ({
-    code,
-    message,
-    location,
-  }));
+  return validateDocument(toValidationDocument(document), { kind }).map(
+    ({ code, message, location }) => ({
+      code,
+      message,
+      location,
+    }),
+  );
+}
+
+function assertKindAllows(kind: InvoiceKind, document: InvoiceDocument): void {
+  if (kind !== 'file' && usesFileValues(document)) {
+    throw new ValidationError('Only a file template can read file values or expenses', [
+      { field: 'document', message: 'Remove the file cells and EXP_ tokens' },
+    ]);
+  }
 }
 
 function toListItemDto(t: InvoiceTemplateRecord): InvoiceTemplateListItemDto {
@@ -197,6 +208,8 @@ export class InvoiceTemplatesService {
         format,
         resetPeriod,
         prefix: template.code,
+        /* A sample: the real value is the number of the invoice's file. */
+        ...(template.kind === 'file' ? { fileNo: 'FILE-0001' } : {}),
       });
       return next.number;
     };
@@ -208,7 +221,7 @@ export class InvoiceTemplatesService {
     request: CreateInvoiceTemplateRequest,
   ): Promise<InvoiceTemplateDto> {
     if (!(AVAILABLE_INVOICE_KINDS as readonly InvoiceKind[]).includes(request.kind)) {
-      throw new ValidationError('Only general templates can be created for now', [
+      throw new ValidationError('Only general and file templates can be created for now', [
         { field: 'kind', message: `${request.kind} templates are not available yet` },
       ]);
     }
@@ -216,6 +229,7 @@ export class InvoiceTemplatesService {
       const source = request.sourceTemplateId
         ? await this.require(decision, request.sourceTemplateId, tx)
         : null;
+      if (source) assertKindAllows(request.kind, source.document);
       // A copy gets the default formats: the source's own could print the source's numbers.
       await this.assertCodeAndNumbersFree(
         decision,
@@ -259,6 +273,7 @@ export class InvoiceTemplatesService {
     const seen = await this.require(decision, templateId);
     assertActive(seen);
     assertLockVersion(seen, request.lockVersion);
+    assertKindAllows(seen.kind, request.document);
     const parts = changedDraftParts(seen.document, request.document);
     for (const part of parts) {
       await requirePermission(DRAFT_PART_PERMISSIONS[part]);

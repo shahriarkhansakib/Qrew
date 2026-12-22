@@ -155,6 +155,8 @@ export class RecordPaymentUseCase {
     const { scope } = decision;
     const { deps } = this;
     return deps.unitOfWork.execute(async (tx) => {
+      /* File before client, the order file and invoice writes lock in; checked below. */
+      if (request.fileId) await deps.files.findFile(scope, request.fileId, tx);
       if (!(await deps.clients.lockClient(scope, clientId, tx))) {
         throw clientNotFound();
       }
