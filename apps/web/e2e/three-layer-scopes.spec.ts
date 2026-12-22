@@ -72,23 +72,66 @@ async function registerAndVerifyUser(
   await expect(page).toHaveURL(/\/dashboard/);
 }
 
-function enableOfficeConfigModule(tenantId: string, officeId: string): void {
+function bootstrapOfficeForE2e(tenantId: string, officeId: string, ownerEmail: string): void {
   const script = `
     const { loadEnv, loadEnvFiles } = require('./src/shared/env.ts');
     const { createDatabase } = require('./src/db/client.ts');
     const { asOfficeId, asTenantId } = require('./src/modules/authz/index.ts');
+    const { DrizzleAuthzRepository } = require('./src/modules/authz/infrastructure/authz-repository.ts');
+    const { DrizzleTenancyRepository } = require('./src/modules/tenancy/infrastructure/tenancy-repository.ts');
     const { DrizzleOfficeModuleRepository } = require('./src/modules/tenancy/infrastructure/office-module-repository.ts');
     loadEnvFiles();
     const env = loadEnv();
     const { pool, db } = createDatabase(env.DATABASE_URL);
     (async () => {
       try {
-        const repo = new DrizzleOfficeModuleRepository(db);
-        await repo.enableModule({
-          tenantId: asTenantId(process.argv[1] ?? ''),
-          officeId: asOfficeId(process.argv[2] ?? ''),
+        const tid = asTenantId(process.argv[1] ?? '');
+        const oid = asOfficeId(process.argv[2] ?? '');
+        const email = process.argv[3] ?? '';
+        const moduleRepo = new DrizzleOfficeModuleRepository(db);
+        await moduleRepo.enableModule({
+          tenantId: tid,
+          officeId: oid,
           moduleKey: 'office_config',
           enabledBy: null,
+        });
+        const authzRepo = new DrizzleAuthzRepository(db);
+        const systemRoles = await authzRepo.ensureSystemRolesSeeded();
+        const tenancyRepo = new DrizzleTenancyRepository(db);
+        const ownerMembership = await tenancyRepo.findMembershipByTenantAndEmail(tid, email);
+        if (!ownerMembership) {
+          throw new Error('Owner membership not found for ' + email);
+        }
+        await tenancyRepo.insertOfficeAssignment({
+          tenantId: tid,
+          officeId: oid,
+          membershipId: ownerMembership.id,
+          roleId: systemRoles.office_owner,
+        });
+        await authzRepo.insertCustomRole({
+          tenantId: tid,
+          officeId: oid,
+          scopeType: 'office',
+          key: 'office-manager',
+          name: 'Office Manager',
+          permissions: [
+            'office.profile.read',
+            'office.profile.update',
+            'office.member.read',
+            'office.member.add',
+            'office.member.update',
+            'office.member.assign_role',
+            'office.role.read',
+            'shared.audit.event.read',
+          ],
+        });
+        await authzRepo.insertCustomRole({
+          tenantId: tid,
+          officeId: oid,
+          scopeType: 'office',
+          key: 'office-member',
+          name: 'Office Member',
+          permissions: ['office.profile.read', 'office.member.read', 'office.role.read'],
         });
       } finally {
         await pool.end();
@@ -100,7 +143,7 @@ function enableOfficeConfigModule(tenantId: string, officeId: string): void {
   `;
   execFileSync(
     process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
-    ['--filter', '@qrew/api', 'exec', 'tsx', '-e', script, '--', tenantId, officeId],
+    ['--filter', '@qrew/api', 'exec', 'tsx', '-e', script, '--', tenantId, officeId, ownerEmail],
     { cwd: ROOT_DIR, stdio: 'pipe', shell: process.platform === 'win32' },
   );
 }
@@ -186,7 +229,7 @@ test('enforces sub-platform login, office scope, forgot/reset password, ownershi
     const dhakaHref = await ownerPage.getByTestId(`open-office-${dhakaSlug}`).getAttribute('href');
     const dhakaId = dhakaHref?.split('/').pop() ?? '';
     expect(dhakaId).toMatch(/^[0-9a-f-]{36}$/i);
-    enableOfficeConfigModule(tenantId, dhakaId);
+    bootstrapOfficeForE2e(tenantId, dhakaId, owner.email);
 
     // Owner creates minimal tenant role (`tenant.read` only, no tenant-wide office.read)
     await ownerPage.getByTestId('nav-tab-roles').click();
@@ -202,7 +245,7 @@ test('enforces sub-platform login, office scope, forgot/reset password, ownershi
     await ownerPage.getByTestId(`open-office-${dhakaSlug}`).click();
     await expect(ownerPage).toHaveURL(new RegExp(`/t/${tenantSlug}/offices/[^/]+$`));
     await expect(ownerPage.getByTestId('office-workspace')).toBeVisible();
-    await expect(ownerPage.getByTestId('active-office-role')).toHaveText('tenant_owner');
+    await expect(ownerPage.getByTestId('active-office-role')).toHaveText('office_owner');
 
     await ownerPage.getByTestId('nav-tab-roles').click();
     await ownerPage.locator('#office-role-name').fill('Dhaka Auditor');
@@ -224,7 +267,7 @@ test('enforces sub-platform login, office scope, forgot/reset password, ownershi
     await ownerPage.locator('#invite-office').selectOption({ label: `Dhaka HQ (${dhakaSlug})` });
     await ownerPage
       .locator('#invite-office-role')
-      .selectOption({ label: 'Office Manager (office_manager)' });
+      .selectOption({ label: 'Office Manager (office-manager)' });
     await ownerPage.getByTestId('send-invitation-btn').click();
     await expect(ownerPage.getByTestId(`invitation-row-${manager.email}`)).toBeVisible();
 
@@ -253,7 +296,7 @@ test('enforces sub-platform login, office scope, forgot/reset password, ownershi
     // Manager has office-only entryScope -> lands directly on Dhaka HQ Office Workspace
     await expect(managerPage).toHaveURL(new RegExp(`/t/${tenantSlug}/offices/[^/]+$`));
     await expect(managerPage.getByTestId('office-workspace')).toBeVisible();
-    await expect(managerPage.getByTestId('active-office-role')).toHaveText('office_manager');
+    await expect(managerPage.getByTestId('active-office-role')).toHaveText('office-manager');
     await expect(managerPage.getByTestId('back-to-tenant-link')).toHaveCount(0);
 
     // Manager updates Dhaka office name (Overview tab) and assigns Teammate by email (Members tab)
@@ -266,7 +309,7 @@ test('enforces sub-platform login, office scope, forgot/reset password, ownershi
     await managerPage.getByTestId('office-assign-email-input').fill(teammate.email);
     await managerPage
       .getByTestId('office-assign-role-select')
-      .selectOption({ label: 'Office Member (office_member)' });
+      .selectOption({ label: 'Office Member (office-member)' });
     await managerPage.getByTestId('office-assign-submit-btn').click();
     await expect(managerPage.getByTestId(`office-member-row-${teammate.email}`)).toBeVisible();
 
@@ -363,7 +406,7 @@ test('enforces sub-platform login, office scope, forgot/reset password, ownershi
     await managerPage.getByTestId('tenant-login-password').fill(newManagerPassword);
     await managerPage.getByTestId('tenant-login-submit').click();
     await expect(managerPage).toHaveURL(new RegExp(`/t/${tenantSlug}/offices/[^/]+$`));
-    await expect(managerPage.getByTestId('active-office-role')).toHaveText('office_manager');
+    await expect(managerPage.getByTestId('active-office-role')).toHaveText('office-manager');
 
     // Ownership transfer: Owner promotes tenant-local Teammate -> universal platform user created automatically
     await ownerPage.reload();
@@ -372,9 +415,7 @@ test('enforces sub-platform login, office scope, forgot/reset password, ownershi
       'Tenant Local',
     );
     await ownerPage.getByTestId(`transfer-owner-${teammate.email}`).click();
-    await expect(ownerPage.getByTestId(`member-account-type-${teammate.email}`)).toHaveText(
-      'Universal',
-    );
+    await expect(ownerPage.getByText(/Tenant ownership transferred/i)).toBeVisible();
 
     // Teammate can now sign in on Main Platform (/login) and land on Universal Account Hub (/dashboard)
     await teammatePage.goto('/login');

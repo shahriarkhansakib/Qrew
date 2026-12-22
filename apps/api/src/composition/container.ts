@@ -845,7 +845,6 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   };
   const getOfficeSettings = new GetOfficeSettingsUseCase(
     officeSettingsRepo,
-    authzRepo,
     authorizationEngine,
     tenancyRepo,
   );
@@ -1025,7 +1024,6 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     authzRepo,
     authorizationEngine,
     tenancyRepo,
-    commerceSummaryRepo,
   );
   const createOffice = new CreateOfficeUseCase(
     tenancyRepo,

@@ -232,6 +232,13 @@
       "when": 1797839637757,
       "tag": "0032_invoice_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797883286755,
+      "tag": "0033_separate_access_scopes",
+      "breakpoints": true
     }
   ]
 }

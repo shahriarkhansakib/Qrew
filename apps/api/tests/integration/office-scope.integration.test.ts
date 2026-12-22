@@ -233,8 +233,48 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
       headers: { cookie: owner.jar.toHeader() },
     });
     const allRoles = (await rolesRes.json()) as Array<{ id: string; key: string }>;
-    const officeManagerRole = allRoles.find((r) => r.key === 'office_manager')!;
-    const officeMemberRole = allRoles.find((r) => r.key === 'office_member')!;
+    const ownerMembership = await harness.container.tenancyRepo.findMembershipByTenantAndEmail(
+      asTenantId(tenantA.id),
+      'owner@alpha.test',
+    );
+    if (ownerMembership) {
+      for (const officeItem of [dhaka, ctg]) {
+        await harness.container.tenancyRepo.insertOfficeAssignment({
+          tenantId: asTenantId(tenantA.id),
+          officeId: asOfficeId(officeItem.id),
+          membershipId: ownerMembership.id,
+          roleId: allRoles.find((r) => r.key === 'office_owner')!.id,
+        });
+      }
+    }
+    const officeManagerRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantA.id),
+      officeId: asOfficeId(dhaka.id),
+      scopeType: 'office',
+      key: 'dhaka-manager',
+      name: 'Dhaka Manager',
+      permissions: [
+        'office.profile.read',
+        'office.profile.update',
+        'office.member.read',
+        'office.member.add',
+        'office.member.update',
+        'office.member.remove',
+        'office.role.read',
+        'office.role.create',
+        'office.role.update',
+        'office.role.delete',
+        'shared.audit.event.read',
+      ],
+    });
+    const officeMemberRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantA.id),
+      officeId: asOfficeId(dhaka.id),
+      scopeType: 'office',
+      key: 'office-member',
+      name: 'Office Member',
+      permissions: ['office.profile.read'],
+    });
 
     // Owner creates a privileged custom office role in Dhaka + a custom office role in Chattogram
     const dhakaSuperRes = await harness.app.request(
@@ -372,7 +412,7 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
     }>;
     expect(managerMyOffices).toHaveLength(1);
     expect(managerMyOffices[0]?.id).toBe(dhaka.id);
-    expect(managerMyOffices[0]?.effectiveRoleKey).toBe('office_manager');
+    expect(managerMyOffices[0]?.effectiveRoleKey).toBe('dhaka-manager');
 
     const dinaMyOffices = await harness.app.request(`/api/v1/tenants/${tenantA.id}/my-offices`, {
       headers: { cookie: dina.jar.toHeader() },
@@ -395,8 +435,8 @@ describe('Three-Layer Scope Separation (Platform, Tenant, Office)', () => {
     expect(memberDhakaDetail.status).toBe(200);
     expect(await memberDhakaDetail.json()).toMatchObject({
       id: dhaka.id,
-      effectiveRoleKey: 'office_member',
-      officeRoleKey: 'office_member',
+      effectiveRoleKey: 'office-member',
+      officeRoleKey: 'office-member',
     });
 
     expect(

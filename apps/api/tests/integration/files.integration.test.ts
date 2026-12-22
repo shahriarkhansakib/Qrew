@@ -73,6 +73,14 @@ describe('Files module (ops_files)', () => {
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
+    for (const officeItem of [north, south]) {
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: officeItem.id,
+        membershipId: membership.id,
+        roleId: roles.office_owner,
+      });
+    }
     const signIn = await request('', 'POST', '/api/auth/sign-in/email', {
       email,
       password: PASSWORD,
@@ -114,7 +122,7 @@ describe('Files module (ops_files)', () => {
   async function seedMember(
     seeded: Awaited<ReturnType<typeof seedOffice>>,
     name: string,
-    officeRoleId: string,
+    officeRoleId: string | null,
   ) {
     const { tenancyRepo } = harness.container;
     const slug = name.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -123,7 +131,7 @@ describe('Files module (ops_files)', () => {
       userId: null,
       email: `${slug}@${seeded.tenant.slug}.test`,
       name,
-      roleId: seeded.roles.office_member,
+      roleId: null,
     });
     await tenancyRepo.insertOfficeAssignment({
       tenantId: seeded.tenant.id,
@@ -621,8 +629,8 @@ describe('Files module (ops_files)', () => {
       const crossOffice = await request(seeded.cookie, 'GET', `${seeded.southBase}/files/${f1.id}`);
       await expectError(crossOffice, 404, 'FILE_NOT_FOUND');
 
-      // Member with office_member (read only) trying to create -> 403
-      const member = await seedMember(seeded, 'Read Only', seeded.roles.office_member);
+      // Member with no ops_files write permission trying to create -> 403
+      const member = await seedMember(seeded, 'Read Only', null);
       const forbiddenCreate = await request(member.cookie, 'POST', `${seeded.northBase}/files`, {
         title: 'Denied',
       });

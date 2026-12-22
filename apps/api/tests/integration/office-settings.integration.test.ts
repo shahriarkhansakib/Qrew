@@ -26,6 +26,7 @@ import {
   invoiceTemplateVersions,
 } from '../../src/modules/invoices/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
+import { officeAssignments } from '../../src/modules/tenancy/infrastructure/schema.js';
 import {
   expenseCategories,
   expenses,
@@ -207,6 +208,14 @@ describe('Office currency settings', () => {
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
+    for (const officeItem of [north, south, bare]) {
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: officeItem.id,
+        membershipId: ownerMembership.id,
+        roleId: roles.office_owner,
+      });
+    }
     const signIn = await request('', 'POST', '/api/auth/sign-in/email', {
       email,
       password: PASSWORD,
@@ -305,7 +314,7 @@ describe('Office currency settings', () => {
   }
 
   describe('happy paths', () => {
-    it('answers the owner and any active office member with currency and minorUnits', async () => {
+    it('answers the office owner and any assigned office member with currency and minorUnits', async () => {
       const s = await seedShop('owner');
       const orderStaff = template.roles.find((role) => role.key === 'order-staff');
       if (!orderStaff) throw new Error('the template has no order-staff role');
@@ -813,6 +822,36 @@ describe('Office currency settings', () => {
         { currency: 'USD' },
       );
       await expectError(putRes, 403, 'MODULE_NOT_GRANTED');
+    });
+
+    it('answers 403 to a tenant owner without an assignment in the office', async () => {
+      const s = await seedShop('unassigned');
+      const office = await harness.container.tenancyRepo.insertOffice({
+        tenantId: s.tenant.id,
+        name: 'east',
+        slug: 'east',
+      });
+      await harness.container.db
+        .insert(officeSettings)
+        .values({ tenantId: s.tenant.id, officeId: office.id, currency: 'BDT' });
+
+      const res = await request(s.cookie, 'GET', settingsPath(s.tenant.id, office.id));
+
+      await expectError(res, 403, 'FORBIDDEN');
+    });
+
+    it('answers 403 once the office assignment is deactivated', async () => {
+      const s = await seedShop('deactivated');
+      const memberCookie = await seedMember(s, 'leaver', []);
+      const path = settingsPath(s.tenant.id, s.north.id);
+      await expectCurrency(memberCookie, path, 'BDT');
+
+      await harness.container.db
+        .update(officeAssignments)
+        .set({ status: 'inactive' })
+        .where(eq(officeAssignments.officeId, s.north.id));
+
+      await expectError(await request(memberCookie, 'GET', path), 403, 'FORBIDDEN');
     });
 
     it('answers 401 without a session', async () => {

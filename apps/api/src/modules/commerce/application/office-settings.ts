@@ -12,14 +12,12 @@ import {
 } from '../../../shared/errors.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type { UserId } from '../../authn/index.js';
-import {
-  type ActorPrincipal,
-  type AuthorizationEnginePort,
-  type AuthzRepositoryPort,
-  type OfficeId,
-  PERMISSIONS,
-  type TenantId,
-  type TenantScopeMembershipLookupPort,
+import type {
+  ActorPrincipal,
+  AuthorizationEnginePort,
+  OfficeId,
+  TenantId,
+  TenantScopeMembershipLookupPort,
 } from '../../authz/index.js';
 import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
 import type {
@@ -50,7 +48,6 @@ export function officeSettingsNotFound(): NotFoundError {
 export class GetOfficeSettingsUseCase {
   constructor(
     private readonly officeSettings: Pick<OfficeSettingsRepositoryPort, 'findCurrency'>,
-    private readonly authzRepo: Pick<AuthzRepositoryPort, 'findRolesWithPermissionsByIds'>,
     private readonly authorizationEngine: Pick<AuthorizationEnginePort, 'assertCustomerPrincipal'>,
     private readonly membershipLookup: Pick<
       TenantScopeMembershipLookupPort,
@@ -58,7 +55,7 @@ export class GetOfficeSettingsUseCase {
     >,
   ) {}
 
-  /** Any active office member may read the office currency and its decimal count; no module check. */
+  /** Anyone with an active assignment in the office may read its currency; no permission or module check. */
   async execute(input: {
     readonly actor: ActorPrincipal;
     readonly tenantId: TenantId;
@@ -106,21 +103,6 @@ export class GetOfficeSettingsUseCase {
     }
 
     if (!access) {
-      throw new ForbiddenError('FORBIDDEN', 'You do not have access to this office');
-    }
-
-    if (access.officeRoleId !== null) {
-      return;
-    }
-
-    const tenantRoleIds = [
-      ...new Set([access.tenantRoleId, ...(access.tenantAdditionalRoleIds ?? [])]),
-    ];
-    const rolesMap = await this.authzRepo.findRolesWithPermissionsByIds(tenantRoleIds);
-    const hasInheritedOfficeAccess = tenantRoleIds.some((id) =>
-      rolesMap.get(id)?.permissions.includes(PERMISSIONS.OFFICE_PROFILE_READ),
-    );
-    if (!hasInheritedOfficeAccess) {
       throw new ForbiddenError('FORBIDDEN', 'You do not have access to this office');
     }
   }

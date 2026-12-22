@@ -38,5 +38,9 @@ export {
   isFieldValueFilled,
   type ListFilesQuery,
 } from './domain/files.js';
+export {
+  createPlatformFileStagesRouter,
+  type PlatformFileStagesRouterDeps,
+} from './http/platform-stage-routes.js';
 export { createFilesRouter, type FilesRouterDeps } from './http/routes.js';
 export { DrizzleFilesRepository } from './infrastructure/files-repository.js';

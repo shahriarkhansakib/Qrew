@@ -303,6 +303,71 @@ async function ensureOffice(
   });
 }
 
+async function ensureTenantAdminRole(
+  container: AppContainer,
+  decision: AuthorizationDecision<{ readonly kind: 'tenant'; readonly tenantId: TenantId }>,
+  tenantId: TenantId,
+) {
+  const existing = await container.authzRepo.findRoleByScopeKey({
+    tenantId,
+    officeId: null,
+    scopeType: 'tenant',
+    key: 'tenant-admin',
+  });
+  if (existing) {
+    return existing;
+  }
+  return container.createCustomRole.execute({
+    decision,
+    key: 'tenant-admin',
+    name: 'Tenant Admin',
+    scopeType: 'tenant',
+    permissions: [
+      PERMISSIONS.TENANT_READ,
+      PERMISSIONS.OFFICE_CREATE,
+      PERMISSIONS.OFFICE_READ,
+      PERMISSIONS.TENANT_MEMBER_READ,
+      PERMISSIONS.TENANT_MEMBER_INVITE,
+      PERMISSIONS.TENANT_MEMBER_ASSIGN_ROLE,
+      PERMISSIONS.TENANT_ROLE_READ,
+      PERMISSIONS.TENANT_ROLE_CREATE,
+      PERMISSIONS.TENANT_ROLE_UPDATE,
+      PERMISSIONS.SHARED_AUDIT_READ,
+    ],
+  });
+}
+
+async function ensureOfficeStaffRole(
+  container: AppContainer,
+  decision: AuthorizationDecision<{ readonly kind: 'tenant'; readonly tenantId: TenantId }>,
+  tenantId: TenantId,
+  officeId: OfficeEntity['id'],
+) {
+  const existing = await container.authzRepo.findRoleByScopeKey({
+    tenantId,
+    officeId,
+    scopeType: 'office',
+    key: 'office-staff',
+  });
+  if (existing) {
+    return existing;
+  }
+  return container.createCustomRole.execute({
+    decision,
+    key: 'office-staff',
+    name: 'Office Staff',
+    scopeType: 'office',
+    officeId,
+    permissions: [
+      PERMISSIONS.OFFICE_PROFILE_READ,
+      PERMISSIONS.OFFICE_COMMERCE_PRODUCT_READ,
+      PERMISSIONS.OFFICE_COMMERCE_ORDER_READ,
+      PERMISSIONS.OFFICE_CLIENT_READ,
+      PERMISSIONS.OFFICE_COMMERCE_STOCK_READ,
+    ],
+  });
+}
+
 async function ensureOfficePortalRole(
   container: AppContainer,
   decision: AuthorizationDecision<{ readonly kind: 'tenant'; readonly tenantId: TenantId }>,
@@ -391,12 +456,28 @@ export async function seedDemoAccounts(container: AppContainer): Promise<SeedDem
     slug: 'chattogram-hub',
   });
 
+  const tenantAdminRole = await ensureTenantAdminRole(container, acmeDecision, acmeTenant.id);
   await ensureTenantLocalDemoMember(
     container,
     acmeTenant.id,
     DEMO_ACCOUNTS.tenantAdmin,
-    systemRoles.tenant_admin,
+    tenantAdminRole.id,
   );
+
+  const acmeOwnerMembership = await container.tenancyRepo.findMembershipByTenantAndUser(
+    acmeTenant.id,
+    tenantUser.id,
+  );
+  if (acmeOwnerMembership) {
+    for (const office of [dhakaOffice, chattogramOffice]) {
+      await ensureOfficeAssignment(container, {
+        tenantId: acmeTenant.id,
+        officeId: office.id,
+        membershipId: acmeOwnerMembership.id,
+        roleId: systemRoles.office_owner,
+      });
+    }
+  }
 
   const betaTenantUser = await ensureVerifiedDemoUser(container, DEMO_ACCOUNTS.betaTenant);
   const betaTenant = await ensureTenantWithOwner(
@@ -418,10 +499,28 @@ export async function seedDemoAccounts(container: AppContainer): Promise<SeedDem
     name: 'Sylhet Branch',
     slug: 'sylhet-branch',
   });
+  const betaOwnerMembership = await container.tenancyRepo.findMembershipByTenantAndUser(
+    betaTenant.id,
+    betaTenantUser.id,
+  );
+  if (betaOwnerMembership) {
+    await ensureOfficeAssignment(container, {
+      tenantId: betaTenant.id,
+      officeId: sylhetOffice.id,
+      membershipId: betaOwnerMembership.id,
+      roleId: systemRoles.office_owner,
+    });
+  }
 
   // Layer 3: Tenant-Local Office Members (no universal user rows created!)
   const acmePortalRole = await ensureOfficePortalRole(container, acmeDecision, acmeTenant.id);
   const betaPortalRole = await ensureOfficePortalRole(container, betaDecision, betaTenant.id);
+  const dhakaStaffRole = await ensureOfficeStaffRole(
+    container,
+    acmeDecision,
+    acmeTenant.id,
+    dhakaOffice.id,
+  );
 
   const officeUsers = [
     {
@@ -429,28 +528,28 @@ export async function seedDemoAccounts(container: AppContainer): Promise<SeedDem
       tenantId: acmeTenant.id,
       portalRoleId: acmePortalRole.id,
       officeId: dhakaOffice.id,
-      officeRoleId: systemRoles.office_manager,
+      officeRoleId: systemRoles.office_owner,
     },
     {
       account: DEMO_ACCOUNTS.officeMember,
       tenantId: acmeTenant.id,
       portalRoleId: acmePortalRole.id,
       officeId: dhakaOffice.id,
-      officeRoleId: systemRoles.office_member,
+      officeRoleId: dhakaStaffRole.id,
     },
     {
       account: DEMO_ACCOUNTS.chattogramOffice,
       tenantId: acmeTenant.id,
       portalRoleId: acmePortalRole.id,
       officeId: chattogramOffice.id,
-      officeRoleId: systemRoles.office_manager,
+      officeRoleId: systemRoles.office_owner,
     },
     {
       account: DEMO_ACCOUNTS.betaOffice,
       tenantId: betaTenant.id,
       portalRoleId: betaPortalRole.id,
       officeId: sylhetOffice.id,
-      officeRoleId: systemRoles.office_manager,
+      officeRoleId: systemRoles.office_owner,
     },
   ] as const;
 

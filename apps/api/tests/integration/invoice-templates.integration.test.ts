@@ -70,13 +70,21 @@ describe('Invoice templates', () => {
       name: 'Owner',
       passwordHash: await passwordHasher.hash(PASSWORD),
     });
-    await tenancyRepo.insertMembership({
+    const ownerMembership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
       userId: asUserId(user.id),
       email,
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
+    for (const officeItem of [north, south]) {
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: officeItem.id,
+        membershipId: ownerMembership.id,
+        roleId: roles.office_owner,
+      });
+    }
     const signIn = await request('', 'POST', '/api/auth/sign-in/email', {
       email,
       password: PASSWORD,
@@ -129,7 +137,7 @@ describe('Invoice templates', () => {
       userId: null,
       email: `${key}@acme.test`,
       name: key,
-      roleId: seeded.roles.office_member,
+      roleId: null,
     });
     await tenancyRepo.insertOfficeAssignment({
       tenantId: seeded.tenant.id,

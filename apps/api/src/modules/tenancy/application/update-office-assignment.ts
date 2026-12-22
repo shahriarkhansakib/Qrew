@@ -13,6 +13,7 @@ import type { OfficeAssignmentSummary } from './list-tenant-members.js';
 import {
   assertActorCanDelegateOfficeRole,
   assertActorCanRestoreOfficeRoles,
+  assertNotBuiltInOwnerRole,
   resolveEligibleOfficeRole,
 } from './role-validation.js';
 
@@ -32,19 +33,20 @@ export class UpdateOfficeAssignmentUseCase {
       readonly officeId: OfficeId;
     }>;
     readonly assignmentId: string;
-    readonly roleId?: string;
+    readonly roleId?: string | null;
     readonly status?: 'active' | 'revoked';
   }): Promise<OfficeAssignmentSummary> {
     const { tenantId, officeId } = input.decision.scope;
 
     let validatedRole: { id: string; key: string; name: string } | null = null;
-    if (input.roleId !== undefined) {
+    if (typeof input.roleId === 'string') {
       const role = await resolveEligibleOfficeRole({
         authzRepo: this.authzRepo,
         tenantId,
         officeId,
         roleId: input.roleId,
       });
+      assertNotBuiltInOwnerRole(role);
       await assertActorCanDelegateOfficeRole({
         authzRepo: this.authzRepo,
         membershipLookup: this.membershipLookup,
@@ -89,6 +91,7 @@ export class UpdateOfficeAssignmentUseCase {
           [existing.id],
           tx,
         );
+        const primaryRoleId = input.roleId === null ? null : (validatedRole?.id ?? existing.roleId);
         await assertActorCanRestoreOfficeRoles({
           authzRepo: this.authzRepo,
           membershipLookup: this.membershipLookup,
@@ -97,7 +100,10 @@ export class UpdateOfficeAssignmentUseCase {
           actorRoleKey: input.decision.roleKey,
           tenantId,
           officeId,
-          roleIds: [validatedRole?.id ?? existing.roleId, ...(customRoles.get(existing.id) ?? [])],
+          roleIds: [
+            ...(primaryRoleId ? [primaryRoleId] : []),
+            ...(customRoles.get(existing.id) ?? []),
+          ],
           tx,
         });
       }
@@ -107,7 +113,7 @@ export class UpdateOfficeAssignmentUseCase {
           tenantId,
           officeId,
           assignmentId: existing.id,
-          roleId: validatedRole?.id,
+          roleId: input.roleId === null ? null : validatedRole?.id,
           status: input.status,
         },
         tx,
@@ -142,7 +148,9 @@ export class UpdateOfficeAssignmentUseCase {
     const [role, customMap, officeRoles] = await Promise.all([
       validatedRole
         ? Promise.resolve(validatedRole)
-        : this.authzRepo.findRoleById(result.updated.roleId),
+        : result.updated.roleId
+          ? this.authzRepo.findRoleById(result.updated.roleId)
+          : Promise.resolve(null),
       this.tenancyRepo.listAdditionalRolesForOfficeAssignments(tenantId, [result.updated.id]),
       this.authzRepo.listRolesForOffice(tenantId, officeId),
     ]);
@@ -169,8 +177,8 @@ export class UpdateOfficeAssignmentUseCase {
       userName: result.membership.name,
       userEmail: result.membership.email,
       roleId: result.updated.roleId,
-      roleKey: role?.key ?? 'unknown',
-      roleName: role?.name ?? 'Unknown role',
+      roleKey: result.updated.roleId ? (role?.key ?? 'unknown') : null,
+      roleName: result.updated.roleId ? (role?.name ?? 'Unknown role') : null,
       customRoles,
       status: result.updated.status,
       createdAt: result.updated.createdAt,

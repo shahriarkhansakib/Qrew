@@ -84,12 +84,18 @@ describe('office_config module (#90)', () => {
       slug: 'main',
     });
     const owner = await signInUser(`owner@${slug}.test`, `Owner ${slug}`);
-    await tenancyRepo.insertMembership({
+    const membership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
       userId: asUserId(owner.userId),
       email: `owner@${slug}.test`,
       name: `Owner ${slug}`,
       roleId: roles.tenant_owner,
+    });
+    await tenancyRepo.insertOfficeAssignment({
+      tenantId: tenant.id,
+      officeId: office.id,
+      membershipId: membership.id,
+      roleId: roles.office_owner,
     });
     return { roles, tenant, office, ownerCookie: owner.cookie };
   }
@@ -646,7 +652,7 @@ describe('office_config module (#90)', () => {
           tenantId: tenant.id,
           officeId: office.id,
           email: 'manager@fallback.test',
-          officeRoleId: roles.office_manager,
+          officeRoleId: roles.office_owner,
           emptyTenantRoleId: emptyTenantRole.id,
         });
 
@@ -750,8 +756,8 @@ describe('office_config module (#90)', () => {
           officeRoleId: settingsAndRoleWriter.id,
           emptyTenantRoleId: emptyTenantRole.id,
         });
-        // Unused system role ref silenced by checking manager role read works
-        expect(roles.office_manager).toBeTruthy();
+        // Unused system role ref silenced by checking office_owner role exists
+        expect(roles.office_owner).toBeTruthy();
 
         // Flag off: configAdminUser (has office.settings.update) succeeds
         const configCreateRes = await request(

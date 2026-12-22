@@ -32,6 +32,10 @@ export {
 } from './domain/changes.js';
 export type { InvoiceRendererPort, InvoiceRenderMeta } from './domain/invoice-renderer.js';
 export type { InvoiceTemplatesRepositoryPort } from './domain/templates.js';
+export {
+  createPlatformInvoiceTemplatesRouter,
+  type PlatformInvoiceTemplatesRouterDeps,
+} from './http/platform-template-routes.js';
 export { createInvoicesRouter, type InvoicesRouterDeps } from './http/routes.js';
 export {
   createInvoiceTemplatesRouter,

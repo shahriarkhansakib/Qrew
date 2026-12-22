@@ -88,6 +88,14 @@ describe('Orders', () => {
       name: 'Owner',
       roleId: roles.tenant_owner,
     });
+    for (const officeItem of [north, south]) {
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: officeItem.id,
+        membershipId: membership.id,
+        roleId: roles.office_owner,
+      });
+    }
     const signIn = await request('', 'POST', '/api/auth/sign-in/email', {
       email,
       password: PASSWORD,
@@ -688,7 +696,15 @@ describe('Orders', () => {
       const globex = await seedShop('globex');
       const order = await createOrder(acme.cookie, acme.shop, acme.oneShirt);
 
-      const reader = await seedMember(acme, 'reader', acme.roles.office_member);
+      const readerRole = await harness.container.authzRepo.insertCustomRole({
+        tenantId: asTenantId(acme.tenant.id),
+        officeId: asOfficeId(acme.north.id),
+        scopeType: 'office',
+        key: 'order-reader',
+        name: 'Order Reader',
+        permissions: ['office.commerce.order.read'],
+      });
+      const reader = await seedMember(acme, 'reader', readerRole.id);
       expect((await listOrders(reader, acme.shop)).meta.totalItems).toBe(1);
       expect((await postOrder(reader, acme.shop, acme.oneShirt)).status).toBe(403);
       expect((await setStatus(reader, acme.shop, order.id, 'confirmed')).status).toBe(403);

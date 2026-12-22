@@ -57,12 +57,18 @@ describe('NUL characters in requests', () => {
       name: 'Owner',
       passwordHash: await passwordHasher.hash(PASSWORD),
     });
-    await tenancyRepo.insertMembership({
+    const membership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
       userId: asUserId(user.id),
       email,
       name: 'Owner',
       roleId: roles.tenant_owner,
+    });
+    await tenancyRepo.insertOfficeAssignment({
+      tenantId: tenant.id,
+      officeId: office.id,
+      membershipId: membership.id,
+      roleId: roles.office_owner,
     });
     const signIn = await request('', 'POST', '/api/auth/sign-in/email', {
       email,

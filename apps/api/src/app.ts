@@ -32,16 +32,27 @@ import {
   createStorefrontRouter,
   STOREFRONT_PATH,
 } from './modules/commerce/index.js';
-import { createFilesRouter } from './modules/files/index.js';
-import { createFinancesRouter } from './modules/finances/index.js';
-import { createInvoicesRouter, createInvoiceTemplatesRouter } from './modules/invoices/index.js';
+import { createFilesRouter, createPlatformFileStagesRouter } from './modules/files/index.js';
+import {
+  createFinancesRouter,
+  createPlatformPaymentMethodRouter,
+} from './modules/finances/index.js';
+import {
+  createInvoicesRouter,
+  createInvoiceTemplatesRouter,
+  createPlatformInvoiceTemplatesRouter,
+} from './modules/invoices/index.js';
 import { createPlatformAdminRouter } from './modules/platform-admin/index.js';
 import {
   createOfficeConfigRouter,
   createPlatformModuleRouter,
   createTenancyRouter,
 } from './modules/tenancy/index.js';
-import { createExpenseRouter, createWalletRouter } from './modules/wallets/index.js';
+import {
+  createExpenseRouter,
+  createPlatformExpenseCategoryRouter,
+  createWalletRouter,
+} from './modules/wallets/index.js';
 import { AppError, BadRequestError, PayloadTooLargeError } from './shared/errors.js';
 import { openApiDefaultHook } from './shared/openapi.js';
 import { rejectNulCharacters } from './shared/reject-nul-characters.js';
@@ -625,6 +636,55 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       authorizationEngine: container.authorizationEngine,
       getPlatformOfficeCurrency: container.getPlatformOfficeCurrency,
       updateOfficeCurrency: container.updateOfficeCurrency,
+    }),
+  );
+  app.route(
+    '/',
+    createPlatformInvoiceTemplatesRouter({
+      sessionResolver: container.sessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      invoiceTemplates: container.invoiceTemplates,
+    }),
+  );
+  app.route(
+    '/',
+    createPlatformFileStagesRouter({
+      sessionResolver: container.sessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      getWorkflow: container.getFileWorkflow,
+      createStage: container.createFileStage,
+      updateStage: container.updateFileStage,
+      reorderStages: container.reorderFileStages,
+      retireStage: container.retireFileStage,
+      replaceTransitions: container.replaceFileStageTransitions,
+      setStageRequiredFields: container.setFileStageRequiredFields,
+    }),
+  );
+  app.route(
+    '/',
+    createPlatformExpenseCategoryRouter({
+      sessionResolver: container.sessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      createCategory: container.expenses.createCategory,
+      listCategories: container.expenses.listCategories,
+      updateCategory: container.expenses.updateCategory,
+      archiveCategory: container.expenses.archiveCategory,
+    }),
+  );
+  app.route(
+    '/',
+    createPlatformPaymentMethodRouter({
+      sessionResolver: container.sessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      officeModuleRepo: container.officeModuleRepo,
+      listPaymentMethods: container.listPaymentMethods,
+      createPaymentMethod: container.createPaymentMethod,
+      renamePaymentMethod: container.renamePaymentMethod,
+      archivePaymentMethod: container.archivePaymentMethod,
+      reorderPaymentMethods: container.reorderPaymentMethods,
     }),
   );
   app.route(

@@ -140,7 +140,7 @@ describe('Platform tenant list and tenant offices endpoints (#9)', () => {
 
     it('paginates GET /api/v1/platform/tenants/{tenantId}/offices with staffCount and lifecycleStatus', async () => {
       const admin = await seedSuperAdmin();
-      const roles = await harness.container.authzRepo.ensureSystemRolesSeeded();
+      await harness.container.authzRepo.ensureSystemRolesSeeded();
       const { tenancyRepo } = harness.container;
 
       const tenant = await tenancyRepo.insertTenant({ name: 'Acme', slug: 'acme' });
@@ -151,7 +151,7 @@ describe('Platform tenant list and tenant offices endpoints (#9)', () => {
         name: 'Staff A',
         passwordHash: null,
         emailVerifiedAt: new Date(),
-        roleId: roles.tenant_admin,
+        roleId: null,
         status: 'active',
       });
       const staffB = await tenancyRepo.insertMembership({
@@ -161,7 +161,7 @@ describe('Platform tenant list and tenant offices endpoints (#9)', () => {
         name: 'Staff B',
         passwordHash: null,
         emailVerifiedAt: new Date(),
-        roleId: roles.tenant_admin,
+        roleId: null,
         status: 'active',
       });
 
@@ -185,13 +185,13 @@ describe('Platform tenant list and tenant offices endpoints (#9)', () => {
         tenantId: tenant.id,
         officeId: office1.id,
         membershipId: staffA.id,
-        roleId: roles.office_member,
+        roleId: null,
       });
       const assignmentB = await tenancyRepo.insertOfficeAssignment({
         tenantId: tenant.id,
         officeId: office1.id,
         membershipId: staffB.id,
-        roleId: roles.office_member,
+        roleId: null,
       });
       await tenancyRepo.updateOfficeAssignment({
         tenantId: tenant.id,

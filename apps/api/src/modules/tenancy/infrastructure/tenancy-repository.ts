@@ -309,10 +309,8 @@ export class DrizzleTenancyRepository
     const rows = await executor
       .select({
         membershipId: tenantMemberships.id,
-        tenantRoleId: tenantMemberships.roleId,
         assignmentId: officeAssignments.id,
         officeRoleId: officeAssignments.roleId,
-        officeStatus: officeAssignments.status,
       })
       .from(offices)
       .innerJoin(tenants, eq(offices.tenantId, tenants.id))
@@ -324,7 +322,7 @@ export class DrizzleTenancyRepository
           eq(tenantMemberships.status, 'active'),
         ),
       )
-      .leftJoin(
+      .innerJoin(
         officeAssignments,
         and(
           eq(officeAssignments.tenantId, offices.tenantId),
@@ -346,22 +344,16 @@ export class DrizzleTenancyRepository
     const row = rows[0];
     if (!row) return null;
 
-    const activeAssignmentId = row.officeStatus === 'active' ? row.assignmentId : null;
-    const [tenantAdditionalMap, officeAdditionalMap] = await Promise.all([
-      this.listAdditionalRolesForMemberships(tenantId, [row.membershipId], tx),
-      activeAssignmentId
-        ? this.listAdditionalRolesForOfficeAssignments(tenantId, [activeAssignmentId], tx)
-        : Promise.resolve(new Map<string, readonly string[]>()),
-    ]);
+    const officeAdditionalMap = await this.listAdditionalRolesForOfficeAssignments(
+      tenantId,
+      [row.assignmentId],
+      tx,
+    );
 
     return {
       membershipId: row.membershipId,
-      tenantRoleId: row.tenantRoleId,
-      tenantAdditionalRoleIds: tenantAdditionalMap.get(row.membershipId) ?? [],
-      officeRoleId: row.officeStatus === 'active' ? row.officeRoleId : null,
-      officeAdditionalRoleIds: activeAssignmentId
-        ? (officeAdditionalMap.get(activeAssignmentId) ?? [])
-        : [],
+      officeRoleId: row.officeRoleId,
+      officeAdditionalRoleIds: officeAdditionalMap.get(row.assignmentId) ?? [],
     };
   }
 
@@ -375,10 +367,8 @@ export class DrizzleTenancyRepository
     const rows = await executor
       .select({
         membershipId: tenantMemberships.id,
-        tenantRoleId: tenantMemberships.roleId,
         assignmentId: officeAssignments.id,
         officeRoleId: officeAssignments.roleId,
-        officeStatus: officeAssignments.status,
       })
       .from(offices)
       .innerJoin(tenants, eq(offices.tenantId, tenants.id))
@@ -390,7 +380,7 @@ export class DrizzleTenancyRepository
           eq(tenantMemberships.status, 'active'),
         ),
       )
-      .leftJoin(
+      .innerJoin(
         officeAssignments,
         and(
           eq(officeAssignments.tenantId, offices.tenantId),
@@ -412,22 +402,16 @@ export class DrizzleTenancyRepository
     const row = rows[0];
     if (!row) return null;
 
-    const activeAssignmentId = row.officeStatus === 'active' ? row.assignmentId : null;
-    const [tenantAdditionalMap, officeAdditionalMap] = await Promise.all([
-      this.listAdditionalRolesForMemberships(tenantId, [row.membershipId], tx),
-      activeAssignmentId
-        ? this.listAdditionalRolesForOfficeAssignments(tenantId, [activeAssignmentId], tx)
-        : Promise.resolve(new Map<string, readonly string[]>()),
-    ]);
+    const officeAdditionalMap = await this.listAdditionalRolesForOfficeAssignments(
+      tenantId,
+      [row.assignmentId],
+      tx,
+    );
 
     return {
       membershipId: row.membershipId,
-      tenantRoleId: row.tenantRoleId,
-      tenantAdditionalRoleIds: tenantAdditionalMap.get(row.membershipId) ?? [],
-      officeRoleId: row.officeStatus === 'active' ? row.officeRoleId : null,
-      officeAdditionalRoleIds: activeAssignmentId
-        ? (officeAdditionalMap.get(activeAssignmentId) ?? [])
-        : [],
+      officeRoleId: row.officeRoleId,
+      officeAdditionalRoleIds: officeAdditionalMap.get(row.assignmentId) ?? [],
     };
   }
 
@@ -641,7 +625,7 @@ export class DrizzleTenancyRepository
       readonly name: string;
       readonly passwordHash?: string | null;
       readonly emailVerifiedAt?: Date | null;
-      readonly roleId: string;
+      readonly roleId: string | null;
       readonly status?: 'active' | 'suspended' | 'revoked';
     },
     tx?: TransactionContext,
@@ -749,7 +733,11 @@ export class DrizzleTenancyRepository
   }
 
   async updateMembershipRole(
-    input: { readonly tenantId: TenantId; readonly membershipId: string; readonly roleId: string },
+    input: {
+      readonly tenantId: TenantId;
+      readonly membershipId: string;
+      readonly roleId: string | null;
+    },
     tx?: TransactionContext,
   ): Promise<TenantMembershipRecord> {
     const executor = resolveDbExecutor(this.db, tx);
@@ -1299,10 +1287,13 @@ export class DrizzleTenancyRepository
         membershipId: member.membershipId,
         email: member.email,
         roleIds: [
-          member.roleId,
+          ...(member.roleId ? [member.roleId] : []),
           ...(extraMemberRoles.get(member.membershipId) ?? []),
           ...(assignment
-            ? [assignment.roleId, ...(extraOfficeRoles.get(assignment.assignmentId) ?? [])]
+            ? [
+                ...(assignment.roleId ? [assignment.roleId] : []),
+                ...(extraOfficeRoles.get(assignment.assignmentId) ?? []),
+              ]
             : []),
         ],
       };
@@ -1360,7 +1351,7 @@ export class DrizzleTenancyRepository
       readonly tenantId: TenantId;
       readonly officeId: OfficeId;
       readonly membershipId: string;
-      readonly roleId: string;
+      readonly roleId: string | null;
     },
     tx?: TransactionContext,
   ): Promise<OfficeAssignmentRecord> {
@@ -1402,7 +1393,7 @@ export class DrizzleTenancyRepository
       readonly tenantId: TenantId;
       readonly officeId: OfficeId;
       readonly assignmentId: string;
-      readonly roleId?: string;
+      readonly roleId?: string | null;
       readonly status?: 'active' | 'revoked';
     },
     tx?: TransactionContext,
@@ -1496,7 +1487,7 @@ export class DrizzleTenancyRepository
     input: {
       readonly tenantId: TenantId;
       readonly email: string;
-      readonly roleId: string;
+      readonly roleId: string | null;
       readonly officeId: OfficeId | null;
       readonly officeRoleId: string | null;
       readonly tokenHash: string;

@@ -53,10 +53,6 @@ function makeUseCase(options: {
     listOfficesByTenant: vi.fn().mockResolvedValue([{ id: OFFICE_A }, { id: OFFICE_B }]),
   };
 
-  const commerceSummary = {
-    countTodayOrdersAcrossOffices: vi.fn().mockResolvedValue(11),
-  };
-
   const membership =
     options.membershipFound === false
       ? null
@@ -70,16 +66,15 @@ function makeUseCase(options: {
       findActiveTenantMembership: vi.fn().mockResolvedValue(membership),
       findActiveTenantMembershipById: vi.fn().mockResolvedValue(membership),
     },
-    commerceSummary,
   );
 
-  return { useCase, tenancyRepo, commerceSummary };
+  return { useCase, tenancyRepo };
 }
 
 describe('GetTenantSummaryUseCase', () => {
   describe('happy paths', () => {
-    it('returns all summary counts when caller holds all read permissions', async () => {
-      const { useCase, commerceSummary } = makeUseCase({
+    it('returns all tenant summary counts when caller holds all read permissions (without office numbers)', async () => {
+      const { useCase } = makeUseCase({
         tenantPerms: [
           PERMISSIONS.OFFICE_READ,
           PERMISSIONS.TENANT_MEMBER_READ,
@@ -98,15 +93,12 @@ describe('GetTenantSummaryUseCase', () => {
         officeCount: 3,
         memberCount: 7,
         pendingInvitations: 2,
-        todayOrders: 11,
       });
-      expect(commerceSummary.countTodayOrdersAcrossOffices).toHaveBeenCalledWith(
-        expect.objectContaining({ tenantId: TENANT_ID, officeIds: [OFFICE_A, OFFICE_B] }),
-      );
+      expect('todayOrders' in res).toBe(false);
     });
 
-    it('scopes todayOrders to only assigned offices holding order.read when tenant role lacks it', async () => {
-      const { useCase, commerceSummary, tenancyRepo } = makeUseCase({
+    it('never reads office assignments or office business numbers in tenant summary', async () => {
+      const { useCase, tenancyRepo } = makeUseCase({
         tenantPerms: [],
         officeAssignments: [
           { officeId: OFFICE_A, permissions: [PERMISSIONS.OFFICE_COMMERCE_ORDER_READ] },
@@ -116,18 +108,15 @@ describe('GetTenantSummaryUseCase', () => {
 
       const res = await useCase.execute({ actor: UNIVERSAL_ACTOR, tenantId: TENANT_ID });
 
-      expect(res).toEqual({ timeZone: 'Asia/Dhaka', todayOrders: 11 });
+      expect(res).toEqual({ timeZone: 'Asia/Dhaka' });
       expect(tenancyRepo.countActiveOfficesByTenant).not.toHaveBeenCalled();
       expect(tenancyRepo.countActiveMembershipsByTenant).not.toHaveBeenCalled();
-      expect(commerceSummary.countTodayOrdersAcrossOffices).toHaveBeenCalledWith(
-        expect.objectContaining({ tenantId: TENANT_ID, officeIds: [OFFICE_A] }),
-      );
     });
   });
 
   describe('edge cases', () => {
     it('omits unauthorized fields and skips their queries', async () => {
-      const { useCase, tenancyRepo, commerceSummary } = makeUseCase({
+      const { useCase, tenancyRepo } = makeUseCase({
         tenantPerms: [PERMISSIONS.OFFICE_READ],
       });
 
@@ -139,7 +128,6 @@ describe('GetTenantSummaryUseCase', () => {
       expect('todayOrders' in res).toBe(false);
       expect(tenancyRepo.countActiveMembershipsByTenant).not.toHaveBeenCalled();
       expect(tenancyRepo.countPendingInvitationsByTenant).not.toHaveBeenCalled();
-      expect(commerceSummary.countTodayOrdersAcrossOffices).not.toHaveBeenCalled();
     });
   });
 

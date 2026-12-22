@@ -1,5 +1,5 @@
 interface StatusBadgeProps {
-  readonly value: string;
+  readonly value: string | null;
   readonly testId?: string;
   readonly className?: string;
 }
@@ -104,6 +104,11 @@ const STATUS_BADGES: Record<string, BadgeStyle> = {
     container:
       'border-[#ddd6fe] bg-[#f5f3ff] text-[#6d28d9] dark:border-[rgba(124,58,237,0.4)] dark:bg-[rgba(124,58,237,0.2)] dark:text-[#c4b5fd]',
   },
+  office_owner: {
+    kind: 'role',
+    container:
+      'border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e] dark:border-[rgba(13,148,136,0.4)] dark:bg-[rgba(13,148,136,0.2)] dark:text-[#5eead4]',
+  },
   office_manager: {
     kind: 'role',
     container:
@@ -131,7 +136,8 @@ const STATUS_BADGES: Record<string, BadgeStyle> = {
 };
 
 export function StatusBadge({ value, testId, className }: StatusBadgeProps) {
-  const style = STATUS_BADGES[value.toLowerCase()];
+  const displayValue = value ?? 'No role';
+  const style = STATUS_BADGES[displayValue.toLowerCase()];
 
   if (style?.kind === 'status') {
     return (
@@ -140,7 +146,7 @@ export function StatusBadge({ value, testId, className }: StatusBadgeProps) {
         className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11.5px] leading-none font-medium ${style.container}${className ? ` ${className}` : ''}`}
       >
         <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} aria-hidden="true" />
-        <span>{value}</span>
+        <span>{displayValue}</span>
       </span>
     );
   }
@@ -154,7 +160,7 @@ export function StatusBadge({ value, testId, className }: StatusBadgeProps) {
       data-testid={testId}
       className={`inline-flex items-center rounded-[4px] border px-2 py-0.5 text-[11px] font-semibold tracking-tight ${roleContainer}${className ? ` ${className}` : ''}`}
     >
-      {value}
+      {displayValue}
     </span>
   );
 }

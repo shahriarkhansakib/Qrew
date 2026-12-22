@@ -16,7 +16,8 @@ import type { FieldDefinitionRepositoryPort, OfficeRef } from '../../commerce/in
 import type { FilesRepositoryPort } from '../domain/files.js';
 import {
   actorAuditMetadata,
-  type FilesOfficeDecision,
+  actorScopeType,
+  type FileStagesActor,
   toRequiredFieldDto,
   toStageDto,
   toTransitionDto,
@@ -36,7 +37,7 @@ function stageNotFound(): NotFoundError {
 export class GetFileWorkflowUseCase {
   constructor(private readonly files: FilesRepositoryPort) {}
 
-  async execute(input: { readonly decision: FilesOfficeDecision }): Promise<FileWorkflowDto> {
+  async execute(input: { readonly decision: FileStagesActor }): Promise<FileWorkflowDto> {
     const scope = input.decision.scope;
     const [stages, transitions, requiredFields] = await Promise.all([
       this.files.listActiveStages(scope),
@@ -55,7 +56,7 @@ export class CreateFileStageUseCase {
   constructor(private readonly deps: FileStagesUseCaseDeps) {}
 
   async execute(input: {
-    readonly decision: FilesOfficeDecision;
+    readonly decision: FileStagesActor;
     readonly request: CreateFileStageRequest;
   }): Promise<FileStageDto> {
     const { decision, request } = input;
@@ -77,7 +78,7 @@ export class CreateFileStageUseCase {
           actorUserId: decision.actorUserId,
           tenantId: decision.scope.tenantId,
           officeId: decision.scope.officeId,
-          scopeType: 'office',
+          scopeType: actorScopeType(decision),
           action: 'office.ops.file.stage.create',
           targetType: 'file_stage',
           targetId: created.id,
@@ -95,7 +96,7 @@ export class UpdateFileStageUseCase {
   constructor(private readonly deps: FileStagesUseCaseDeps) {}
 
   async execute(input: {
-    readonly decision: FilesOfficeDecision;
+    readonly decision: FileStagesActor;
     readonly stageId: string;
     readonly request: UpdateFileStageRequest;
   }): Promise<FileStageDto> {
@@ -110,7 +111,7 @@ export class UpdateFileStageUseCase {
           actorUserId: decision.actorUserId,
           tenantId: decision.scope.tenantId,
           officeId: decision.scope.officeId,
-          scopeType: 'office',
+          scopeType: actorScopeType(decision),
           action: 'office.ops.file.stage.update',
           targetType: 'file_stage',
           targetId: updated.id,
@@ -128,7 +129,7 @@ export class ReorderFileStagesUseCase {
   constructor(private readonly deps: FileStagesUseCaseDeps) {}
 
   async execute(input: {
-    readonly decision: FilesOfficeDecision;
+    readonly decision: FileStagesActor;
     readonly request: ReorderFileStagesRequest;
   }): Promise<FileStageDto[]> {
     const { decision, request } = input;
@@ -149,7 +150,7 @@ export class ReorderFileStagesUseCase {
           actorUserId: decision.actorUserId,
           tenantId: decision.scope.tenantId,
           officeId: decision.scope.officeId,
-          scopeType: 'office',
+          scopeType: actorScopeType(decision),
           action: 'office.ops.file.stage.reorder',
           targetType: 'file_workflow',
           targetId: decision.scope.officeId,
@@ -167,7 +168,7 @@ export class RetireFileStageUseCase {
   constructor(private readonly deps: FileStagesUseCaseDeps) {}
 
   async execute(input: {
-    readonly decision: FilesOfficeDecision;
+    readonly decision: FileStagesActor;
     readonly stageId: string;
   }): Promise<FileStageDto> {
     const { decision, stageId } = input;
@@ -193,7 +194,7 @@ export class RetireFileStageUseCase {
           actorUserId: decision.actorUserId,
           tenantId: decision.scope.tenantId,
           officeId: decision.scope.officeId,
-          scopeType: 'office',
+          scopeType: actorScopeType(decision),
           action: 'office.ops.file.stage.retire',
           targetType: 'file_stage',
           targetId: updated.id,
@@ -211,7 +212,7 @@ export class ReplaceFileStageTransitionsUseCase {
   constructor(private readonly deps: FileStagesUseCaseDeps) {}
 
   async execute(input: {
-    readonly decision: FilesOfficeDecision;
+    readonly decision: FileStagesActor;
     readonly request: ReplaceFileStageTransitionsRequest;
   }): Promise<FileStageTransitionDto[]> {
     const { decision, request } = input;
@@ -241,7 +242,7 @@ export class ReplaceFileStageTransitionsUseCase {
           actorUserId: decision.actorUserId,
           tenantId: decision.scope.tenantId,
           officeId: decision.scope.officeId,
-          scopeType: 'office',
+          scopeType: actorScopeType(decision),
           action: 'office.ops.file.transitions.replace',
           targetType: 'file_workflow',
           targetId: decision.scope.officeId,
@@ -259,7 +260,7 @@ export class SetStageRequiredFieldsUseCase {
   constructor(private readonly deps: FileStagesUseCaseDeps) {}
 
   async execute(input: {
-    readonly decision: FilesOfficeDecision;
+    readonly decision: FileStagesActor;
     readonly stageId: string;
     readonly request: SetStageRequiredFieldsRequest;
   }): Promise<FileStageRequiredFieldDto[]> {
@@ -297,7 +298,7 @@ export class SetStageRequiredFieldsUseCase {
           actorUserId: decision.actorUserId,
           tenantId: decision.scope.tenantId,
           officeId: decision.scope.officeId,
-          scopeType: 'office',
+          scopeType: actorScopeType(decision),
           action: 'office.ops.file.stage.required_fields.set',
           targetType: 'file_stage',
           targetId: stageId,

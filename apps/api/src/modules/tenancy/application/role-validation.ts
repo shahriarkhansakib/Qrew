@@ -48,6 +48,17 @@ export async function resolveEligibleOfficeRole(input: {
   return role;
 }
 
+export function assertNotBuiltInOwnerRole(
+  role: Pick<RoleWithPermissionsRecord, 'key' | 'isSystem'>,
+): void {
+  if (role.isSystem && (role.key === 'office_owner' || role.key === 'tenant_owner')) {
+    throw new ForbiddenError(
+      'OWNER_ROLE_ASSIGNMENT_FORBIDDEN',
+      `Cannot assign built-in owner role '${role.key}' through this route; use dedicated ownership routes`,
+    );
+  }
+}
+
 /**
  * Ensures an office-scoped actor cannot assign or attach an office role carrying permissions
  * that exceed the actor's own active tenant + office permissions (including attached custom roles).
@@ -63,7 +74,7 @@ export async function assertActorCanDelegateOfficeRole(input: {
   readonly targetRole: RoleWithPermissionsRecord;
   readonly tx?: TransactionContext;
 }): Promise<void> {
-  if (input.actorRoleKey === 'tenant_owner' || input.actorRoleKey === 'tenant_admin') {
+  if (input.actorRoleKey === 'office_owner') {
     return;
   }
 
@@ -87,14 +98,14 @@ export async function assertActorCanDelegateOfficeRole(input: {
   }
 
   const roleIds = [
-    officeAccess.tenantRoleId,
-    ...(officeAccess.tenantAdditionalRoleIds ?? []),
     ...(officeAccess.officeRoleId ? [officeAccess.officeRoleId] : []),
     ...(officeAccess.officeAdditionalRoleIds ?? []),
   ];
   const rolesById = await input.authzRepo.findRolesWithPermissionsByIds(roleIds, input.tx);
-  const tenantPrimaryKey = rolesById.get(officeAccess.tenantRoleId)?.key;
-  if (tenantPrimaryKey === 'tenant_owner' || tenantPrimaryKey === 'tenant_admin') {
+  if (
+    officeAccess.officeRoleId &&
+    rolesById.get(officeAccess.officeRoleId)?.key === 'office_owner'
+  ) {
     return;
   }
 
@@ -150,9 +161,12 @@ export async function assertActorCanDelegateTenantRole(input: {
     throw new ForbiddenError('FORBIDDEN', 'You do not have active access to this tenant');
   }
 
-  const roleIds = [membership.roleId, ...(membership.additionalRoleIds ?? [])];
+  const roleIds = [
+    ...(membership.roleId ? [membership.roleId] : []),
+    ...(membership.additionalRoleIds ?? []),
+  ];
   const rolesById = await input.authzRepo.findRolesWithPermissionsByIds(roleIds, input.tx);
-  if (rolesById.get(membership.roleId)?.key === 'tenant_owner') {
+  if (membership.roleId && rolesById.get(membership.roleId)?.key === 'tenant_owner') {
     return;
   }
 
