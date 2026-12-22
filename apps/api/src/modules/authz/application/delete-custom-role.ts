@@ -1,13 +1,8 @@
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../../shared/errors.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
-import type {
-  AuthorizationDecision,
-  AuthzRepositoryPort,
-  OfficeId,
-  RoleTenantContextPort,
-  TenantId,
-} from '../domain/policy.js';
+import type { AuthzRepositoryPort, RoleTenantContextPort } from '../domain/policy.js';
+import { isPlatformRoleActor, type RoleActor } from './role-actor.js';
 
 export class DeleteCustomRoleUseCase {
   constructor(
@@ -17,13 +12,7 @@ export class DeleteCustomRoleUseCase {
     private readonly auditLog: AuditLogPort,
   ) {}
 
-  async execute(input: {
-    readonly decision: AuthorizationDecision<
-      | { readonly kind: 'tenant'; readonly tenantId: TenantId }
-      | { readonly kind: 'office'; readonly tenantId: TenantId; readonly officeId: OfficeId }
-    >;
-    readonly roleId: string;
-  }): Promise<void> {
+  async execute(input: { readonly decision: RoleActor; readonly roleId: string }): Promise<void> {
     const tenantId = input.decision.scope.tenantId;
 
     await this.unitOfWork.execute(async (tx) => {
@@ -64,7 +53,11 @@ export class DeleteCustomRoleUseCase {
           actorUserId: input.decision.actorUserId,
           tenantId,
           officeId: existing.officeId,
-          scopeType: existing.officeId ? 'office' : 'tenant',
+          scopeType: isPlatformRoleActor(input.decision)
+            ? 'platform'
+            : existing.officeId
+              ? 'office'
+              : 'tenant',
           action: 'role.deleted',
           targetType: 'role',
           targetId: existing.id,

@@ -2,14 +2,15 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ForbiddenError, NotFoundError } from '../../../shared/errors.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type {
-  AuthorizationDecision,
   AuthzRepositoryPort,
-  OfficeId,
   RoleWithPermissionsRecord,
-  TenantId,
   TenantScopeMembershipLookupPort,
 } from '../domain/policy.js';
-import { validateAndResolveCustomRolePermissions } from './custom-role-validation.js';
+import {
+  resolveEligibleCustomRolePermissions,
+  validateAndResolveCustomRolePermissions,
+} from './custom-role-validation.js';
+import { isPlatformRoleActor, type RoleActor } from './role-actor.js';
 
 export class UpdateCustomRoleUseCase {
   constructor(
@@ -20,10 +21,7 @@ export class UpdateCustomRoleUseCase {
   ) {}
 
   async execute(input: {
-    readonly decision: AuthorizationDecision<
-      | { readonly kind: 'tenant'; readonly tenantId: TenantId }
-      | { readonly kind: 'office'; readonly tenantId: TenantId; readonly officeId: OfficeId }
-    >;
+    readonly decision: RoleActor;
     readonly roleId: string;
     readonly name?: string;
     readonly permissions?: readonly string[];
@@ -49,11 +47,14 @@ export class UpdateCustomRoleUseCase {
       throw new ForbiddenError('SYSTEM_ROLE_IMMUTABLE', 'System roles cannot be modified');
     }
 
-    const validatedPermissions =
-      input.permissions !== undefined
-        ? await validateAndResolveCustomRolePermissions({
+    let validatedPermissions: readonly string[] | undefined;
+    if (input.permissions !== undefined) {
+      const roleScopeType = existing.scopeType as 'tenant' | 'office';
+      validatedPermissions = isPlatformRoleActor(input.decision)
+        ? resolveEligibleCustomRolePermissions(input.permissions, roleScopeType)
+        : await validateAndResolveCustomRolePermissions({
             requestedPermissions: input.permissions,
-            roleScopeType: existing.scopeType as 'tenant' | 'office',
+            roleScopeType,
             actorUserId: input.decision.actorUserId,
             actorMembershipId: input.decision.actorMembershipId,
             actorRoleKey: input.decision.roleKey,
@@ -64,8 +65,8 @@ export class UpdateCustomRoleUseCase {
                 : (existing.officeId ?? undefined),
             authzRepo: this.authzRepo,
             membershipLookup: this.membershipLookup,
-          })
-        : undefined;
+          });
+    }
 
     return this.unitOfWork.execute(async (tx) => {
       const updated = await this.authzRepo.updateCustomRole(
@@ -82,7 +83,11 @@ export class UpdateCustomRoleUseCase {
           actorUserId: input.decision.actorUserId,
           tenantId,
           officeId: existing.officeId,
-          scopeType: existing.officeId ? 'office' : 'tenant',
+          scopeType: isPlatformRoleActor(input.decision)
+            ? 'platform'
+            : existing.officeId
+              ? 'office'
+              : 'tenant',
           action: 'role.updated',
           targetType: 'role',
           targetId: updated.id,
