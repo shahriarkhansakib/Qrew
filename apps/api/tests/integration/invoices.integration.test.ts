@@ -12,7 +12,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asOfficeId, asTenantId, type Permission } from '../../src/modules/authz/index.js';
 import { auditLogs } from '../../src/modules/authz/infrastructure/schema.js';
-import { customers } from '../../src/modules/commerce/infrastructure/schema.js';
+import { customers, officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import {
   invoices,
   invoiceTemplates,
@@ -158,6 +158,9 @@ describe('draft invoices API', () => {
     const offices: string[] = [];
     for (const slug of ['north', 'south', 'closed']) {
       const office = await tenancyRepo.insertOffice({ tenantId: tenant.id, name: slug, slug });
+      await harness.container.db
+        .insert(officeSettings)
+        .values({ tenantId: tenant.id, officeId: office.id, currency: 'BDT' });
       offices.push(office.id);
       if (slug !== 'closed') {
         await officeModuleRepo.enableModule({

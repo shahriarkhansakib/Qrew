@@ -55,6 +55,7 @@ import {
   GetOfficeSettingsUseCase,
   GetOfficeSummaryUseCase,
   GetOrderUseCase,
+  GetPlatformOfficeCurrencyUseCase,
   GetProductUseCase,
   GetStorefrontCatalogUseCase,
   GetStorefrontProductUseCase,
@@ -78,6 +79,7 @@ import {
   type TurnstileVerifierPort,
   UpdateCustomerUseCase,
   UpdateFieldDefinitionUseCase,
+  UpdateOfficeCurrencyUseCase,
   UpdateOrderStatusUseCase,
   UpdateProductImageUseCase,
   UpdateProductUseCase,
@@ -257,6 +259,7 @@ import type { AppEnv } from '../shared/env.js';
 import { createNoopErrorTracker, type ErrorTracker } from '../shared/error-tracker.js';
 import { type AppLogger, createLogger } from '../shared/logger.js';
 import { createObjectStorage, type ObjectStoragePort } from '../shared/object-storage-port.js';
+import { DrizzleOfficeCurrencyRelabelAdapter } from './office-currency-relabel-adapter.js';
 
 export interface ContainerOverrides {
   readonly emailPort?: EmailOutboundPort;
@@ -372,6 +375,8 @@ export interface AppContainer {
   readonly updateFieldDefinition: UpdateFieldDefinitionUseCase;
   readonly retireFieldDefinition: RetireFieldDefinitionUseCase;
   readonly getOfficeSettings: GetOfficeSettingsUseCase;
+  readonly getPlatformOfficeCurrency: GetPlatformOfficeCurrencyUseCase;
+  readonly updateOfficeCurrency: UpdateOfficeCurrencyUseCase;
   readonly listCustomers: ListCustomersUseCase;
   readonly getCustomer: GetCustomerUseCase;
   readonly createCustomer: CreateCustomerUseCase;
@@ -827,7 +832,23 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   };
-  const getOfficeSettings = new GetOfficeSettingsUseCase(officeSettingsRepo);
+  const getOfficeSettings = new GetOfficeSettingsUseCase(
+    officeSettingsRepo,
+    authorizationEngine,
+    tenancyRepo,
+  );
+  const officeCurrencyRelabelAdapter = new DrizzleOfficeCurrencyRelabelAdapter(db);
+  const getPlatformOfficeCurrency = new GetPlatformOfficeCurrencyUseCase(
+    officeModuleRepo,
+    officeSettingsRepo,
+  );
+  const updateOfficeCurrency = new UpdateOfficeCurrencyUseCase(
+    officeModuleRepo,
+    officeSettingsRepo,
+    officeCurrencyRelabelAdapter,
+    unitOfWork,
+    auditLog,
+  );
   const analyticsRepo = new DrizzleCommerceAnalyticsRepository(db);
   const getCommerceAnalytics = new GetCommerceAnalyticsUseCase(analyticsRepo);
   const listCustomers = new ListCustomersUseCase(customerDeps);
@@ -1244,6 +1265,8 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     updateFieldDefinition,
     retireFieldDefinition,
     getOfficeSettings,
+    getPlatformOfficeCurrency,
+    updateOfficeCurrency,
     listCustomers,
     getCustomer,
     createCustomer,

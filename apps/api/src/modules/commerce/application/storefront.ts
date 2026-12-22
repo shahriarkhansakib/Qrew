@@ -26,7 +26,6 @@ import type {
   OfficeSettingsRepositoryPort,
 } from '../domain/commerce.js';
 import type { CustomerRepositoryPort } from '../domain/customers.js';
-import { DEFAULT_CURRENCY } from '../domain/orders.js';
 import type { ProductImageRepositoryPort } from '../domain/product-images.js';
 import { productNotFound } from '../domain/products.js';
 import {
@@ -40,6 +39,7 @@ import {
   storefrontOriginForbidden,
   type TurnstileVerifierPort,
 } from '../domain/storefront.js';
+import { officeSettingsNotFound } from './office-settings.js';
 import { type CreateOrderUseCase, orderActorMetadata, type StorefrontActor } from './orders.js';
 import { type ImageView, imagesByProduct, productImageViews } from './product-image-views.js';
 
@@ -103,7 +103,11 @@ async function currencyOf(
   deps: StorefrontUseCaseDeps,
   { channel }: StorefrontContext,
 ): Promise<string> {
-  return (await deps.officeSettings.findCurrency(channel)) ?? DEFAULT_CURRENCY;
+  const currency = await deps.officeSettings.findCurrency(channel);
+  if (!currency) {
+    throw officeSettingsNotFound();
+  }
+  return currency;
 }
 
 /** The office's product fields that anyone may read. */

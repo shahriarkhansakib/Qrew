@@ -14,7 +14,13 @@ export {
   UpdateFieldDefinitionUseCase,
 } from './application/field-definitions.js';
 export { ListOfficeModulesUseCase } from './application/office-modules.js';
-export { GetOfficeSettingsUseCase } from './application/office-settings.js';
+export {
+  type CurrencyChangeActor,
+  GetOfficeSettingsUseCase,
+  GetPlatformOfficeCurrencyUseCase,
+  officeSettingsNotFound,
+  UpdateOfficeCurrencyUseCase,
+} from './application/office-settings.js';
 export { GetOfficeSummaryUseCase } from './application/office-summary.js';
 export {
   CancelOrderUseCase,
@@ -77,6 +83,7 @@ export type {
   CommerceSummaryRepositoryPort,
   FieldDefinitionRecord,
   FieldDefinitionRepositoryPort,
+  OfficeCurrencyRelabelPort,
   OfficeOrderSummary,
   OfficeRef,
   OfficeSettingsRepositoryPort,
@@ -89,7 +96,6 @@ export {
   validateCustomFields,
 } from './domain/custom-fields.js';
 export type { CustomerRecord, CustomerRepositoryPort } from './domain/customers.js';
-export { DEFAULT_CURRENCY } from './domain/orders.js';
 export type {
   StoreDirectoryPort,
   StorefrontChannelRecord,
@@ -99,6 +105,7 @@ export { createAnalyticsRouter } from './http/analytics-routes.js';
 export { createCustomerRouter } from './http/customer-routes.js';
 export { createOrderRouter } from './http/order-routes.js';
 export { createPlatformFieldRouter } from './http/platform-field-routes.js';
+export { createPlatformSettingsRouter } from './http/platform-settings-routes.js';
 export { createProductImageRouter } from './http/product-image-routes.js';
 export { createProductRouter } from './http/product-routes.js';
 export { createRequireGrantedModule } from './http/require-module-middleware.js';

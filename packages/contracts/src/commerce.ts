@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { UuidV7Schema } from './common.js';
+import { Iso4217CurrencyCodeSchema } from './currency.js';
 import { OfficeModuleKeySchema } from './modules.js';
 
 export const OfficeModuleStateDtoSchema = z.object({
@@ -22,10 +23,17 @@ export const OfficeModulesDtoSchema = z.object({
 export type OfficeModulesDto = z.infer<typeof OfficeModulesDtoSchema>;
 
 export const CommerceOfficeSettingsDtoSchema = z.object({
-  /** ISO 4217 code of the office's money. Set when the office is created, never changed. */
-  currency: z.string().regex(/^[A-Z]{3}$/),
+  /** ISO 4217 code of the office's money. */
+  currency: Iso4217CurrencyCodeSchema,
+  /** Number of decimal places (minor-unit exponent) of `currency` (e.g. 2 for BDT/USD, 0 for JPY). */
+  minorUnits: z.number().int().min(0).max(4),
 });
 export type CommerceOfficeSettingsDto = z.infer<typeof CommerceOfficeSettingsDtoSchema>;
+
+export const UpdateOfficeCurrencyRequestSchema = z.strictObject({
+  currency: Iso4217CurrencyCodeSchema,
+});
+export type UpdateOfficeCurrencyRequest = z.infer<typeof UpdateOfficeCurrencyRequestSchema>;
 
 export const CustomFieldEntitySchema = z.enum(['product', 'variant', 'customer', 'file']);
 export type CustomFieldEntity = z.infer<typeof CustomFieldEntitySchema>;
