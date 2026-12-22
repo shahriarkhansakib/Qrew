@@ -3,6 +3,7 @@ import type { InvoiceDto, IssueInvoiceRequest, VoidInvoiceRequest } from '@qrew/
 import { AppError, ConflictError, ValidationError } from '../../../shared/errors.js';
 import { getTodayDateString } from '../../../shared/timezone.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
+import { loadInvoiceFile } from './invoice-file.js';
 import { takeInvoiceNumber } from './invoice-numbers.js';
 import {
   assertVersion,
@@ -80,24 +81,21 @@ export class IssueInvoiceUseCase {
         ]);
       }
       assertDueDate(issueDate, invoice.dueDate);
+      const file = await loadInvoiceFile(deps, decision, invoice, tx);
       /* Locks the client, so the balance and the printed values cannot move under the issue. */
       const client = await readClient(deps, decision, invoice.clientId, { choosing: false, tx });
       const dated = { ...invoice, issueDate };
       /* Refuse before a number is taken; it is taken last. */
-      requireComputed(compute(dated, client));
+      requireComputed(compute(dated, client, file?.values));
 
       const template = await deps.templates.findTemplate(decision.scope, invoice.templateId, tx);
       if (!template) throw new Error('An invoice has no template');
       /* The numbering service works in UTC, so it gets the issue date and not the clock. */
-      const issuedNumber = await takeInvoiceNumber(
-        deps,
-        decision.scope,
-        template,
-        'issued',
-        tx,
-        new Date(`${issueDate}T00:00:00Z`),
-      );
-      const computed = requireComputed(compute({ ...dated, issuedNumber }, client));
+      const issuedNumber = await takeInvoiceNumber(deps, decision.scope, template, 'issued', tx, {
+        now: new Date(`${issueDate}T00:00:00Z`),
+        fileNo: file?.record.displayNumber,
+      });
+      const computed = requireComputed(compute({ ...dated, issuedNumber }, client, file?.values));
       requireTotalNotNegative(computed.totalMinor);
 
       const saved = await deps.invoices.updateInvoice(
@@ -165,10 +163,11 @@ export class VoidInvoiceUseCase {
         });
       }
       assertVersion(invoice, request.lockVersion);
+      const file = await loadInvoiceFile(deps, decision, invoice, tx);
       const client = await readClient(deps, decision, invoice.clientId, { choosing: false, tx });
 
       /* A draft gets its snapshot now, so what its VOID copy prints is frozen too. */
-      const computed = invoice.computedSnapshot ?? compute(invoice, client).computed;
+      const computed = invoice.computedSnapshot ?? compute(invoice, client, file?.values).computed;
       const saved = await deps.invoices.updateInvoice(
         decision.scope,
         invoiceId,

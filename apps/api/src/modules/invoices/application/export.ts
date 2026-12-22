@@ -1,5 +1,6 @@
 /** The PDF of an invoice: its snapshot, or for a draft what it computes to now. */
 import { AppError } from '../../../shared/errors.js';
+import { loadInvoiceFile } from './invoice-file.js';
 import {
   compute,
   type InvoiceOfficeDecision,
@@ -48,8 +49,9 @@ export class ExportInvoicePdfUseCase {
           exposeMessage: true,
         });
       }
+      const file = await loadInvoiceFile(deps, decision, invoice);
       const client = await readClient(deps, decision, invoice.clientId, { choosing: false });
-      computed = requireComputed(compute(invoice, client));
+      computed = requireComputed(compute(invoice, client, file?.values));
     }
 
     const meta = await renderMeta(deps, decision, invoice, computed, revisionNo);

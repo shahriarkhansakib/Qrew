@@ -24,6 +24,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { generateId } from '../../../shared/id.js';
 import { customers } from '../../commerce/infrastructure/schema.js';
+import { opsFiles } from '../../files/infrastructure/schema.js';
 import { offices } from '../../tenancy/infrastructure/schema.js';
 
 const kind = () => text('kind', { enum: ['general', 'file', 'order'] }).notNull();
@@ -113,6 +114,8 @@ export const invoices = pgTable(
     templateId: uuid('template_id').notNull(),
     /** The pinned version; the foreign key proves it belongs to `template_id`. */
     templateVersionId: uuid('template_version_id').notNull(),
+    /** The ops file a `file` invoice is for. */
+    fileId: uuid('file_id'),
     status: text('status', { enum: ['draft', 'issued', 'void'] })
       .notNull()
       .default('draft'),
@@ -170,12 +173,19 @@ export const invoices = pgTable(
       columns: [t.tenantId, t.officeId, t.clientId],
       foreignColumns: [customers.tenantId, customers.officeId, customers.id],
     }).onDelete('restrict'),
+    foreignKey({
+      name: 'invoices_file_fk',
+      columns: [t.tenantId, t.officeId, t.fileId],
+      foreignColumns: [opsFiles.tenantId, opsFiles.officeId, opsFiles.id],
+    }).onDelete('restrict'),
     unique('invoices_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
     uniqueIndex('invoices_office_draft_number_uq').on(t.officeId, t.draftNumber),
     uniqueIndex('invoices_office_issued_number_uq').on(t.officeId, t.issuedNumber),
     index('invoices_client_idx').on(t.officeId, t.clientId, t.id),
     index('invoices_template_idx').on(t.officeId, t.templateId, t.id),
+    index('invoices_file_idx').on(t.officeId, t.fileId, t.id),
     check('invoices_kind_check', sql`${t.kind} IN ('general', 'file', 'order')`),
+    check('invoices_file_check', sql`(${t.kind} = 'file') = (${t.fileId} IS NOT NULL)`),
     check('invoices_status_check', sql`${t.status} IN ('draft', 'issued', 'void')`),
     check('invoices_recipient_check', sql`${t.clientId} IS NULL OR ${t.recipientName} IS NULL`),
     check(

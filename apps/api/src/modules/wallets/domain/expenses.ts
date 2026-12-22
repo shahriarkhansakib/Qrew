@@ -65,7 +65,13 @@ export interface ExpenseTotalsPort {
     office: OfficeRef,
     fileId: string,
     range?: DateRange,
+    tx?: TransactionContext,
   ): Promise<readonly CategoryTotal[]>;
+  /** Archived ones too: a known token with no expense counts as `0`. */
+  listCategories(
+    office: OfficeRef,
+    tx?: TransactionContext,
+  ): Promise<readonly ExpenseCategoryRecord[]>;
 }
 
 export interface ExpenseRepositoryPort extends ExpenseTotalsPort {
@@ -80,7 +86,6 @@ export interface ExpenseRepositoryPort extends ExpenseTotalsPort {
     id: string,
     tx?: TransactionContext,
   ): Promise<ExpenseCategoryRecord | null>;
-  listCategories(office: OfficeRef): Promise<readonly ExpenseCategoryRecord[]>;
   /** Null when the token is taken. */
   updateCategory(
     office: OfficeRef,

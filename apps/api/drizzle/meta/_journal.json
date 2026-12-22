@@ -253,6 +253,13 @@
       "when": 1797909676119,
       "tag": "0035_chunky_the_hunter",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797920226388,
+      "tag": "0036_chilly_logan",
+      "breakpoints": true
     }
   ]
 }

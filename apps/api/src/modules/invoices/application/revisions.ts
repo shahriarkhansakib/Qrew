@@ -12,12 +12,13 @@ import type {
   PreviewInvoiceRevisionRequest,
 } from '@qrew/contracts';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
-import { PERMISSIONS } from '../../authz/index.js';
 import type { CustomerRecord } from '../../commerce/index.js';
 import { classifyInvoiceChanges } from '../domain/changes.js';
-import { frozenClient } from '../domain/compute.js';
+import { frozenValues } from '../domain/compute.js';
+import type { InvoiceFile } from '../domain/file-values.js';
 import type { InvoiceRecord, InvoiceRevisionRecord } from '../domain/invoices.js';
 import { describeDifferences, describeMoves } from '../domain/upgrade.js';
+import { loadInvoiceFile } from './invoice-file.js';
 import {
   applyRequest,
   assertVersion,
@@ -33,6 +34,7 @@ import {
   toDto,
 } from './invoices.js';
 import { officeToday, postToLedger } from './issue.js';
+import { invoicePermission } from './kind-permissions.js';
 import { assertDueDate, requireComputed, requireTotalNotNegative } from './rules.js';
 
 function assertIssued(invoice: InvoiceRecord): void {
@@ -72,7 +74,7 @@ async function authorizeRevision(
   const changes = classifyInvoiceChanges(stored.document, applyRevision(stored, request).document);
   for (const change of changes) {
     if (change === 'values') continue;
-    await demand(requirePermission, PERMISSIONS.OFFICE_INVOICE_GENERAL_REVISE_STRUCTURE);
+    await demand(requirePermission, invoicePermission(stored.kind, 'reviseStructure'));
     await demand(requirePermission, CHANGE_PERMISSIONS[change]);
   }
   return changes;
@@ -82,12 +84,35 @@ function computeRevision(
   stored: InvoiceRecord,
   request: PreviewInvoiceRevisionRequest,
   client: CustomerRecord | null,
+  file: InvoiceFile | null,
 ) {
   const next = applyRevision(stored, request);
   const frozen = request.refreshHeader
     ? undefined
-    : frozenClient(stored.document, next.document, printedOf(stored));
-  return { next, result: compute(next, client, frozen) };
+    : frozenValues(stored.document, next.document, printedOf(stored));
+  return { next, result: compute(next, client, file, frozen) };
+}
+
+/** The expense totals that would change; a cell or a row shows the rest. */
+function expenseDifferences(
+  stored: InvoiceRecord,
+  computed: ComputedInvoice | null,
+): InvoiceDifference[] {
+  const before = printedOf(stored).expenseValues ?? {};
+  return Object.entries(computed?.expenseValues ?? {}).flatMap(([token, after]) =>
+    before[token] === undefined || before[token] === after
+      ? []
+      : [
+          {
+            kind: 'changed' as const,
+            target: 'field' as const,
+            id: null,
+            label: token,
+            before: before[token],
+            after,
+          },
+        ],
+  );
 }
 
 /** What a revision can edit, besides what it prints. */
@@ -151,8 +176,9 @@ export class PreviewInvoiceRevisionUseCase {
     assertIssued(stored);
     assertVersion(stored, request.lockVersion);
     await authorizeRevision(stored, request, input.requirePermission);
+    const file = await loadInvoiceFile(this.deps, decision, stored);
     const client = await readClient(this.deps, decision, stored.clientId, { choosing: false });
-    const { next, result } = computeRevision(stored, request, client);
+    const { next, result } = computeRevision(stored, request, client, file?.values ?? null);
     const before = {
       document: stored.document,
       headerValues: stored.headerValues,
@@ -169,6 +195,7 @@ export class PreviewInvoiceRevisionUseCase {
         ...describeDifferences(before, after),
         ...describeMoves(before, after),
         ...fieldDifferences(stored, next, result.computed),
+        ...expenseDifferences(stored, result.computed),
       ],
     };
   }
@@ -199,8 +226,9 @@ export class CreateInvoiceRevisionUseCase {
       const stored = await readInvoice(deps, decision, invoiceId, tx);
       assertIssued(stored);
       assertVersion(stored, request.lockVersion);
+      const file = await loadInvoiceFile(deps, decision, stored, tx);
       const client = await readClient(deps, decision, stored.clientId, { choosing: false, tx });
-      const { next, result } = computeRevision(stored, request, client);
+      const { next, result } = computeRevision(stored, request, client, file?.values ?? null);
       const computed = requireComputed(result);
       requireTotalNotNegative(computed.totalMinor);
       /* The snapshot was read back from JSON, so compare like with like. */
