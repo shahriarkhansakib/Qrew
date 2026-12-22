@@ -399,7 +399,9 @@ export function TenantWorkspace({ initialContext }: TenantWorkspaceProps) {
             >
               {context.actorKind === 'universal_user'
                 ? 'Universal Account Session'
-                : 'Tenant-Local Member Session'}
+                : membership.accountType === 'universal'
+                  ? 'Company Sign-In Session'
+                  : 'Tenant-Local Member Session'}
             </div>
           </div>
         </div>

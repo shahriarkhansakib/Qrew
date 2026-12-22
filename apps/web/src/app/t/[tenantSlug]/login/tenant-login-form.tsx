@@ -1,6 +1,10 @@
 'use client';
 
-import type { TenantPortalAccessContextDto, TenantPortalSummaryDto } from '@qrew/contracts';
+import type {
+  TenantMemberLoginResponseDto,
+  TenantPortalAccessContextDto,
+  TenantPortalSummaryDto,
+} from '@qrew/contracts';
 import { Building2, MapPin, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -68,8 +72,45 @@ export function TenantLoginForm({ tenant, showDemoCredentials }: TenantLoginForm
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [codeStep, setCodeStep] = useState(false);
+  const [code, setCode] = useState('');
+  const [useBackupCode, setUseBackupCode] = useState(false);
 
   const demoMembers = showDemoCredentials ? (PORTAL_DEMO_MEMBERS[tenant.slug] ?? []) : [];
+
+  function enterWorkspace(context: TenantPortalAccessContextDto) {
+    router.push(context.defaultRedirectPath);
+    router.refresh();
+  }
+
+  async function handleCodeSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setErrorMessage(null);
+
+    try {
+      const res = await fetch(`/api/v1/t/${encodeURIComponent(tenant.slug)}/auth/two-factor`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          code: code.trim(),
+          method: useBackupCode ? 'backup_code' : 'totp',
+        }),
+      });
+
+      if (!res.ok) {
+        setErrorMessage(await readApiErrorMessage(res, 'Invalid verification code'));
+        return;
+      }
+
+      enterWorkspace((await res.json()) as TenantPortalAccessContextDto);
+    } catch {
+      setErrorMessage('Network error while verifying the code');
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function performLogin(targetEmail: string, targetPassword: string) {
     setSubmitting(true);
@@ -91,9 +132,14 @@ export function TenantLoginForm({ tenant, showDemoCredentials }: TenantLoginForm
         return;
       }
 
-      const context = (await res.json()) as TenantPortalAccessContextDto;
-      router.push(context.defaultRedirectPath);
-      router.refresh();
+      const body = (await res.json()) as TenantMemberLoginResponseDto;
+      if ('twoFactorRequired' in body) {
+        setCode('');
+        setUseBackupCode(false);
+        setCodeStep(true);
+        return;
+      }
+      enterWorkspace(body);
     } catch {
       setErrorMessage('Network error while signing in to tenant workspace');
     } finally {
@@ -109,10 +155,10 @@ export function TenantLoginForm({ tenant, showDemoCredentials }: TenantLoginForm
   return (
     <AuthShell
       title={`Sign in to ${tenant.name}`}
-      subtitle={`Access your team workspace at /t/${tenant.slug} using your organization member credentials.`}
+      subtitle={`Access your team workspace at /t/${tenant.slug} with your email and password.`}
       asideBadge={`${tenant.name} · Sub-Platform`}
-      asideHeadline="Dedicated Tenant Member Portal"
-      asideCopy="Member accounts on this sub-platform are scoped strictly to this organization and its assigned regional offices."
+      asideHeadline="Company Sign-In"
+      asideCopy="Signing in here opens this organization and its offices only."
       domainBadge={`url: qrew.org/t/${tenant.slug}`}
     >
       <div className="space-y-5">
@@ -132,61 +178,119 @@ export function TenantLoginForm({ tenant, showDemoCredentials }: TenantLoginForm
           />
         ) : null}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="tenant-login-email" className="qrew-label">
-              Member email
-            </label>
-            <input
-              id="tenant-login-email"
-              name="email"
-              type="email"
-              required
-              autoComplete="email"
-              data-testid="tenant-login-email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="member@company.com"
-              className="qrew-input"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="tenant-login-password" className="qrew-label">
-                Password
+        {codeStep ? (
+          <form onSubmit={handleCodeSubmit} className="space-y-4">
+            <p className="text-xs text-[var(--text-muted)]">
+              {useBackupCode
+                ? 'Enter one of your backup recovery codes to continue.'
+                : 'Enter the 6-digit code from your authenticator app to continue.'}
+            </p>
+            <div className="space-y-1.5">
+              <label htmlFor="tenant-login-code" className="qrew-label">
+                {useBackupCode ? 'Backup recovery code' : 'Authenticator code'}
               </label>
-              <Link
-                href={`/t/${tenant.slug}/forgot-password`}
-                data-testid="tenant-forgot-password-link"
-                className="text-xs font-medium text-[var(--text-link)] hover:underline"
-              >
-                Forgot password?
-              </Link>
+              <input
+                id="tenant-login-code"
+                name="code"
+                type="text"
+                required
+                autoComplete="one-time-code"
+                data-testid="tenant-login-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                className="qrew-input font-mono tracking-widest"
+              />
             </div>
-            <PasswordInput
-              id="tenant-login-password"
-              name="password"
-              required
-              autoComplete="current-password"
-              testId="tenant-login-password"
-              value={password}
-              onChange={setPassword}
-              placeholder="Enter your password"
-            />
-          </div>
+            <button
+              type="submit"
+              disabled={submitting}
+              data-testid="tenant-login-code-submit"
+              className="qrew-btn-primary w-full"
+            >
+              {submitting ? 'Verifying...' : 'Verify and sign in'}
+            </button>
+            <div className="flex flex-wrap justify-between gap-2">
+              <button
+                type="button"
+                className="qrew-btn-compact"
+                onClick={() => {
+                  setUseBackupCode(!useBackupCode);
+                  setCode('');
+                  setErrorMessage(null);
+                }}
+              >
+                {useBackupCode ? 'Use authenticator code' : 'Use a backup code'}
+              </button>
+              <button
+                type="button"
+                className="qrew-btn-compact"
+                onClick={() => {
+                  setCodeStep(false);
+                  setPassword('');
+                  setErrorMessage(null);
+                }}
+              >
+                Start over
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="tenant-login-email" className="qrew-label">
+                Email
+              </label>
+              <input
+                id="tenant-login-email"
+                name="email"
+                type="email"
+                required
+                autoComplete="email"
+                data-testid="tenant-login-email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="member@company.com"
+                className="qrew-input"
+              />
+            </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            data-testid="tenant-login-submit"
-            className="qrew-btn-primary w-full"
-          >
-            {submitting ? 'Signing in...' : `Sign in to ${tenant.name}`}
-          </button>
-        </form>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="tenant-login-password" className="qrew-label">
+                  Password
+                </label>
+                <Link
+                  href={`/t/${tenant.slug}/forgot-password`}
+                  data-testid="tenant-forgot-password-link"
+                  className="text-xs font-medium text-[var(--text-link)] hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
+              <PasswordInput
+                id="tenant-login-password"
+                name="password"
+                required
+                autoComplete="current-password"
+                testId="tenant-login-password"
+                value={password}
+                onChange={setPassword}
+                placeholder="Enter your password"
+              />
+            </div>
 
-        {demoMembers.length > 0 ? (
+            <button
+              type="submit"
+              disabled={submitting}
+              data-testid="tenant-login-submit"
+              className="qrew-btn-primary w-full"
+            >
+              {submitting ? 'Signing in...' : `Sign in to ${tenant.name}`}
+            </button>
+          </form>
+        )}
+
+        {!codeStep && demoMembers.length > 0 ? (
           <div className="qrew-nested-surface space-y-2.5 p-3.5">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
               <Sparkles className="h-3.5 w-3.5 text-[var(--text-link)]" aria-hidden="true" />
@@ -244,7 +348,7 @@ export function TenantLoginForm({ tenant, showDemoCredentials }: TenantLoginForm
         ) : null}
 
         <div className="border-t border-[var(--border-subtle)] pt-4 text-center text-xs text-[var(--text-muted)]">
-          Tenant owner or universal platform user?{' '}
+          Use Google to sign in?{' '}
           <Link href="/login" className="font-semibold text-[var(--text-link)] hover:underline">
             Sign in on Qrew Main Platform
           </Link>

@@ -10,6 +10,8 @@ import type {
   PasswordHasherPort,
   SessionResolverPort,
 } from '../modules/authn/index.js';
+import { asUserId } from '../modules/authn/index.js';
+import { BetterAuthAccountCredentials } from '../modules/authn/infrastructure/account-credentials.js';
 import {
   type BetterAuthInstance,
   BetterAuthPasswordHasher,
@@ -205,6 +207,7 @@ import {
   GetTenantPortalSummaryUseCase,
   GetTenantSummaryUseCase,
   ListAccessibleOfficesUseCase,
+  ListAssignableOfficeRolesUseCase,
   ListInvitationsUseCase,
   ListOfficeMembersUseCase,
   ListOfficesUseCase,
@@ -217,6 +220,7 @@ import {
   ResetMemberPasswordUseCase,
   ResolveTenantPortalAccessContextUseCase,
   RevokeInvitationUseCase,
+  StartMemberSessionUseCase,
   TransferOfficeOwnershipUseCase,
   TransferTenantOwnershipUseCase,
   UpdateMemberRoleUseCase,
@@ -229,6 +233,7 @@ import {
   UpdatePlatformOfficeModulesUseCase,
   UpdatePlatformTenantModulesUseCase,
   UpdateTenantLabelsUseCase,
+  VerifyMemberTwoFactorUseCase,
 } from '../modules/tenancy/index.js';
 import { CompositeActorSessionResolver } from '../modules/tenancy/infrastructure/member-session.js';
 import { DrizzleModuleConfigRepository } from '../modules/tenancy/infrastructure/module-config-repository.js';
@@ -344,6 +349,7 @@ export interface AppContainer {
   readonly getOfficeDetail: GetOfficeDetailUseCase;
   readonly updateOffice: UpdateOfficeUseCase;
   readonly addTenantMemberToOffice: AddTenantMemberToOfficeUseCase;
+  readonly listAssignableOfficeRoles: ListAssignableOfficeRolesUseCase;
   readonly transferOfficeOwnership: TransferOfficeOwnershipUseCase;
   readonly assignOfficeOwner: AssignOfficeOwnerUseCase;
   readonly createInvitation: CreateInvitationUseCase;
@@ -353,6 +359,7 @@ export interface AppContainer {
   readonly previewTenantInvitation: PreviewTenantInvitationUseCase;
   readonly acceptTenantInvitation: AcceptTenantInvitationUseCase;
   readonly memberLogin: MemberLoginUseCase;
+  readonly verifyMemberTwoFactor: VerifyMemberTwoFactorUseCase;
   readonly memberLogout: MemberLogoutUseCase;
   readonly requestMemberPasswordReset: RequestMemberPasswordResetUseCase;
   readonly resetMemberPassword: ResetMemberPasswordUseCase;
@@ -518,6 +525,12 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     logger,
     enableRateLimit: overrides.enableRateLimit,
     passwordHasher: overrides.passwordHasher,
+    onAccountProfileChanged: ({ userId, name, email }) =>
+      tenancyRepo.syncMembershipProfile(asUserId(userId), { name, email }),
+    onAccountPasswordChanged: async (userId) => {
+      await tenancyRepo.deleteMemberSessionsForUser(asUserId(userId));
+      await tenancyRepo.expireMemberPasswordResetsForUser(asUserId(userId));
+    },
   });
 
   const sessionResolver = new BetterAuthSessionResolver(auth);
@@ -525,7 +538,12 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const userDirectory = new DrizzleAuthUserDirectory(db);
   const authzRepo = new DrizzleAuthzRepository(db);
   const tenancyRepo = new DrizzleTenancyRepository(db);
-  const actorSessionResolver = new CompositeActorSessionResolver(sessionResolver, tenancyRepo);
+  const actorSessionResolver = new CompositeActorSessionResolver(
+    sessionResolver,
+    tenancyRepo,
+    authzRepo,
+  );
+  const accountCredentials = new BetterAuthAccountCredentials(auth, db);
 
   const officeModuleRepo = new DrizzleOfficeModuleRepository(db);
 
@@ -1096,6 +1114,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   );
+  const listAssignableOfficeRoles = new ListAssignableOfficeRolesUseCase(tenancyRepo, authzRepo);
   const addTenantMemberToOffice = new AddTenantMemberToOfficeUseCase(
     tenancyRepo,
     authzRepo,
@@ -1128,22 +1147,38 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     authzRepo,
     authorizationEngine,
   );
-  const memberLogin = new MemberLoginUseCase(
+  const startMemberSession = new StartMemberSessionUseCase(
     tenancyRepo,
-    passwordHasher,
     resolvePortalAccessContext,
     unitOfWork,
     auditLog,
   );
+  const memberLogin = new MemberLoginUseCase(
+    tenancyRepo,
+    authzRepo,
+    accountCredentials,
+    passwordHasher,
+    startMemberSession,
+  );
+  const verifyMemberTwoFactor = new VerifyMemberTwoFactorUseCase(
+    tenancyRepo,
+    authzRepo,
+    accountCredentials,
+    startMemberSession,
+  );
   const memberLogout = new MemberLogoutUseCase(tenancyRepo);
   const requestMemberPasswordReset = new RequestMemberPasswordResetUseCase(
     tenancyRepo,
+    authzRepo,
+    accountCredentials,
     unitOfWork,
     emailPort,
     env.WEB_PUBLIC_ORIGIN,
   );
   const resetMemberPassword = new ResetMemberPasswordUseCase(
     tenancyRepo,
+    authzRepo,
+    accountCredentials,
     passwordHasher,
     unitOfWork,
     auditLog,
@@ -1272,6 +1307,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     getOfficeDetail,
     updateOffice,
     addTenantMemberToOffice,
+    listAssignableOfficeRoles,
     transferOfficeOwnership,
     assignOfficeOwner,
     createInvitation,
@@ -1283,6 +1319,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     memberLogin,
     memberLogout,
     requestMemberPasswordReset,
+    verifyMemberTwoFactor,
     resetMemberPassword,
     resolvePortalAccessContext,
     listTenantMembers,

@@ -97,6 +97,15 @@ export const OfficeOwnershipResponseDtoSchema = z.object({
 
 export type OfficeOwnershipResponseDto = z.infer<typeof OfficeOwnershipResponseDtoSchema>;
 
+/** A role the tenant side can give in one office, for the add-to-office picker. */
+export const AssignableOfficeRoleDtoSchema = z.object({
+  id: UuidV7Schema,
+  key: z.string(),
+  name: z.string(),
+});
+
+export type AssignableOfficeRoleDto = z.infer<typeof AssignableOfficeRoleDtoSchema>;
+
 export const AddTenantMemberToOfficeRequestSchema = z.object({
   membershipId: UuidV7Schema,
   roleId: UuidV7Schema,
@@ -298,6 +307,20 @@ export const TenantPortalAccessContextDtoSchema = z.object({
 });
 
 export type TenantPortalAccessContextDto = z.infer<typeof TenantPortalAccessContextDtoSchema>;
+
+export const TenantMemberLoginResponseDtoSchema = z.union([
+  z.object({ twoFactorRequired: z.literal(true) }),
+  TenantPortalAccessContextDtoSchema,
+]);
+
+export type TenantMemberLoginResponseDto = z.infer<typeof TenantMemberLoginResponseDtoSchema>;
+
+export const TenantMemberTwoFactorRequestSchema = z.object({
+  code: z.string().trim().min(6).max(32),
+  method: z.enum(['totp', 'backup_code']).default('totp'),
+});
+
+export type TenantMemberTwoFactorRequest = z.infer<typeof TenantMemberTwoFactorRequestSchema>;
 
 export const OfficeAssignmentDtoSchema = z.object({
   id: UuidV7Schema,
