@@ -406,7 +406,7 @@ test('enforces sub-platform login, office scope, forgot/reset password, ownershi
     await managerPage.getByTestId('tenant-login-password').fill(newManagerPassword);
     await managerPage.getByTestId('tenant-login-submit').click();
     await expect(managerPage).toHaveURL(new RegExp(`/t/${tenantSlug}/offices/[^/]+$`));
-    await expect(managerPage.getByTestId('active-office-role')).toHaveText('office_manager');
+    await expect(managerPage.getByTestId('active-office-role')).toHaveText('office-manager');
 
     // Ownership transfer: Owner promotes tenant-local Teammate -> universal platform user created automatically
     await ownerPage.reload();
