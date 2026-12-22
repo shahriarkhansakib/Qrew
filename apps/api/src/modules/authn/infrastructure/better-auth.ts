@@ -55,6 +55,8 @@ export interface CreateBetterAuthDeps {
    * container's `passwordHasher`. Unset everywhere else, which keeps Better Auth's default.
    */
   readonly passwordHasher?: PasswordHasherPort;
+  /** Whether an origin is an active client address (ADR-0012). */
+  readonly isClientOrigin?: (origin: string) => Promise<boolean>;
   /** Runs after an account's row changes, so copies of its name and email can follow. */
   readonly onAccountProfileChanged?: (profile: {
     readonly userId: string;
@@ -65,6 +67,30 @@ export interface CreateBetterAuthDeps {
   readonly onAccountPasswordChanged?: (userId: string) => Promise<void>;
 }
 
+function originOf(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    return new URL(value).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The origins a request names that could be client addresses. Only these are looked up, so the
+ * trusted list never holds more than what this request needs. Callback URLs count because a link
+ * opened from an email sends no `Origin`.
+ */
+function namedOrigins(request: Request): string[] {
+  const query = new URL(request.url).searchParams;
+  const named = [
+    request.headers.get('origin'),
+    request.headers.get('referer'),
+    query.get('callbackURL'),
+  ].map(originOf);
+  return [...new Set(named.filter((origin): origin is string => origin !== null))];
+}
+
 export function createBetterAuth(deps: CreateBetterAuthDeps) {
   const { db, env, emailPort, logger, passwordHasher } = deps;
 
@@ -72,7 +98,61 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
     appName: 'Qrew',
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
-    trustedOrigins: [env.WEB_PUBLIC_ORIGIN, env.API_INTERNAL_URL],
+    // Fixed origins plus active client addresses; never a wildcard.
+    trustedOrigins: async (request) => {
+      const trusted = [env.WEB_PUBLIC_ORIGIN, env.API_INTERNAL_URL];
+      if (!request || !deps.isClientOrigin) return trusted;
+      for (const origin of namedOrigins(request)) {
+        if (!trusted.includes(origin) && (await deps.isClientOrigin(origin))) trusted.push(origin);
+      }
+      return trusted;
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        const own = [env.WEB_PUBLIC_ORIGIN, env.API_INTERNAL_URL].map(originOf);
+
+        // The reset link carries its token to `redirectTo`, and anyone may ask for a link for any
+        // account. So a client address, which its owner or whoever holds its DNS controls, must
+        // not be named there. Judged on the URL alone, so it says nothing about the email.
+        if (ctx.path === '/request-password-reset') {
+          const redirectTo: unknown = ctx.body?.redirectTo;
+          if (typeof redirectTo !== 'string') return;
+          let target: string | null = null;
+          try {
+            target = new URL(redirectTo, env.WEB_PUBLIC_ORIGIN).origin;
+          } catch {}
+          if (!target || !own.includes(target)) {
+            throw new APIError('FORBIDDEN', {
+              code: 'INVALID_REDIRECT_URL',
+              message: 'A password reset cannot redirect to this address',
+            });
+          }
+          return;
+        }
+
+        // Google sign-in is for Qrew's own address only: its callback would pass through it.
+        if (ctx.path !== '/sign-in/social' && ctx.path !== '/link-social') return;
+        const sent = ctx.headers?.get('origin') ?? ctx.headers?.get('referer');
+        if (!sent) return;
+        const origin = originOf(sent);
+        if (!origin || !own.includes(origin)) {
+          throw new APIError('FORBIDDEN', {
+            code: 'GOOGLE_SIGN_IN_UNAVAILABLE',
+            message: 'Google sign-in is not available on this address',
+          });
+        }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        const returned = ctx.context.returned;
+        if (ctx.path !== '/change-password' || returned instanceof APIError) {
+          return;
+        }
+        const userId = (returned as { user?: { id?: string } } | undefined)?.user?.id;
+        if (userId) {
+          await deps.onAccountPasswordChanged?.(userId);
+        }
+      }),
+    },
     database: drizzleAdapter(db, {
       provider: 'pg',
       schema: {
@@ -165,18 +245,6 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
           },
         },
       },
-    },
-    hooks: {
-      after: createAuthMiddleware(async (ctx) => {
-        const returned = ctx.context.returned;
-        if (ctx.path !== '/change-password' || returned instanceof APIError) {
-          return;
-        }
-        const userId = (returned as { user?: { id?: string } } | undefined)?.user?.id;
-        if (userId) {
-          await deps.onAccountPasswordChanged?.(userId);
-        }
-      }),
     },
     socialProviders:
       env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
