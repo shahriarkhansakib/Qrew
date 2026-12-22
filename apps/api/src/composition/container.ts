@@ -10,6 +10,8 @@ import type {
   PasswordHasherPort,
   SessionResolverPort,
 } from '../modules/authn/index.js';
+import { asUserId } from '../modules/authn/index.js';
+import { BetterAuthAccountCredentials } from '../modules/authn/infrastructure/account-credentials.js';
 import {
   type BetterAuthInstance,
   BetterAuthPasswordHasher,
@@ -57,6 +59,7 @@ import {
   GetOfficeSettingsUseCase,
   GetOfficeSummaryUseCase,
   GetOrderUseCase,
+  GetPlatformOfficeCurrencyUseCase,
   GetProductUseCase,
   GetStorefrontCatalogUseCase,
   GetStorefrontProductUseCase,
@@ -80,6 +83,7 @@ import {
   type TurnstileVerifierPort,
   UpdateCustomerUseCase,
   UpdateFieldDefinitionUseCase,
+  UpdateOfficeCurrencyUseCase,
   UpdateOrderStatusUseCase,
   UpdateProductImageUseCase,
   UpdateProductUseCase,
@@ -218,6 +222,7 @@ import {
   ResetMemberPasswordUseCase,
   ResolveTenantPortalAccessContextUseCase,
   RevokeInvitationUseCase,
+  StartMemberSessionUseCase,
   TransferOfficeOwnershipUseCase,
   TransferTenantOwnershipUseCase,
   UpdateMemberRoleUseCase,
@@ -230,6 +235,7 @@ import {
   UpdatePlatformOfficeModulesUseCase,
   UpdatePlatformTenantModulesUseCase,
   UpdateTenantLabelsUseCase,
+  VerifyMemberTwoFactorUseCase,
 } from '../modules/tenancy/index.js';
 import { DrizzleClientDomainRepository } from '../modules/tenancy/infrastructure/client-domain-repository.js';
 import { DnsHttpsDomainProbe } from '../modules/tenancy/infrastructure/domain-probe.js';
@@ -241,36 +247,50 @@ import {
   AdjustWalletUseCase,
   ApproveRequisitionUseCase,
   ArchiveExpenseCategoryUseCase,
+  ConfirmReceiptUseCase,
   CreateExpenseCategoryUseCase,
   CreateExpenseUseCase,
   CreateRequisitionUseCase,
   CreateWalletUseCase,
+  DeleteReceiptUseCase,
   DisburseRequisitionUseCase,
   GetExpenseTotalsUseCase,
+  GetReceiptLinkUseCase,
   GetWalletStatementUseCase,
   GetWalletUseCase,
   ListExpenseCategoriesUseCase,
   ListExpensesUseCase,
+  ListReceiptsUseCase,
   ListRequisitionsUseCase,
   ListWalletsUseCase,
   RejectRequisitionUseCase,
+  RequestReceiptUploadUseCase,
   SettleWalletUseCase,
   UpdateExpenseCategoryUseCase,
   VoidExpenseUseCase,
   WalletLedger,
 } from '../modules/wallets/index.js';
 import { DrizzleExpenseRepository } from '../modules/wallets/infrastructure/expense-repository.js';
+import { DrizzleReceiptRepository } from '../modules/wallets/infrastructure/receipt-repository.js';
 import { DrizzleWalletRepository } from '../modules/wallets/infrastructure/wallet-repository.js';
 import { createEmailPort, type EmailOutboundPort } from '../shared/email-port.js';
 import type { AppEnv } from '../shared/env.js';
 import { createNoopErrorTracker, type ErrorTracker } from '../shared/error-tracker.js';
 import { type AppLogger, createLogger } from '../shared/logger.js';
-import { createObjectStorage, type ObjectStoragePort } from '../shared/object-storage-port.js';
+import {
+  createObjectStorage,
+  createPrivateObjectStorage,
+  type ObjectStoragePort,
+  type PrivateObjectStoragePort,
+} from '../shared/object-storage-port.js';
+import { DrizzleOfficeCurrencyRelabelAdapter } from './office-currency-relabel-adapter.js';
 
 export interface ContainerOverrides {
   readonly emailPort?: EmailOutboundPort;
   /** `null` runs without object storage, as an unset `R2_*` does. */
   readonly objectStorage?: ObjectStoragePort | null;
+  /** `null` runs without private storage, as an unset `R2_PRIVATE_BUCKET` does. */
+  readonly privateStorage?: PrivateObjectStoragePort | null;
   readonly enableRateLimit?: boolean;
   readonly defaultRequirePlatformMfa?: boolean;
   readonly turnstile?: TurnstileVerifierPort;
@@ -346,6 +366,7 @@ export interface AppContainer {
   readonly previewTenantInvitation: PreviewTenantInvitationUseCase;
   readonly acceptTenantInvitation: AcceptTenantInvitationUseCase;
   readonly memberLogin: MemberLoginUseCase;
+  readonly verifyMemberTwoFactor: VerifyMemberTwoFactorUseCase;
   readonly memberLogout: MemberLogoutUseCase;
   readonly requestMemberPasswordReset: RequestMemberPasswordResetUseCase;
   readonly resetMemberPassword: ResetMemberPasswordUseCase;
@@ -389,6 +410,8 @@ export interface AppContainer {
   readonly updateFieldDefinition: UpdateFieldDefinitionUseCase;
   readonly retireFieldDefinition: RetireFieldDefinitionUseCase;
   readonly getOfficeSettings: GetOfficeSettingsUseCase;
+  readonly getPlatformOfficeCurrency: GetPlatformOfficeCurrencyUseCase;
+  readonly updateOfficeCurrency: UpdateOfficeCurrencyUseCase;
   readonly listCustomers: ListCustomersUseCase;
   readonly getCustomer: GetCustomerUseCase;
   readonly createCustomer: CreateCustomerUseCase;
@@ -460,6 +483,13 @@ export interface AppContainer {
     readonly rejectRequisition: RejectRequisitionUseCase;
     readonly disburseRequisition: DisburseRequisitionUseCase;
   };
+  readonly receipts: {
+    readonly requestUpload: RequestReceiptUploadUseCase;
+    readonly confirmReceipt: ConfirmReceiptUseCase;
+    readonly listReceipts: ListReceiptsUseCase;
+    readonly getReceiptLink: GetReceiptLinkUseCase;
+    readonly deleteReceipt: DeleteReceiptUseCase;
+  };
   readonly expenses: {
     readonly createCategory: CreateExpenseCategoryUseCase;
     readonly listCategories: ListExpenseCategoriesUseCase;
@@ -506,6 +536,12 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     logger,
     enableRateLimit: overrides.enableRateLimit,
     passwordHasher: overrides.passwordHasher,
+    onAccountProfileChanged: ({ userId, name, email }) =>
+      tenancyRepo.syncMembershipProfile(asUserId(userId), { name, email }),
+    onAccountPasswordChanged: async (userId) => {
+      await tenancyRepo.deleteMemberSessionsForUser(asUserId(userId));
+      await tenancyRepo.expireMemberPasswordResetsForUser(asUserId(userId));
+    },
   });
 
   const sessionResolver = new BetterAuthSessionResolver(auth);
@@ -513,7 +549,12 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const userDirectory = new DrizzleAuthUserDirectory(db);
   const authzRepo = new DrizzleAuthzRepository(db);
   const tenancyRepo = new DrizzleTenancyRepository(db);
-  const actorSessionResolver = new CompositeActorSessionResolver(sessionResolver, tenancyRepo);
+  const actorSessionResolver = new CompositeActorSessionResolver(
+    sessionResolver,
+    tenancyRepo,
+    authzRepo,
+  );
+  const accountCredentials = new BetterAuthAccountCredentials(auth, db);
 
   const officeModuleRepo = new DrizzleOfficeModuleRepository(db);
   const clientDomains = new ClientDomainService({
@@ -776,6 +817,24 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     voidExpense: new VoidExpenseUseCase(expenseDeps),
     getExpenseTotals: new GetExpenseTotalsUseCase(expenseDeps),
   };
+  const receiptDeps = {
+    expenses: expenseRepo,
+    receipts: new DrizzleReceiptRepository(db),
+    storage:
+      overrides.privateStorage === undefined
+        ? createPrivateObjectStorage(env)
+        : overrides.privateStorage,
+    unitOfWork,
+    auditLog,
+    logger,
+  };
+  const receiptUseCases = {
+    requestUpload: new RequestReceiptUploadUseCase(receiptDeps),
+    confirmReceipt: new ConfirmReceiptUseCase(receiptDeps),
+    listReceipts: new ListReceiptsUseCase(receiptDeps),
+    getReceiptLink: new GetReceiptLinkUseCase(receiptDeps),
+    deleteReceipt: new DeleteReceiptUseCase(receiptDeps),
+  };
   const orderRepo = new DrizzleOrderRepository(db);
   const customerRepo = new DrizzleCustomerRepository(db);
   const ledgerRepo = new DrizzleLedgerRepository(db);
@@ -869,7 +928,23 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   };
-  const getOfficeSettings = new GetOfficeSettingsUseCase(officeSettingsRepo);
+  const getOfficeSettings = new GetOfficeSettingsUseCase(
+    officeSettingsRepo,
+    authorizationEngine,
+    tenancyRepo,
+  );
+  const officeCurrencyRelabelAdapter = new DrizzleOfficeCurrencyRelabelAdapter(db);
+  const getPlatformOfficeCurrency = new GetPlatformOfficeCurrencyUseCase(
+    officeModuleRepo,
+    officeSettingsRepo,
+  );
+  const updateOfficeCurrency = new UpdateOfficeCurrencyUseCase(
+    officeModuleRepo,
+    officeSettingsRepo,
+    officeCurrencyRelabelAdapter,
+    unitOfWork,
+    auditLog,
+  );
   const analyticsRepo = new DrizzleCommerceAnalyticsRepository(db);
   const getCommerceAnalytics = new GetCommerceAnalyticsUseCase(analyticsRepo);
   const listCustomers = new ListCustomersUseCase(customerDeps);
@@ -1094,22 +1169,38 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     authzRepo,
     authorizationEngine,
   );
-  const memberLogin = new MemberLoginUseCase(
+  const startMemberSession = new StartMemberSessionUseCase(
     tenancyRepo,
-    passwordHasher,
     resolvePortalAccessContext,
     unitOfWork,
     auditLog,
   );
+  const memberLogin = new MemberLoginUseCase(
+    tenancyRepo,
+    authzRepo,
+    accountCredentials,
+    passwordHasher,
+    startMemberSession,
+  );
+  const verifyMemberTwoFactor = new VerifyMemberTwoFactorUseCase(
+    tenancyRepo,
+    authzRepo,
+    accountCredentials,
+    startMemberSession,
+  );
   const memberLogout = new MemberLogoutUseCase(tenancyRepo);
   const requestMemberPasswordReset = new RequestMemberPasswordResetUseCase(
     tenancyRepo,
+    authzRepo,
+    accountCredentials,
     unitOfWork,
     emailPort,
     env.WEB_PUBLIC_ORIGIN,
   );
   const resetMemberPassword = new ResetMemberPasswordUseCase(
     tenancyRepo,
+    authzRepo,
+    accountCredentials,
     passwordHasher,
     unitOfWork,
     auditLog,
@@ -1251,6 +1342,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     memberLogin,
     memberLogout,
     requestMemberPasswordReset,
+    verifyMemberTwoFactor,
     resetMemberPassword,
     resolvePortalAccessContext,
     listTenantMembers,
@@ -1292,6 +1384,8 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     updateFieldDefinition,
     retireFieldDefinition,
     getOfficeSettings,
+    getPlatformOfficeCurrency,
+    updateOfficeCurrency,
     listCustomers,
     getCustomer,
     createCustomer,
@@ -1358,6 +1452,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     invoices: invoiceUseCases,
     wallets: walletUseCases,
     expenses: expenseUseCases,
+    receipts: receiptUseCases,
     close: async () => {
       try {
         await errorTracker.close();

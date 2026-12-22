@@ -45,7 +45,7 @@ export const CurrencyCodeSchema = z
 export const CreateOfficeRequestSchema = z.object({
   name: z.string().trim().min(2).max(120),
   slug: SlugSchema,
-  /** Omitted: the currency of the tenant's first office that has one. Cannot be changed later. */
+  /** @deprecated Accepted and ignored until shahriarkhansakib/wiring.qrew#273 is merged; new offices always start with BDT. */
   currency: CurrencyCodeSchema.optional(),
 });
 
@@ -298,6 +298,20 @@ export const TenantPortalAccessContextDtoSchema = z.object({
 });
 
 export type TenantPortalAccessContextDto = z.infer<typeof TenantPortalAccessContextDtoSchema>;
+
+export const TenantMemberLoginResponseDtoSchema = z.union([
+  z.object({ twoFactorRequired: z.literal(true) }),
+  TenantPortalAccessContextDtoSchema,
+]);
+
+export type TenantMemberLoginResponseDto = z.infer<typeof TenantMemberLoginResponseDtoSchema>;
+
+export const TenantMemberTwoFactorRequestSchema = z.object({
+  code: z.string().trim().min(6).max(32),
+  method: z.enum(['totp', 'backup_code']).default('totp'),
+});
+
+export type TenantMemberTwoFactorRequest = z.infer<typeof TenantMemberTwoFactorRequestSchema>;
 
 export const OfficeAssignmentDtoSchema = z.object({
   id: UuidV7Schema,

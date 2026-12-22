@@ -30,6 +30,7 @@ import {
   createCustomerRouter,
   createOrderRouter,
   createPlatformFieldRouter,
+  createPlatformSettingsRouter,
   createProductImageRouter,
   createProductRouter,
   createRequireGrantedModule,
@@ -58,6 +59,7 @@ import {
 import {
   createExpenseRouter,
   createPlatformExpenseCategoryRouter,
+  createReceiptRouter,
   createWalletRouter,
 } from './modules/wallets/index.js';
 import { AppError, BadRequestError, PayloadTooLargeError } from './shared/errors.js';
@@ -421,6 +423,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       previewTenantInvitation: container.previewTenantInvitation,
       acceptTenantInvitation: container.acceptTenantInvitation,
       memberLogin: container.memberLogin,
+      verifyMemberTwoFactor: container.verifyMemberTwoFactor,
       memberLogout: container.memberLogout,
       requestMemberPasswordReset: container.requestMemberPasswordReset,
       resetMemberPassword: container.resetMemberPassword,
@@ -546,8 +549,6 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     '/',
     createSettingsRouter({
       actorSessionResolver: container.actorSessionResolver,
-      authorizationEngine: container.authorizationEngine,
-      officeModuleRepo: container.officeModuleRepo,
       getOfficeSettings: container.getOfficeSettings,
     }),
   );
@@ -599,6 +600,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
   };
   app.route('/', createWalletRouter({ ...walletGuardDeps, ...container.wallets }));
   app.route('/', createExpenseRouter({ ...walletGuardDeps, ...container.expenses }));
+  app.route('/', createReceiptRouter({ ...walletGuardDeps, ...container.receipts }));
   app.route(
     '/',
     createAnalyticsRouter({
@@ -656,6 +658,15 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       createFieldDefinition: container.createFieldDefinition,
       updateFieldDefinition: container.updateFieldDefinition,
       retireFieldDefinition: container.retireFieldDefinition,
+    }),
+  );
+  app.route(
+    '/',
+    createPlatformSettingsRouter({
+      sessionResolver: container.sessionResolver,
+      authorizationEngine: container.authorizationEngine,
+      getPlatformOfficeCurrency: container.getPlatformOfficeCurrency,
+      updateOfficeCurrency: container.updateOfficeCurrency,
     }),
   );
   app.route(

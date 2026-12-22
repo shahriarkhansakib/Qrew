@@ -63,11 +63,11 @@ export function ResetPasswordForm({ tenant, token }: ResetPasswordFormProps) {
 
   return (
     <AuthShell
-      title="Set a new member password"
+      title="Set a new password"
       subtitle={`Choose a new password for your ${tenant.name} workspace account (/t/${tenant.slug}).`}
       asideBadge={`${tenant.name} · Password Reset`}
-      asideHeadline="Update Your Tenant Password"
-      asideCopy="Resetting your password immediately revokes any earlier active member sessions in this organization."
+      asideHeadline="Update Your Password"
+      asideCopy="Resetting your password signs out your earlier sessions. A Qrew account has one password everywhere."
       domainBadge={`url: qrew.org/t/${tenant.slug}/reset-password`}
     >
       <div className="space-y-5">
@@ -86,7 +86,7 @@ export function ResetPasswordForm({ tenant, token }: ResetPasswordFormProps) {
             <AlertBanner
               tone="success"
               testId="reset-password-success"
-              message="Your member password has been updated. You can now sign in with your new password."
+              message="Your password has been updated. You can now sign in with your new password."
             />
             <Link
               href={`/t/${tenant.slug}/login`}

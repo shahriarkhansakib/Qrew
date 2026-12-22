@@ -113,6 +113,8 @@ const EnvShape = z.object({
     (value) => (value === '' ? undefined : value),
     z.string().url().optional(),
   ),
+  /** A second bucket with no public access, for private files. Unset, receipt routes answer 503. */
+  R2_PRIVATE_BUCKET: optionalValue,
   /** Optional Sentry DSN; error tracking is disabled unless set. */
   SENTRY_DSN: z.preprocess(
     (value) => (value === '' ? undefined : value),
@@ -159,8 +161,16 @@ const EnvSchema = EnvShape.superRefine((env, ctx) => {
   } else if (env.SMTP_USER || env.SMTP_PASSWORD) {
     required.push('SMTP_USER', 'SMTP_PASSWORD');
   }
-  if (R2_KEYS.some((key) => env[key])) {
+  if (env.R2_PRIVATE_BUCKET || R2_KEYS.some((key) => env[key])) {
     required.push(...R2_KEYS);
+  }
+  // The image bucket is publicly readable.
+  if (env.R2_PRIVATE_BUCKET && env.R2_PRIVATE_BUCKET === env.R2_BUCKET) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['R2_PRIVATE_BUCKET'],
+      message: 'R2_PRIVATE_BUCKET must differ from R2_BUCKET',
+    });
   }
   for (const key of required) {
     if (!env[key]) {

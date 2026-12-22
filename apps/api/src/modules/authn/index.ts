@@ -1,4 +1,6 @@
 export {
+  type AccountCredentials,
+  type AccountCredentialsPort,
   type AuthenticatedIdentity,
   type AuthUserLookupPort,
   type AuthUserSummary,
@@ -7,6 +9,7 @@ export {
   type PasswordHasherPort,
   type SessionId,
   type SessionResolverPort,
+  type TwoFactorMethod,
   type UserId,
 } from './domain/identity.js';
 export { type AuthnEnvVariables, createRequireAuthMiddleware } from './http/auth-middleware.js';

@@ -9,7 +9,11 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId, PERMISSIONS } from '../../src/modules/authz/index.js';
-import { customers, orders } from '../../src/modules/commerce/infrastructure/schema.js';
+import {
+  customers,
+  officeSettings,
+  orders,
+} from '../../src/modules/commerce/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
@@ -86,6 +90,10 @@ describe('Commerce analytics endpoint', () => {
       ),
     );
     if (!north || !south) throw new Error('Offices were not seeded');
+    await harness.container.db.insert(officeSettings).values([
+      { tenantId: tenant.id, officeId: north.id, currency: 'BDT' },
+      { tenantId: tenant.id, officeId: south.id, currency: 'BDT' },
+    ]);
 
     const owner = await createVerifiedSignedInUser(`owner@${slug}.test`, 'Owner');
     const membership = await tenancyRepo.insertMembership({

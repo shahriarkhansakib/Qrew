@@ -54,6 +54,9 @@ services:
         sync: false
       - key: R2_PUBLIC_BASE_URL
         sync: false
+      # Expense receipts (docs/deployment.md). A bucket with no public access.
+      - key: R2_PRIVATE_BUCKET
+        sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET

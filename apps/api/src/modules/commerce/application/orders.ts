@@ -18,7 +18,6 @@ import { type CustomerRepositoryPort, customerNotFound } from '../domain/custome
 import {
   assertCancellable,
   assertNextStatus,
-  DEFAULT_CURRENCY,
   mergeLines,
   type OrderDetail,
   type OrderPageQuery,
@@ -32,6 +31,7 @@ import {
 } from '../domain/orders.js';
 import { variantNotFound } from '../domain/products.js';
 import type { OfficeDecision } from './office-modules.js';
+import { officeSettingsNotFound } from './office-settings.js';
 import type { StockService } from './stock-service.js';
 
 export interface OrderUseCaseDeps {
@@ -319,6 +319,11 @@ export class CreateOrderUseCase {
         ).number
       : formatModuleNumber(number, numbering);
 
+    const currency = await this.deps.officeSettings.lockCurrencyForRead(decision.scope, tx);
+    if (!currency) {
+      throw officeSettingsNotFound();
+    }
+
     const created = await orders.insertOrder(
       {
         ...totals,
@@ -334,8 +339,7 @@ export class CreateOrderUseCase {
         note,
         discountMinor,
         deliveryFeeMinor,
-        currency:
-          (await this.deps.officeSettings.findCurrency(decision.scope, tx)) ?? DEFAULT_CURRENCY,
+        currency,
         createdBy: decision.actorMembershipId,
         source: decision.actorKind === 'storefront_channel' ? 'web' : 'admin',
         storefrontChannelId:

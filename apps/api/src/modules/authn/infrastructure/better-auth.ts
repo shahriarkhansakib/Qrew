@@ -57,6 +57,14 @@ export interface CreateBetterAuthDeps {
   readonly passwordHasher?: PasswordHasherPort;
   /** Whether an origin is an active client address (ADR-0012). */
   readonly isClientOrigin?: (origin: string) => Promise<boolean>;
+  /** Runs after an account's row changes, so copies of its name and email can follow. */
+  readonly onAccountProfileChanged?: (profile: {
+    readonly userId: string;
+    readonly name: string;
+    readonly email: string;
+  }) => Promise<void>;
+  /** Runs after an account's password is reset or changed through Better Auth. */
+  readonly onAccountPasswordChanged?: (userId: string) => Promise<void>;
 }
 
 function originOf(value: string | null | undefined): string | null {
@@ -134,6 +142,16 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
           });
         }
       }),
+      after: createAuthMiddleware(async (ctx) => {
+        const returned = ctx.context.returned;
+        if (ctx.path !== '/change-password' || returned instanceof APIError) {
+          return;
+        }
+        const userId = (returned as { user?: { id?: string } } | undefined)?.user?.id;
+        if (userId) {
+          await deps.onAccountPasswordChanged?.(userId);
+        }
+      }),
     },
     database: drizzleAdapter(db, {
       provider: 'pg',
@@ -185,6 +203,9 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
           }
         : {}),
       revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user }) => {
+        await deps.onAccountPasswordChanged?.(user.id);
+      },
       sendResetPassword: async ({ user, url }) => {
         const formatter = resetPasswordEmailOverride.getStore();
         const content = formatter
@@ -210,6 +231,19 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
           text: `Verify your Qrew email address using this link: ${url}`,
           html: `<p>Verify your Qrew email address: <a href="${url}">${url}</a></p>`,
         });
+      },
+    },
+    databaseHooks: {
+      user: {
+        update: {
+          after: async (user) => {
+            await deps.onAccountProfileChanged?.({
+              userId: user.id,
+              name: user.name,
+              email: user.email,
+            });
+          },
+        },
       },
     },
     socialProviders:

@@ -308,6 +308,16 @@ export interface TenancyRepositoryPort {
     input: { readonly tenantId: TenantId; readonly membershipId: string },
     tx?: TransactionContext,
   ): Promise<void>;
+  /** Ends the member sessions of a universal account in every tenant. */
+  deleteMemberSessionsForUser(userId: UserId, tx?: TransactionContext): Promise<void>;
+  /**
+   * Copies an account's name and email onto its memberships. A tenant where another membership
+   * already uses the email keeps its old copy.
+   */
+  syncMembershipProfile(
+    userId: UserId,
+    profile: { readonly name: string; readonly email: string },
+  ): Promise<void>;
   insertMemberPasswordReset(
     input: {
       readonly tenantId: TenantId;
@@ -321,7 +331,10 @@ export interface TenancyRepositoryPort {
     tokenHash: string,
     tx?: TransactionContext,
   ): Promise<TenantMemberPasswordResetRecord | null>;
-  markMemberPasswordResetUsed(resetId: string, tx?: TransactionContext): Promise<void>;
+  /** `false` when the link was already used. */
+  markMemberPasswordResetUsed(resetId: string, tx?: TransactionContext): Promise<boolean>;
+  /** Spends every unused reset link of a universal account, in every tenant. */
+  expireMemberPasswordResetsForUser(userId: UserId, tx?: TransactionContext): Promise<void>;
   listTenantMembershipsForUser(userId: UserId): Promise<readonly TenantMembershipRow[]>;
   listMembershipScopeBindings(
     membershipId: string,
@@ -540,13 +553,12 @@ export interface TenantCommerceSummaryPort {
 
 /** Implemented by `modules/commerce`, which owns office settings. */
 export interface OfficeCurrencyPort {
-  /** Without `currency`, the office inherits the tenant's. Returns what was set, if anything. */
+  /** Initializes the office's currency to `BDT` and returns it. */
   setInitialCurrency(
     input: {
       readonly tenantId: TenantId;
       readonly officeId: OfficeId;
-      readonly currency?: string;
     },
     tx?: TransactionContext,
-  ): Promise<string | null>;
+  ): Promise<string>;
 }
