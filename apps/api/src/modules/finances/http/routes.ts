@@ -31,6 +31,7 @@ import {
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
+import type { OfficeSectionAccessPort } from '../../tenancy/index.js';
 import type {
   AdjustLedgerUseCase,
   GetClientLedgerUseCase,
@@ -205,6 +206,7 @@ function pageMeta({ page, pageSize }: { page: number; pageSize: number }, totalI
 export interface FinancesRouterDeps {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
+  readonly sectionAccess: OfficeSectionAccessPort;
   readonly getClientLedger: GetClientLedgerUseCase;
   readonly recordPayment: RecordPaymentUseCase;
   readonly voidPayment: VoidPaymentUseCase;
@@ -256,15 +258,32 @@ export function createFinancesRouter(
   guard('GET', '/balances', PERMISSIONS.OFFICE_FINANCE_LEDGER_READ);
   guard('GET', '/payments', PERMISSIONS.OFFICE_FINANCE_LEDGER_READ);
   guard('GET', '/summary', PERMISSIONS.OFFICE_FINANCE_LEDGER_READ);
+  const guardPaymentMethodSection = (method: 'POST' | 'PATCH', path: string) => {
+    router.on(
+      method,
+      `/api/v1/tenants/:tenantId/offices/:officeId/finances${path}`,
+      async (c, next) => {
+        const parsed = OfficeParamsSchema.safeParse(c.req.param());
+        if (!parsed.success) return next();
+        await deps.sectionAccess.assertSectionEditable(parsed.data, 'finances', 'payment_methods');
+        return next();
+      },
+    );
+  };
+
   guard('GET', '/payment-methods', PERMISSIONS.OFFICE_FINANCE_LEDGER_READ);
   guard('POST', '/payment-methods', PERMISSIONS.OFFICE_FINANCE_PAYMENT_METHODS_MANAGE);
+  guardPaymentMethodSection('POST', '/payment-methods');
   guard('POST', '/payment-methods/reorder', PERMISSIONS.OFFICE_FINANCE_PAYMENT_METHODS_MANAGE);
+  guardPaymentMethodSection('POST', '/payment-methods/reorder');
   guard('PATCH', '/payment-methods/:methodId', PERMISSIONS.OFFICE_FINANCE_PAYMENT_METHODS_MANAGE);
+  guardPaymentMethodSection('PATCH', '/payment-methods/:methodId');
   guard(
     'POST',
     '/payment-methods/:methodId/archive',
     PERMISSIONS.OFFICE_FINANCE_PAYMENT_METHODS_MANAGE,
   );
+  guardPaymentMethodSection('POST', '/payment-methods/:methodId/archive');
   guard('POST', '/clients/:clientId/adjustments', PERMISSIONS.OFFICE_FINANCE_LEDGER_ADJUST);
 
   router.openapi(statementRoute, async (c) => {

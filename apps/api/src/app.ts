@@ -503,6 +503,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createFilesRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
+      sectionAccess: container.sectionAccess,
       getWorkflow: container.getFileWorkflow,
       createStage: container.createFileStage,
       updateStage: container.updateFileStage,
@@ -553,6 +554,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     createFinancesRouter({
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
+      sectionAccess: container.sectionAccess,
       getClientLedger: container.getClientLedger,
       recordPayment: container.recordPayment,
       voidPayment: container.voidPayment,
@@ -592,7 +594,14 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     officeModuleRepo: container.officeModuleRepo,
   };
   app.route('/', createWalletRouter({ ...walletGuardDeps, ...container.wallets }));
-  app.route('/', createExpenseRouter({ ...walletGuardDeps, ...container.expenses }));
+  app.route(
+    '/',
+    createExpenseRouter({
+      ...walletGuardDeps,
+      ...container.expenses,
+      sectionAccess: container.sectionAccess,
+    }),
+  );
   app.route('/', createReceiptRouter({ ...walletGuardDeps, ...container.receipts }));
   app.route(
     '/',
@@ -637,6 +646,8 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       updateOfficeModules: container.updatePlatformOfficeModules,
       getOfficeModuleConfig: container.getPlatformOfficeModuleConfig,
       updateOfficeModuleConfig: container.updatePlatformOfficeModuleConfig,
+      getOfficeModuleSectionSwitches: container.getPlatformOfficeModuleSectionSwitches,
+      updateOfficeModuleSectionSwitches: container.updatePlatformOfficeModuleSectionSwitches,
       getTenantLabels: container.getTenantLabels,
       updateTenantLabels: container.updateTenantLabels,
     }),
@@ -732,6 +743,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       updateOfficeModuleConfig: container.updateOfficeModuleConfig,
       getEffectiveOfficeLabels: container.getEffectiveOfficeLabels,
       getTenantInterfaceLabels: container.getTenantInterfaceLabels,
+      getClientOfficeConfigSections: container.getClientOfficeConfigSections,
     }),
   );
 

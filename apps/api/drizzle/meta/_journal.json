@@ -281,6 +281,13 @@
       "when": 1797922861183,
       "tag": "0039_ambitious_blue_marvel",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797944823136,
+      "tag": "0040_faulty_stick",
+      "breakpoints": true
     }
   ]
 }

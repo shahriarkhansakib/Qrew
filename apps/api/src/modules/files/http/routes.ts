@@ -31,6 +31,7 @@ import {
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
+import type { OfficeSectionAccessPort } from '../../tenancy/index.js';
 import type {
   ArchiveFileUseCase,
   CancelFileUseCase,
@@ -235,6 +236,7 @@ export interface FilesRouterDeps {
   readonly retireStage: RetireFileStageUseCase;
   readonly replaceTransitions: ReplaceFileStageTransitionsUseCase;
   readonly setStageRequiredFields: SetStageRequiredFieldsUseCase;
+  readonly sectionAccess: OfficeSectionAccessPort;
   readonly listFiles: ListFilesUseCase;
   readonly getFile: GetFileUseCase;
   readonly createFile: CreateFileUseCase;
@@ -317,24 +319,39 @@ export function createFilesRouter(deps: FilesRouterDeps) {
     PERMISSIONS.OFFICE_OPS_FILE_READ,
     PERMISSIONS.OFFICE_OPS_FILE_STAGES_CONFIGURE,
   );
+  const guardStageSection = (method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string) => {
+    router.on(method, `${HonoBASE}${path}`, async (c, next) => {
+      const parsed = OfficeParamsSchema.safeParse(c.req.param());
+      if (!parsed.success) return next();
+      await deps.sectionAccess.assertSectionEditable(parsed.data, 'ops_files', 'stages');
+      return next();
+    });
+  };
+
   guard('POST', '/modules/ops_files/stages', PERMISSIONS.OFFICE_OPS_FILE_STAGES_CONFIGURE);
+  guardStageSection('POST', '/modules/ops_files/stages');
   guard(
     'PATCH',
     '/modules/ops_files/stages/:stageId',
     PERMISSIONS.OFFICE_OPS_FILE_STAGES_CONFIGURE,
   );
+  guardStageSection('PATCH', '/modules/ops_files/stages/:stageId');
   guard('PUT', '/modules/ops_files/stages/reorder', PERMISSIONS.OFFICE_OPS_FILE_STAGES_CONFIGURE);
+  guardStageSection('PUT', '/modules/ops_files/stages/reorder');
   guard(
     'DELETE',
     '/modules/ops_files/stages/:stageId',
     PERMISSIONS.OFFICE_OPS_FILE_STAGES_CONFIGURE,
   );
+  guardStageSection('DELETE', '/modules/ops_files/stages/:stageId');
   guard('PUT', '/modules/ops_files/transitions', PERMISSIONS.OFFICE_OPS_FILE_STAGES_CONFIGURE);
+  guardStageSection('PUT', '/modules/ops_files/transitions');
   guard(
     'PUT',
     '/modules/ops_files/stages/:stageId/required-fields',
     PERMISSIONS.OFFICE_OPS_FILE_STAGES_CONFIGURE,
   );
+  guardStageSection('PUT', '/modules/ops_files/stages/:stageId/required-fields');
 
   router.openapi(listFilesRoute, async (c) => {
     const decision = c.get('authzDecision') as FilesOfficeDecision;

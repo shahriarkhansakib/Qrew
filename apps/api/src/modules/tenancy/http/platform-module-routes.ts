@@ -3,10 +3,12 @@ import {
   ApiErrorSchema,
   OfficeModuleConfigDtoSchema,
   OfficeModuleKeySchema,
+  OfficeModuleSectionSwitchesDtoSchema,
   PlatformOfficeModulesDtoSchema,
   PlatformTenantModulesDtoSchema,
   TenantLabelsDtoSchema,
   UpdateOfficeModuleConfigRequestSchema,
+  UpdateOfficeModuleSectionSwitchesRequestSchema,
   UpdatePlatformOfficeModulesRequestSchema,
   UpdatePlatformTenantModulesRequestSchema,
   UpdateTenantLabelsRequestSchema,
@@ -24,8 +26,10 @@ import {
 } from '../../authz/index.js';
 import type {
   GetPlatformOfficeModuleConfigUseCase,
+  GetPlatformOfficeModuleSectionSwitchesUseCase,
   GetTenantLabelsUseCase,
   UpdatePlatformOfficeModuleConfigUseCase,
+  UpdatePlatformOfficeModuleSectionSwitchesUseCase,
   UpdateTenantLabelsUseCase,
 } from '../application/module-config.js';
 import type {
@@ -171,6 +175,42 @@ const updatePlatformOfficeModuleConfigRoute = createRoute({
   },
 });
 
+const getPlatformOfficeModuleSectionSwitchesRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/platform/tenants/{tenantId}/offices/{officeId}/modules/{moduleKey}/sections',
+  tags: ['Platform Admin'],
+  summary: 'Read client-editable section switches for an office module (platform admin)',
+  request: { params: OfficeModuleParamsSchema },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: OfficeModuleSectionSwitchesDtoSchema } },
+      description: 'Office module section switches',
+    },
+    ...errorResponses,
+  },
+});
+
+const updatePlatformOfficeModuleSectionSwitchesRoute = createRoute({
+  method: 'put',
+  path: '/api/v1/platform/tenants/{tenantId}/offices/{officeId}/modules/{moduleKey}/sections',
+  tags: ['Platform Admin'],
+  summary: 'Update client-editable section switches for an office module (platform admin)',
+  request: {
+    params: OfficeModuleParamsSchema,
+    body: {
+      required: true,
+      content: { 'application/json': { schema: UpdateOfficeModuleSectionSwitchesRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: OfficeModuleSectionSwitchesDtoSchema } },
+      description: 'Updated office module section switches',
+    },
+    ...errorResponses,
+  },
+});
+
 const getPlatformTenantLabelsRoute = createRoute({
   method: 'get',
   path: '/api/v1/platform/tenants/{tenantId}/labels',
@@ -216,6 +256,8 @@ export interface PlatformModuleRouterDeps {
   readonly updateOfficeModules: UpdatePlatformOfficeModulesUseCase;
   readonly getOfficeModuleConfig: GetPlatformOfficeModuleConfigUseCase;
   readonly updateOfficeModuleConfig: UpdatePlatformOfficeModuleConfigUseCase;
+  readonly getOfficeModuleSectionSwitches: GetPlatformOfficeModuleSectionSwitchesUseCase;
+  readonly updateOfficeModuleSectionSwitches: UpdatePlatformOfficeModuleSectionSwitchesUseCase;
   readonly getTenantLabels: GetTenantLabelsUseCase;
   readonly updateTenantLabels: UpdateTenantLabelsUseCase;
 }
@@ -251,6 +293,18 @@ export function createPlatformModuleRouter(deps: PlatformModuleRouterDeps) {
 
   router.use(
     '/api/v1/platform/tenants/:tenantId/offices/:officeId/modules/:moduleKey/config',
+    requireAuth,
+    async (c, next) => {
+      const permission =
+        c.req.method === 'GET'
+          ? PERMISSIONS.PLATFORM_OFFICE_MODULE_READ
+          : PERMISSIONS.PLATFORM_OFFICE_MODULE_UPDATE;
+      return authorize(permission)(c, next);
+    },
+  );
+
+  router.use(
+    '/api/v1/platform/tenants/:tenantId/offices/:officeId/modules/:moduleKey/sections',
     requireAuth,
     async (c, next) => {
       const permission =
@@ -330,6 +384,31 @@ export function createPlatformModuleRouter(deps: PlatformModuleRouterDeps) {
       moduleKey,
       expectedVersion: body.expectedVersion,
       config: body.config,
+    });
+    return c.json(result, 200);
+  });
+
+  router.openapi(getPlatformOfficeModuleSectionSwitchesRoute, async (c) => {
+    const { tenantId, officeId, moduleKey } = c.req.valid('param');
+    const result = await deps.getOfficeModuleSectionSwitches.execute({
+      tenantId: asTenantId(tenantId),
+      officeId: asOfficeId(officeId),
+      moduleKey,
+    });
+    return c.json(result, 200);
+  });
+
+  router.openapi(updatePlatformOfficeModuleSectionSwitchesRoute, async (c) => {
+    const decision = c.get('authzDecision') as PlatformDecision;
+    const { tenantId, officeId, moduleKey } = c.req.valid('param');
+    const body = c.req.valid('json');
+    const result = await deps.updateOfficeModuleSectionSwitches.execute({
+      decision,
+      tenantId: asTenantId(tenantId),
+      officeId: asOfficeId(officeId),
+      moduleKey,
+      expectedVersion: body.expectedVersion,
+      sections: body.sections,
     });
     return c.json(result, 200);
   });

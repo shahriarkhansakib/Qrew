@@ -440,3 +440,72 @@ export const TenantInterfaceLabelsDtoSchema = z.object({
   terms: EffectiveTermsSchema,
 });
 export type TenantInterfaceLabelsDto = z.infer<typeof TenantInterfaceLabelsDtoSchema>;
+
+export const MODULE_SECTION_KEYS = [
+  'labels',
+  'defaults',
+  'numbering',
+  'payment_methods',
+  'stages',
+  'categories',
+  'custom_fields',
+  'currency',
+] as const;
+
+export const ModuleSectionKeySchema = z.enum(MODULE_SECTION_KEYS);
+export type ModuleSectionKey = z.infer<typeof ModuleSectionKeySchema>;
+
+/** Setup sections belonging to each office module (aligned with existing schemas & routes). */
+export const MODULE_SECTIONS: Readonly<Record<OfficeModuleKey, readonly ModuleSectionKey[]>> = {
+  orders: ['labels', 'defaults', 'numbering'],
+  inventory: ['labels', 'defaults'],
+  products: ['labels', 'custom_fields'],
+  clients: ['labels', 'custom_fields'],
+  finances: ['labels', 'numbering', 'payment_methods'],
+  suppliers: ['labels'],
+  channels: ['labels'],
+  ops_files: ['labels', 'numbering', 'stages', 'custom_fields'],
+  workspace_tasks: ['labels'],
+  office_config: ['labels'],
+  roles: ['labels'],
+  members: ['labels'],
+  settings: ['labels', 'currency'],
+  theme: ['labels'],
+  invoice_templates: ['labels'],
+  dashboard_config: ['labels'],
+  wallets: ['labels', 'numbering'],
+  expenses: ['labels', 'numbering', 'categories'],
+  invoices: ['labels'],
+};
+
+export const OfficeModuleSectionSwitchesDtoSchema = z.object({
+  tenantId: UuidV7Schema,
+  officeId: UuidV7Schema,
+  moduleKey: OfficeModuleKeySchema,
+  sections: z.partialRecord(ModuleSectionKeySchema, z.boolean()),
+  version: z.number().int().min(0),
+  updatedAt: z.string().nullable(),
+  updatedBy: UuidV7Schema.nullable(),
+});
+export type OfficeModuleSectionSwitchesDto = z.infer<typeof OfficeModuleSectionSwitchesDtoSchema>;
+
+export const UpdateOfficeModuleSectionSwitchesRequestSchema = z.strictObject({
+  expectedVersion: z.number().int().min(0),
+  sections: z.partialRecord(ModuleSectionKeySchema, z.boolean()),
+});
+export type UpdateOfficeModuleSectionSwitchesRequest = z.infer<
+  typeof UpdateOfficeModuleSectionSwitchesRequestSchema
+>;
+
+export const ClientOfficeConfigSectionsDtoSchema = z.object({
+  tenantId: UuidV7Schema,
+  officeId: UuidV7Schema,
+  officeConfigEnabled: z.boolean(),
+  modules: z.array(
+    z.object({
+      moduleKey: OfficeModuleKeySchema,
+      sections: z.partialRecord(ModuleSectionKeySchema, z.boolean()),
+    }),
+  ),
+});
+export type ClientOfficeConfigSectionsDto = z.infer<typeof ClientOfficeConfigSectionsDtoSchema>;
