@@ -11,9 +11,159 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The jobs run side by side, so a run takes as long as its slowest job, not the sum of all steps.
 jobs:
-  verify:
-    name: Format, Lint, Typecheck, Migrate, Test, Build & E2E
+  checks:
+    name: Format, Lint, Typecheck, Unit & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+          POSTGRES_USER: qrew
+          POSTGRES_PASSWORD: qrew_dev_password
+          POSTGRES_DB: qrew
+        options: >-
+          --health-cmd="pg_isready -U qrew -d qrew"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      mailpit:
+        image: ghcr.io/axllent/mailpit:latest
+
+    env:
+      DATABASE_URL: postgresql://qrew:qrew_dev_password@localhost:5432/qrew
+      BETTER_AUTH_SECRET: ci-test-secret-minimum-thirty-two-characters-long
+      BETTER_AUTH_URL: http://localhost:3000/api/auth
+      WEB_PUBLIC_ORIGIN: http://localhost:3000
+      API_INTERNAL_URL: http://localhost:8787
+      PORT: 8787
+      LOG_LEVEL: warn
+      GOOGLE_CLIENT_ID: ci-google-client-id.apps.googleusercontent.com
+      GOOGLE_CLIENT_SECRET: ci-google-client-secret
+      SMTP_HOST: localhost
+      SMTP_PORT: 1025
+      SMTP_FROM: no-reply@qrew.local
+      MAILPIT_API_URL: http://localhost:8025
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Biome formatting check
+        run: pnpm format:check
+
+      - name: Agent files in sync
+        run: pnpm agents:check
+
+      - name: Biome lint check
+        run: pnpm lint:biome
+
+      - name: ESLint architecture boundary check
+        run: pnpm lint:arch
+
+      - name: TypeScript typecheck
+        run: pnpm typecheck
+
+      - name: Run unit tests
+        run: pnpm test:unit
+
+      - name: Build packages & applications
+        run: pnpm build
+
+  integration:
+    name: Integration (${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # One failing half does not hide the failures of the other.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:18-alpine
+
+    env:
+          POSTGRES_USER: qrew
+          POSTGRES_PASSWORD: qrew_dev_password
+          POSTGRES_DB: qrew
+        options: >-
+          --health-cmd="pg_isready -U qrew -d qrew"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      mailpit:
+        image: ghcr.io/axllent/mailpit:latest
+
+    env:
+      DATABASE_URL: postgresql://qrew:qrew_dev_password@localhost:5432/qrew
+      BETTER_AUTH_SECRET: ci-test-secret-minimum-thirty-two-characters-long
+      BETTER_AUTH_URL: http://localhost:3000/api/auth
+      WEB_PUBLIC_ORIGIN: http://localhost:3000
+      API_INTERNAL_URL: http://localhost:8787
+      PORT: 8787
+      LOG_LEVEL: warn
+      GOOGLE_CLIENT_ID: ci-google-client-id.apps.googleusercontent.com
+      GOOGLE_CLIENT_SECRET: ci-google-client-secret
+      SMTP_HOST: localhost
+      SMTP_PORT: 1025
+      SMTP_FROM: no-reply@qrew.local
+      MAILPIT_API_URL: http://localhost:8025
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Turn off disk syncing on the CI database
+        # The CI database lives for one run and is thrown away, so it does not need to survive a
+        # crash. Skipping the disk syncs makes the many small commits in the integration tests
+        # faster. Never done outside CI; a failure only loses the speed-up.
+        run: |
+          pnpm --filter @qrew/api exec node --input-type=module -e "
+            import pg from 'pg';
+            const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+            await client.connect();
+            for (const setting of ['fsync', 'synchronous_commit', 'full_page_writes']) {
+              await client.query('ALTER SYSTEM SET ' + setting + ' = off');
+            }
+            await client.query('SELECT pg_reload_conf()');
+            await client.end();
+          " || echo "::warning::Could not turn off disk syncing; the database stays at its defaults."
+
+      - name: Apply PostgreSQL database migrations
+        run: pnpm db:migrate
+
+      - name: Run PostgreSQL integration tests
+        run: pnpm --filter @qrew/api test:integration --shard=${{ matrix.shard }}/2
+
+  e2e:
+    name: Playwright E2E
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
@@ -26,7 +176,8 @@ jobs:
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:18-alpine
-        env:
+
+    env:
           POSTGRES_USER: qrew
           POSTGRES_PASSWORD: qrew_dev_password
           POSTGRES_DB: qrew
@@ -83,18 +234,22 @@ jobs:
           fi
 
       - name: Setup pnpm
+        if: steps.e2e.outputs.run == 'true'
         uses: pnpm/action-setup@v4
 
       - name: Setup Node.js 22
+        if: steps.e2e.outputs.run == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'pnpm'
 
       - name: Install dependencies (frozen lockfile)
+        if: steps.e2e.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Verify Playwright container version matches @playwright/test
+        if: steps.e2e.outputs.run == 'true'
         run: |
           image_version=$(grep -oE 'mcr\.microsoft\.com/playwright:v[0-9]+\.[0-9]+\.[0-9]+' .github/workflows/ci.yml | head -n1 | sed 's/.*:v//')
           pkg_version=$(pnpm --filter @qrew/web exec playwright --version | awk '{print $2}')
@@ -104,49 +259,6 @@ jobs:
             echo "::error::Playwright container tag (v${image_version}-noble) does not match installed @playwright/test (${pkg_version}). Update container.image in .github/workflows/ci.yml."
             exit 1
           fi
-
-      - name: Biome formatting check
-        run: pnpm format:check
-
-      - name: Agent files in sync
-        run: pnpm agents:check
-
-      - name: Biome lint check
-        run: pnpm lint:biome
-
-      - name: ESLint architecture boundary check
-        run: pnpm lint:arch
-
-      - name: TypeScript typecheck
-        run: pnpm typecheck
-
-      - name: Run unit tests
-        run: pnpm test:unit
-
-      - name: Turn off disk syncing on the CI database
-        # The CI database lives for one run and is thrown away, so it does not need to survive a
-        # crash. Skipping the disk syncs makes the many small commits in the integration tests
-        # faster. Never done outside CI; a failure only loses the speed-up.
-        run: |
-          pnpm --filter @qrew/api exec node --input-type=module -e "
-            import pg from 'pg';
-            const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
-            await client.connect();
-            for (const setting of ['fsync', 'synchronous_commit', 'full_page_writes']) {
-              await client.query('ALTER SYSTEM SET ' + setting + ' = off');
-            }
-            await client.query('SELECT pg_reload_conf()');
-            await client.end();
-          " || echo "::warning::Could not turn off disk syncing; the database stays at its defaults."
-
-      - name: Apply PostgreSQL database migrations
-        run: pnpm db:migrate
-
-      - name: Run PostgreSQL integration tests
-        run: pnpm test:integration
-
-      - name: Build packages & applications
-        run: pnpm build
 
       - name: Reset PostgreSQL database for E2E
         if: steps.e2e.outputs.run == 'true'
