@@ -168,6 +168,8 @@ export interface FilesRepositoryPort {
     office: FilesOfficeRef,
     query: ListFilesQuery,
   ): Promise<{ readonly items: readonly FileRecord[]; readonly totalItems: number }>;
+  /** Those of the ids that are files of this office, without row locks. */
+  findFilesByIds(office: FilesOfficeRef, ids: readonly string[]): Promise<readonly FileRecord[]>;
   findFile(
     office: FilesOfficeRef,
     fileId: string,

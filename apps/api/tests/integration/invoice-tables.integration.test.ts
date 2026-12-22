@@ -208,7 +208,8 @@ describe('invoice tables', () => {
             .values(draft(seeded, 'D-1', extra)),
         );
       expect(await insert({ status: 'paid' })).toBe('invoices_status_check');
-      expect(await insert({ kind: 'file' })).toBe('invoices_template_kind_fk');
+      expect(await insert({ kind: 'order' })).toBe('invoices_template_kind_fk');
+      expect(await insert({ kind: 'file' })).toBe('invoices_file_check');
       expect(
         await violation(insertTemplate(seeded.north, 'B', { status: 'gone' as 'active' })),
       ).toBe('invoice_templates_status_check');

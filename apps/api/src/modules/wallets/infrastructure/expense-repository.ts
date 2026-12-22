@@ -79,8 +79,11 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
     return row ?? null;
   }
 
-  async listCategories(office: OfficeRef): Promise<readonly ExpenseCategoryRecord[]> {
-    return this.db
+  async listCategories(
+    office: OfficeRef,
+    tx?: TransactionContext,
+  ): Promise<readonly ExpenseCategoryRecord[]> {
+    return resolveDbExecutor(this.db, tx)
       .select(categoryColumns)
       .from(expenseCategories)
       .where(categoryScope(office))
@@ -230,8 +233,9 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
     office: OfficeRef,
     fileId: string,
     range: DateRange = {},
+    tx?: TransactionContext,
   ): Promise<readonly CategoryTotal[]> {
-    const rows = await this.db
+    const rows = await resolveDbExecutor(this.db, tx)
       .select({
         categoryId: expenseCategories.id,
         token: expenseCategories.token,
