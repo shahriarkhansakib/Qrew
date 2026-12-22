@@ -8,7 +8,7 @@ import {
   type TenantScopeMembershipLookupPort,
 } from '../../authz/index.js';
 import type { OfficeWithRole, TenancyRepositoryPort } from '../domain/tenancy.js';
-import { buildOfficeWithRole } from './office-access.js';
+import { buildOfficeWithRole, withUsablePermissions } from './office-access.js';
 
 /**
  * Lists all active offices in a tenant that the caller is authorized to enter,
@@ -109,13 +109,16 @@ export class ListAccessibleOfficesUseCase {
       }
 
       accessible.push(
-        buildOfficeWithRole({
-          tenant,
-          office,
-          assignment,
-          officeRole,
-          officeAdditionalRoles,
-        }),
+        await withUsablePermissions(
+          this.authorizationEngine,
+          buildOfficeWithRole({
+            tenant,
+            office,
+            assignment,
+            officeRole,
+            officeAdditionalRoles,
+          }),
+        ),
       );
     }
 

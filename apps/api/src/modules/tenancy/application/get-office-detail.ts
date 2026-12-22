@@ -1,17 +1,19 @@
 import { NotFoundError } from '../../../shared/errors.js';
 import type {
   AuthorizationDecision,
+  AuthorizationEnginePort,
   AuthzRepositoryPort,
   OfficeId,
   TenantId,
 } from '../../authz/index.js';
 import type { OfficeWithRole, TenancyRepositoryPort } from '../domain/tenancy.js';
-import { buildOfficeWithRole } from './office-access.js';
+import { buildOfficeWithRole, withUsablePermissions } from './office-access.js';
 
 export class GetOfficeDetailUseCase {
   constructor(
     private readonly tenancyRepo: TenancyRepositoryPort,
     private readonly authzRepo: AuthzRepositoryPort,
+    private readonly authorizationEngine: Pick<AuthorizationEnginePort, 'isModuleUsable'>,
   ) {}
 
   async execute(
@@ -61,12 +63,15 @@ export class GetOfficeDetailUseCase {
             .filter((r): r is NonNullable<typeof r> => Boolean(r))
         : [];
 
-    return buildOfficeWithRole({
-      tenant,
-      office,
-      assignment,
-      officeRole,
-      officeAdditionalRoles,
-    });
+    return withUsablePermissions(
+      this.authorizationEngine,
+      buildOfficeWithRole({
+        tenant,
+        office,
+        assignment,
+        officeRole,
+        officeAdditionalRoles,
+      }),
+    );
   }
 }

@@ -67,7 +67,7 @@ describe('Storefront web order staff email notification (#66)', () => {
       roleId: roles.office_owner,
     });
 
-    for (const moduleKey of ['products', 'inventory', 'clients', 'orders'] as const) {
+    for (const moduleKey of ['products', 'inventory', 'clients', 'orders', 'channels'] as const) {
       await officeModuleRepo.enableModule({
         tenantId: tenant.id,
         officeId: office.id,

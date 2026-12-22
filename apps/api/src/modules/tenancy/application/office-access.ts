@@ -1,4 +1,11 @@
-import type { RoleWithPermissionsRecord } from '../../authz/index.js';
+import {
+  type AuthorizationEnginePort,
+  moduleOfPermission,
+  type OfficeId,
+  type Permission,
+  type RoleWithPermissionsRecord,
+  type TenantId,
+} from '../../authz/index.js';
 import type {
   AttachedRoleRecord,
   OfficeAssignmentRecord,
@@ -15,6 +22,22 @@ function toAttachedRole(role: RoleWithPermissionsRecord): AttachedRoleRecord {
     scopeType: role.scopeType === 'office' ? 'office' : 'tenant',
     officeId: role.officeId,
   };
+}
+
+/** Leaves out the permissions of modules the office cannot use, as the access snapshot does. */
+export async function withUsablePermissions(
+  engine: Pick<AuthorizationEnginePort, 'isModuleUsable'>,
+  office: OfficeWithRole,
+): Promise<OfficeWithRole> {
+  const scope = { tenantId: office.tenantId as TenantId, officeId: office.id as OfficeId };
+  const permissions: string[] = [];
+  for (const permission of office.permissions) {
+    const moduleKey = moduleOfPermission(permission as Permission);
+    if (!moduleKey || (await engine.isModuleUsable(scope, moduleKey))) {
+      permissions.push(permission);
+    }
+  }
+  return { ...office, permissions };
 }
 
 export function buildOfficeWithRole(input: {

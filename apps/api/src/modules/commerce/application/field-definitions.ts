@@ -136,9 +136,10 @@ export class CreateFieldDefinitionUseCase {
     const options = definition.options ?? [];
     assertOptionsMatchType(definition.type, options);
 
+    await assertEntityModuleUsable(decision, this.access, definition.entity);
+
     return this.unitOfWork.execute(async (tx) => {
       await assertPlatformOfficeExists(decision, this.modules, tx);
-      await assertEntityModuleUsable(decision, this.access, definition.entity);
       const created = await this.fields.insert(
         {
           ...definition,
@@ -151,6 +152,19 @@ export class CreateFieldDefinitionUseCase {
       await recordFieldAudit(this.auditLog, decision, 'created', created, tx);
       return created;
     });
+  }
+}
+
+/** An unknown field is left to the caller, which answers 404. */
+async function assertFieldModuleUsable(
+  decision: FieldDefinitionActor,
+  access: ModuleAccess,
+  fields: FieldDefinitionRepositoryPort,
+  fieldId: string,
+): Promise<void> {
+  const field = await fields.findById(decision.scope, fieldId);
+  if (field) {
+    await assertEntityModuleUsable(decision, access, field.entity);
   }
 }
 
@@ -171,13 +185,14 @@ export class UpdateFieldDefinitionUseCase {
   }): Promise<FieldDefinitionRecord> {
     const { decision, fieldId, changes } = input;
 
+    await assertFieldModuleUsable(decision, this.access, this.fields, fieldId);
+
     return this.unitOfWork.execute(async (tx) => {
       await assertPlatformOfficeExists(decision, this.modules, tx);
       const existing = await this.fields.findById(decision.scope, fieldId, tx);
       if (!existing) {
         throw fieldNotFound();
       }
-      await assertEntityModuleUsable(decision, this.access, existing.entity);
       if (existing.retiredAt) {
         throw new ConflictError('FIELD_RETIRED', 'A retired field cannot be changed');
       }
@@ -208,13 +223,14 @@ export class RetireFieldDefinitionUseCase {
   }): Promise<FieldDefinitionRecord> {
     const { decision, fieldId } = input;
 
+    await assertFieldModuleUsable(decision, this.access, this.fields, fieldId);
+
     return this.unitOfWork.execute(async (tx) => {
       await assertPlatformOfficeExists(decision, this.modules, tx);
       const existing = await this.fields.findById(decision.scope, fieldId, tx);
       if (!existing) {
         throw fieldNotFound();
       }
-      await assertEntityModuleUsable(decision, this.access, existing.entity);
       if (existing.retiredAt) {
         return existing;
       }

@@ -47,8 +47,11 @@ export class ManageStorefrontChannelsUseCase {
       throw new ValidationError('A channel needs at least one origin');
     }
     const allowedOrigins = [...new Set(input.origins.map(parseOrigin))];
-    if (!(await this.deps.modules.isModuleEnabled(input.office, 'products'))) {
-      throw new ConflictError('MODULE_NOT_ENABLED', 'The office has no commerce module');
+    if (!(await this.deps.modules.isModuleEnabled(input.office, 'channels'))) {
+      throw new ConflictError(
+        'MODULE_NOT_ENABLED',
+        'The office does not have the channels module enabled',
+      );
     }
     if (input.dryRun) {
       return null;

@@ -1000,7 +1000,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     authorizationEngine,
     tenancyRepo,
   );
-  const getOfficeDetail = new GetOfficeDetailUseCase(tenancyRepo, authzRepo);
+  const getOfficeDetail = new GetOfficeDetailUseCase(tenancyRepo, authzRepo, authorizationEngine);
   const updateOffice = new UpdateOfficeUseCase(
     tenancyRepo,
     authzRepo,

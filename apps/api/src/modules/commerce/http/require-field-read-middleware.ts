@@ -56,7 +56,8 @@ export function createAuthorizeFieldRead(
         ) {
           throw error;
         }
-        refusal ??= error;
+        // A switched-off module explains more than a missing permission does.
+        if (!refusal || error.code === 'MODULE_DISABLED') refusal = error;
         return null;
       }
     };

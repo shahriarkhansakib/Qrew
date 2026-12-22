@@ -6,7 +6,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
 
 - [domain/commerce.ts](domain/commerce.ts): records and repository ports for field definitions and office settings (`OfficeModuleRepositoryPort` lives in `modules/tenancy`).
 - [domain/custom-fields.ts](domain/custom-fields.ts): `validateCustomFields(entity, values, definitions, { partial })`, the one validator for custom field values.
-- [application/](application/): enable and disable modules, and list every active module with its state; create, update, retire and list field definitions.
+- [application/](application/): list modules, and list every active module with its state; create, update, retire and list field definitions.
 - [infrastructure/](infrastructure/): `field_definitions` and `office_settings` (currency; written by [onboarding](../../cli/AGENTS.md) and office creation, never updated) schema and repositories (`office_modules` lives in `modules/tenancy`).
 - [http/routes.ts](http/routes.ts), under `/api/v1/tenants/{tenantId}/offices/{officeId}`:
   - `GET /modules` (`office.module.read`) returns `{ modules[] }` with one entry per active module key (reserved keys never listed): `granted` (an `office_module_grants` row exists), `enabled` (an `office_modules` row exists), `enabledAt` / `enabledBy` (null while off). Read only: only the platform grants and enables modules.
@@ -40,7 +40,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
   - `GET /orders?status&customerId&from&to&search&page&pageSize`, `GET /orders/{orderId}` (`office.commerce.order.read`)
   - `POST /orders` with an `Idempotency-Key` header (`order.create`)
   - `POST /orders/{orderId}/status` `{ status }` (`order.update`), `POST /orders/{orderId}/cancel` `{ reason }` (`order.cancel`)
-- [domain/storefront.ts](domain/storefront.ts), [application/storefront.ts](application/storefront.ts): the public catalogue and guest checkout. [application/storefront-channels.ts](application/storefront-channels.ts): `storefront_channels` (one office and its website origins), managed by [the CLI](../../cli/AGENTS.md) only.
+- [domain/storefront.ts](domain/storefront.ts), [application/storefront.ts](application/storefront.ts): the public catalogue and guest checkout. [application/storefront-channels.ts](application/storefront-channels.ts): `storefront_channels` (one office and its website origins), managed by [the CLI](../../cli/AGENTS.md) only. Both creating a channel and the public API need the office's `channels` module (which depends on `products`, `inventory`, `clients` and `orders`).
 - [http/storefront-routes.ts](http/storefront-routes.ts), under `/api/storefront/v1` ([integration guide](../../../../../docs/storefront-integration.md)):
   - `GET /catalog`, `GET /catalog/products?category&q&cursor&limit`, `GET /catalog/products/{productId}`
   - `POST /checkout` with an `Idempotency-Key` header

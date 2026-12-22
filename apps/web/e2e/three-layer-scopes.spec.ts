@@ -89,12 +89,14 @@ function bootstrapOfficeForE2e(tenantId: string, officeId: string, ownerEmail: s
         const oid = asOfficeId(process.argv[2] ?? '');
         const email = process.argv[3] ?? '';
         const moduleRepo = new DrizzleOfficeModuleRepository(db);
-        await moduleRepo.enableModule({
-          tenantId: tid,
-          officeId: oid,
-          moduleKey: 'office_config',
-          enabledBy: null,
-        });
+        for (const moduleKey of ['members', 'roles', 'clients']) {
+          await moduleRepo.enableModule({
+            tenantId: tid,
+            officeId: oid,
+            moduleKey,
+            enabledBy: null,
+          });
+        }
         const authzRepo = new DrizzleAuthzRepository(db);
         const systemRoles = await authzRepo.ensureSystemRolesSeeded();
         const tenancyRepo = new DrizzleTenancyRepository(db);
