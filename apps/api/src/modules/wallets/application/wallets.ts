@@ -263,18 +263,7 @@ export class WalletCollectionService implements WalletCollectionPort {
     },
   ) {}
 
-  async recordCollection(
-    tx: TransactionContext,
-    office: OfficeRef,
-    input: {
-      readonly memberId: string;
-      readonly paymentId: string;
-      readonly amountMinor: number;
-      readonly performedBy: string | null;
-      readonly actorUserId: string | null;
-      readonly note?: string | null;
-    },
-  ): Promise<void> {
+  async assertCanCollect(office: OfficeRef, memberId: string): Promise<void> {
     if (
       !(await this.deps.authorizationEngine.isModuleUsable(
         {
@@ -293,7 +282,7 @@ export class WalletCollectionService implements WalletCollectionPort {
         'The wallets module is not enabled for this office',
       );
     }
-    if (!(await this.deps.wallets.isOfficeMember(office, input.memberId))) {
+    if (!(await this.deps.wallets.isOfficeMember(office, memberId))) {
       throw new ValidationError('Request validation failed', [
         {
           field: 'receivedBy',
@@ -302,7 +291,20 @@ export class WalletCollectionService implements WalletCollectionPort {
         },
       ]);
     }
+  }
 
+  async recordCollection(
+    tx: TransactionContext,
+    office: OfficeRef,
+    input: {
+      readonly memberId: string;
+      readonly paymentId: string;
+      readonly amountMinor: number;
+      readonly performedBy: string | null;
+      readonly actorUserId: string | null;
+      readonly note?: string | null;
+    },
+  ): Promise<void> {
     let wallet = await this.deps.wallets.findWalletByOwner(office, input.memberId, tx);
     if (!wallet) {
       const created = await this.deps.wallets.insertWallet(

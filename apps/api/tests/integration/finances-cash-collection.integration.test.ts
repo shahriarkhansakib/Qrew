@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
+import { fileStages, opsFiles } from '../../src/modules/files/infrastructure/schema.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
@@ -158,7 +159,17 @@ describe('Cash payments collected by staff into wallets (#115)', () => {
     const cashMethod = methods.find((m) => m.name.toLowerCase() === 'cash') ?? methods[0];
     if (!cashMethod) throw new Error('payment method missing');
 
-    return { cookie, officeBase, client, cashMethod, staff, southOnlyStaff };
+    return {
+      cookie,
+      officeBase,
+      tenantId: tenant.id,
+      officeId: north.id,
+      ownerMembership,
+      client,
+      cashMethod,
+      staff,
+      southOnlyStaff,
+    };
   }
 
   describe('happy paths', () => {
@@ -335,6 +346,100 @@ describe('Cash payments collected by staff into wallets (#115)', () => {
       const stmt = WalletStatementDtoSchema.parse(await stmtRes.json());
       // +20_000 collection - 20_000 collection_reversal - 20_000 return = -20_000
       expect(stmt.balanceMinor).toBe(-20_000);
+    });
+
+    it('returns 422 when receivedBy is set on a payment in a non-office currency', async () => {
+      const { cookie, officeBase, client, cashMethod, staff } = await seedShop('err-curr');
+
+      const res = await request(
+        cookie,
+        'POST',
+        `${officeBase}/finances/clients/${client.id}/payments`,
+        {
+          amountMinor: 10_000,
+          currency: 'USD',
+          paidOn: '2026-12-22',
+          methodId: cashMethod.id,
+          receivedBy: staff.id,
+        },
+      );
+      await expectError(res, 422, 'VALIDATION_ERROR');
+    });
+
+    it('does not deadlock on concurrent payment collection and expense creation sharing a file and wallet', async () => {
+      const { cookie, officeBase, tenantId, officeId, ownerMembership, client, cashMethod } =
+        await seedShop('err-file-race');
+
+      for (const moduleKey of ['ops_files', 'expenses'] as const) {
+        await harness.container.officeModuleRepo.enableModule({
+          tenantId: asTenantId(tenantId),
+          officeId: asOfficeId(officeId),
+          moduleKey,
+          enabledBy: null,
+        });
+      }
+
+      const [stage] = await harness.container.db
+        .insert(fileStages)
+        .values({
+          tenantId,
+          officeId,
+          name: 'Open',
+          key: 'open',
+          position: 0,
+        })
+        .returning();
+      const [file] = await harness.container.db
+        .insert(opsFiles)
+        .values({
+          tenantId,
+          officeId,
+          number: 1,
+          displayNumber: 'FILE-0001',
+          title: 'Shared File',
+          clientId: client.id,
+          stageId: stage!.id,
+        })
+        .returning();
+
+      const walletRes = await request(cookie, 'POST', `${officeBase}/wallets`, {
+        ownerMembershipId: ownerMembership.id,
+        name: 'Owner Wallet',
+      });
+      expect(walletRes.status).toBe(201);
+      const wallet = WalletDtoSchema.parse(await walletRes.json());
+
+      const catRes = await request(cookie, 'POST', `${officeBase}/expense-categories`, {
+        name: 'Travel',
+        token: 'TRAVEL',
+      });
+      expect(catRes.status).toBe(201);
+      const category = (await catRes.json()) as { id: string };
+
+      const [payRes, expRes] = await Promise.all([
+        request(cookie, 'POST', `${officeBase}/finances/clients/${client.id}/payments`, {
+          amountMinor: 25_000,
+          paidOn: '2026-12-22',
+          methodId: cashMethod.id,
+          fileId: file!.id,
+          receivedBy: ownerMembership.id,
+        }),
+        request(cookie, 'POST', `${officeBase}/expenses`, {
+          walletId: wallet.id,
+          categoryId: category.id,
+          amountMinor: 5_000,
+          description: 'Courier',
+          fileId: file!.id,
+        }),
+      ]);
+      expect(payRes.status).toBe(201);
+      expect(expRes.status).toBe(201);
+
+      const stmtRes = await request(cookie, 'GET', `${officeBase}/wallets/${wallet.id}/statement`);
+      expect(stmtRes.status).toBe(200);
+      const stmt = WalletStatementDtoSchema.parse(await stmtRes.json());
+      // +25_000 collection - 5_000 expense = 20_000
+      expect(stmt.balanceMinor).toBe(20_000);
     });
   });
 });

@@ -200,7 +200,7 @@ export class GetFinanceSummaryUseCase {
 export class RecordPaymentUseCase {
   constructor(private readonly deps: LedgerUseCaseDeps) {}
 
-  execute(input: {
+  async execute(input: {
     readonly decision: OfficeDecision;
     readonly clientId: string;
     readonly payment: RecordPaymentRequest;
@@ -208,9 +208,21 @@ export class RecordPaymentUseCase {
     const { decision, clientId, payment: request } = input;
     const { scope } = decision;
     const { deps } = this;
+    if (request.receivedBy) {
+      await deps.walletCollections.assertCanCollect(scope, request.receivedBy);
+    }
     return deps.unitOfWork.execute(async (tx) => {
       const officeCurrency = await requireOfficeCurrency(deps.currencies, scope, tx, 'lock');
       const currency = storedCurrency(request.currency, officeCurrency);
+      if (request.receivedBy && currency !== officeCurrency) {
+        throw new ValidationError('Request validation failed', [
+          {
+            field: 'receivedBy',
+            message: `Cash collections into a staff wallet must use the office currency (${officeCurrency})`,
+            code: 'custom',
+          },
+        ]);
+      }
       /* Lock order: file (if any) -> client -> wallet (settlements lock wallet only, never client). */
       if (request.fileId) await deps.files.findFile(scope, request.fileId, tx);
       if (!(await deps.clients.lockClient(scope, clientId, tx))) {

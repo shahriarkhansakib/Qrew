@@ -109,6 +109,8 @@ export function settlementAmount(kind: SettlementKind, amountMinor: number): num
 }
 
 export interface WalletCollectionPort {
+  /** Must be called before opening a transaction so pool connections aren't nested. */
+  assertCanCollect(office: OfficeRef, memberId: string): Promise<void>;
   recordCollection(
     tx: TransactionContext,
     office: OfficeRef,
