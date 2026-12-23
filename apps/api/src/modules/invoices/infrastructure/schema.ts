@@ -28,6 +28,39 @@ import { opsFiles } from '../../files/infrastructure/schema.js';
 import { offices } from '../../tenancy/infrastructure/schema.js';
 
 const kind = () => text('kind', { enum: ['general', 'file', 'order'] }).notNull();
+const documentType = () =>
+  text('document_type', { enum: ['bill', 'estimate'] })
+    .notNull()
+    .default('bill');
+
+/** A named issued-number counter templates can share; the count is in `numbering_counters`. */
+export const invoiceNumberSeries = pgTable(
+  'invoice_number_series',
+  {
+    id: uuid('id').primaryKey().$defaultFn(generateId),
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').notNull(),
+    name: text('name').notNull(),
+    /** The `{PREFIX}` of its templates' issued numbers. */
+    prefix: text('prefix').notNull().default(''),
+    resetPeriod: text('reset_period', { enum: ['never', 'yearly', 'monthly'] }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'invoice_number_series_tenant_office_fk',
+      columns: [t.tenantId, t.officeId],
+      foreignColumns: [offices.tenantId, offices.id],
+    }).onDelete('cascade'),
+    unique('invoice_number_series_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
+    uniqueIndex('invoice_number_series_office_name_uq').on(t.officeId, sql`lower(${t.name})`),
+    check(
+      'invoice_number_series_reset_check',
+      sql`${t.resetPeriod} IN ('never', 'yearly', 'monthly')`,
+    ),
+  ],
+);
 
 /** A template and its working draft. Published versions live in `invoice_template_versions`. */
 export const invoiceTemplates = pgTable(
@@ -37,6 +70,11 @@ export const invoiceTemplates = pgTable(
     tenantId: uuid('tenant_id').notNull(),
     officeId: uuid('office_id').notNull(),
     kind: kind(),
+    documentType: documentType(),
+    /** `null`: the office currency, whatever it is at the time. */
+    currency: text('currency'),
+    /** `null`: the template counts on its own. */
+    numberSeriesId: uuid('number_series_id'),
     name: text('name').notNull(),
     /** Also the `{PREFIX}` of its numbers. */
     code: text('code').notNull(),
@@ -61,13 +99,23 @@ export const invoiceTemplates = pgTable(
       columns: [t.tenantId, t.officeId],
       foreignColumns: [offices.tenantId, offices.id],
     }).onDelete('cascade'),
+    foreignKey({
+      name: 'invoice_templates_series_fk',
+      columns: [t.tenantId, t.officeId, t.numberSeriesId],
+      foreignColumns: [
+        invoiceNumberSeries.tenantId,
+        invoiceNumberSeries.officeId,
+        invoiceNumberSeries.id,
+      ],
+    }),
     unique('invoice_templates_tenant_office_id_uq').on(t.tenantId, t.officeId, t.id),
     unique('invoice_templates_id_kind_uq').on(t.tenantId, t.officeId, t.id, t.kind),
     check('invoice_templates_kind_check', sql`${t.kind} IN ('general', 'file', 'order')`),
     check('invoice_templates_status_check', sql`${t.status} IN ('active', 'archived')`),
+    check('invoice_templates_document_type_check', sql`${t.documentType} IN ('bill', 'estimate')`),
     uniqueIndex('invoice_templates_office_code_uq').on(t.officeId, sql`lower(${t.code})`),
-    uniqueIndex('invoice_templates_office_kind_default_uq')
-      .on(t.officeId, t.kind)
+    uniqueIndex('invoice_templates_office_kind_type_default_uq')
+      .on(t.officeId, t.kind, t.documentType)
       .where(sql`${t.isDefault}`),
   ],
 );
@@ -111,6 +159,7 @@ export const invoices = pgTable(
     tenantId: uuid('tenant_id').notNull(),
     officeId: uuid('office_id').notNull(),
     kind: kind(),
+    documentType: documentType(),
     templateId: uuid('template_id').notNull(),
     /** The pinned version; the foreign key proves it belongs to `template_id`. */
     templateVersionId: uuid('template_version_id').notNull(),
@@ -128,7 +177,12 @@ export const invoices = pgTable(
     headerValues: jsonb('header_values').$type<InvoiceHeaderValues>().notNull().default({}),
     computedSnapshot: jsonb('computed_snapshot').$type<ComputedInvoice>(),
     totalMinor: bigint('total_minor', { mode: 'number' }).notNull().default(0),
+    /** What is printed. An office relabel rewrites it on drafts only. */
     currency: text('currency').notNull(),
+    /** Its amounts are office-currency amounts, which a relabel moves; else `currency` is fixed. */
+    inOfficeCurrency: boolean('in_office_currency').notNull().default(true),
+    /** While set, the due date is this many days after the issue date. */
+    dueDays: integer('due_days'),
     exchangeRate: numeric('exchange_rate'),
     issueDate: date('issue_date', { mode: 'string' }),
     dueDate: date('due_date', { mode: 'string' }),
@@ -185,6 +239,7 @@ export const invoices = pgTable(
     index('invoices_template_idx').on(t.officeId, t.templateId, t.id),
     index('invoices_file_idx').on(t.officeId, t.fileId, t.id),
     check('invoices_kind_check', sql`${t.kind} IN ('general', 'file', 'order')`),
+    check('invoices_document_type_check', sql`${t.documentType} IN ('bill', 'estimate')`),
     check('invoices_file_check', sql`(${t.kind} = 'file') = (${t.fileId} IS NOT NULL)`),
     check('invoices_status_check', sql`${t.status} IN ('draft', 'issued', 'void')`),
     check('invoices_recipient_check', sql`${t.clientId} IS NULL OR ${t.recipientName} IS NULL`),

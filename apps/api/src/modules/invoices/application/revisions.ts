@@ -12,13 +12,13 @@ import type {
   PreviewInvoiceRevisionRequest,
 } from '@qrew/contracts';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
-import type { CustomerRecord } from '../../commerce/index.js';
+import type { CustomerRecord, OfficeRef } from '../../commerce/index.js';
 import { classifyInvoiceChanges } from '../domain/changes.js';
 import { frozenValues } from '../domain/compute.js';
 import type { InvoiceFile } from '../domain/file-values.js';
 import type { InvoiceRecord, InvoiceRevisionRecord } from '../domain/invoices.js';
 import { describeDifferences, describeMoves } from '../domain/upgrade.js';
-import { loadInvoiceFile } from './invoice-file.js';
+import { loadInvoiceFile, officeCurrencyOf } from './invoice-file.js';
 import {
   applyRequest,
   assertVersion,
@@ -82,11 +82,14 @@ async function authorizeRevision(
 
 function computeRevision(
   stored: InvoiceRecord,
+  officeCurrency: string,
   request: PreviewInvoiceRevisionRequest,
   client: CustomerRecord | null,
   file: InvoiceFile | null,
 ) {
-  const next = applyRevision(stored, request);
+  const applied = applyRevision(stored, request);
+  /* An office-currency invoice reprints in the currency the office has now (ADR-0011 §7). */
+  const next = applied.inOfficeCurrency ? { ...applied, currency: officeCurrency } : applied;
   const frozen = request.refreshHeader
     ? undefined
     : frozenValues(stored.document, next.document, printedOf(stored));
@@ -123,6 +126,7 @@ const editableOf = (invoice: InvoiceRecord) => ({
   dueDate: invoice.dueDate,
   paymentTerms: invoice.paymentTerms,
   exchangeRate: invoice.exchangeRate,
+  currency: invoice.currency,
 });
 
 const FIELDS = [
@@ -178,7 +182,9 @@ export class PreviewInvoiceRevisionUseCase {
     await authorizeRevision(stored, request, input.requirePermission);
     const file = await loadInvoiceFile(this.deps, decision, stored);
     const client = await readClient(this.deps, decision, stored.clientId, { choosing: false });
-    const { next, result } = computeRevision(stored, request, client, file?.values ?? null);
+    const officeCurrency = await officeCurrencyOf(this.deps, decision);
+    const values = file?.values ?? null;
+    const { next, result } = computeRevision(stored, officeCurrency, request, client, values);
     const before = {
       document: stored.document,
       headerValues: stored.headerValues,
@@ -223,12 +229,16 @@ export class CreateInvoiceRevisionUseCase {
     const changes = await authorizeRevision(before, request, input.requirePermission);
 
     return deps.unitOfWork.execute(async (tx) => {
+      /* First, so a relabel waits for this and cannot deadlock with it. */
+      await deps.officeSettings.lockCurrencyForRead(decision.scope as OfficeRef, tx);
       const stored = await readInvoice(deps, decision, invoiceId, tx);
       assertIssued(stored);
       assertVersion(stored, request.lockVersion);
       const file = await loadInvoiceFile(deps, decision, stored, tx);
       const client = await readClient(deps, decision, stored.clientId, { choosing: false, tx });
-      const { next, result } = computeRevision(stored, request, client, file?.values ?? null);
+      const officeCurrency = await officeCurrencyOf(deps, decision, tx);
+      const values = file?.values ?? null;
+      const { next, result } = computeRevision(stored, officeCurrency, request, client, values);
       const computed = requireComputed(result);
       requireTotalNotNegative(computed.totalMinor);
       /* The snapshot was read back from JSON, so compare like with like. */
@@ -266,8 +276,7 @@ export class CreateInvoiceRevisionUseCase {
       );
       if (computed.totalMinor !== stored.totalMinor) {
         const movement = {
-          clientId: stored.clientId,
-          invoiceId,
+          invoice: stored,
           occurredOn: officeToday(deps),
           reason: request.reason,
         };

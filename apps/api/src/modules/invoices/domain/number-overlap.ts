@@ -1,4 +1,9 @@
-import { type InvoiceNumbering, type NumberFormatPart, parseNumberFormat } from '@qrew/contracts';
+import {
+  type InvoiceNumbering,
+  NUMBER_MONTH_NAMES,
+  type NumberFormatPart,
+  parseNumberFormat,
+} from '@qrew/contracts';
 
 /** One character of a number: any of `chars`; a `repeats` one may occur again. */
 interface Atom {
@@ -22,6 +27,14 @@ function partAtoms(part: NumberFormatPart, prefix: string): Atom[] {
       return digits(part.digits);
     case 'month':
       return [one('01'), one(DIGITS)];
+    case 'monthName':
+      return NUMBER_MONTH_NAMES.reduce<Atom[]>(
+        (atoms, name) =>
+          atoms.map((atom, i) => one(`${atom.chars}${name.charAt(i).toLowerCase()}`)),
+        [one(''), one(''), one('')],
+      );
+    case 'day':
+      return [one('0123'), one(DIGITS)];
     case 'seq':
       return [...digits(part.padding - 1), { chars: DIGITS, repeats: true }];
     case 'fileNo':
@@ -68,8 +81,11 @@ function overlap(a: readonly Atom[], b: readonly Atom[]): boolean {
 }
 
 export interface NumberedTemplate {
+  /** The `{PREFIX}` of the draft references, and of issued numbers without a series. */
   readonly code: string;
   readonly numbering: InvoiceNumbering;
+  /** Set when the issued numbers come from a shared series. */
+  readonly series?: { readonly id: string; readonly prefix: string } | null | undefined;
 }
 
 /**
@@ -77,10 +93,14 @@ export interface NumberedTemplate {
  * are unique separately, so each series is compared with its own kind.
  */
 export function numberingsConflict(a: NumberedTemplate, b: NumberedTemplate): boolean {
-  return (['draft', 'issued'] as const).some((series) =>
-    overlap(
-      atomsOf(a.numbering[series].format, a.code),
-      atomsOf(b.numbering[series].format, b.code),
-    ),
-  );
+  return (['draft', 'issued'] as const).some((which) => {
+    /* One counter cannot give two templates the same number. */
+    if (which === 'issued' && a.series && a.series.id === b.series?.id) return false;
+    const prefixOf = (t: NumberedTemplate) =>
+      which === 'issued' && t.series ? t.series.prefix : t.code;
+    return overlap(
+      atomsOf(a.numbering[which].format, prefixOf(a)),
+      atomsOf(b.numbering[which].format, prefixOf(b)),
+    );
+  });
 }

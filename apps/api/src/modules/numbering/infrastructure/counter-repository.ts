@@ -34,6 +34,37 @@ export class DrizzleNumberingCounterRepository implements NumberingCounterReposi
     return Number(row.last_number);
   }
 
+  async setLast(
+    office: NumberingOfficeRef,
+    scope: string,
+    periodKey: string,
+    lastNumber: number,
+    clearOthers: boolean,
+    tx: TransactionContext,
+  ): Promise<void> {
+    const executor = resolveDbExecutor(this.db, tx);
+    if (clearOthers) {
+      await executor
+        .delete(numberingCounters)
+        .where(
+          and(eq(numberingCounters.officeId, office.officeId), eq(numberingCounters.scope, scope)),
+        );
+    }
+    await executor
+      .insert(numberingCounters)
+      .values({
+        tenantId: office.tenantId,
+        officeId: office.officeId,
+        scope,
+        periodKey,
+        lastNumber,
+      })
+      .onConflictDoUpdate({
+        target: [numberingCounters.officeId, numberingCounters.scope, numberingCounters.periodKey],
+        set: { lastNumber },
+      });
+  }
+
   async peekLast(
     office: NumberingOfficeRef,
     scope: string,

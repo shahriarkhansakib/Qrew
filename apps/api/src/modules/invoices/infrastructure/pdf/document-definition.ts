@@ -31,8 +31,10 @@ function textNode(text: string, style: object = {}): object {
 }
 
 function titleBlock(invoice: ComputedInvoice, meta: InvoiceRenderMeta): object[] {
+  const estimate = meta.documentType === 'estimate';
+  const noun = estimate ? 'Estimate' : 'Invoice';
   const facts = [
-    `${meta.status === 'draft' ? 'Draft reference' : 'Invoice number'}: ${meta.number}`,
+    `${meta.status === 'draft' ? 'Draft reference' : `${noun} number`}: ${meta.number}`,
     meta.issueDate && `Issue date: ${meta.issueDate}`,
     meta.dueDate && `Due date: ${meta.dueDate}`,
     meta.revisionNo > 0 && `Revision ${meta.revisionNo}`,
@@ -44,6 +46,7 @@ function titleBlock(invoice: ComputedInvoice, meta: InvoiceRenderMeta): object[]
           width: '*',
           stack: [
             textNode(meta.officeName, { fontSize: 16, bold: true }),
+            ...(estimate ? [textNode('ESTIMATE', { fontSize: 13, bold: true })] : []),
             textNode(meta.templateName, { fontSize: 11, color: MUTED, margin: [0, 2, 0, 0] }),
             ...(invoice.billedTo
               ? [textNode(`Billed to: ${invoice.billedTo}`, { margin: [0, 8, 0, 0] })]

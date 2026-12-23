@@ -1,6 +1,7 @@
 import { ApiErrorSchema, FileDtoSchema, FileStageDtoSchema } from '@qrew/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
+import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
 import { createTestHarness, type TestHarness } from '../helpers/test-harness.js';
 
@@ -49,6 +50,11 @@ describe('File links from wallets, expenses, and payments', () => {
       ),
     );
     if (!north || !south) throw new Error('offices were not seeded');
+    await harness.container.db
+      .insert(officeSettings)
+      .values(
+        [north, south].map((o) => ({ tenantId: tenant.id, officeId: o.id, currency: 'BDT' })),
+      );
 
     const modules = ['ops_files', 'clients', 'wallets', 'expenses', 'finances'] as const;
     for (const { id } of [north, south]) {

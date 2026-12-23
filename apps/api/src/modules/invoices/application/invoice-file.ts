@@ -5,7 +5,7 @@
  */
 import { AppError, ConflictError, NotFoundError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
-import type { OfficeRef } from '../../commerce/index.js';
+import { type OfficeRef, officeSettingsNotFound } from '../../commerce/index.js';
 import type { FileRecord } from '../../files/index.js';
 import { type InvoiceFile, minorToDecimal } from '../domain/file-values.js';
 import type { InvoiceOfficeDecision, InvoiceUseCaseDeps } from './invoices.js';
@@ -49,16 +49,27 @@ export function assertFileClient(file: FileRecord, clientId: string | null): voi
   }
 }
 
-/** Expense totals are integers in the office currency, which the invoice carries. */
+/** The office currency, which expenses are recorded in. */
+export async function officeCurrencyOf(
+  deps: InvoiceUseCaseDeps,
+  decision: InvoiceOfficeDecision,
+  tx?: TransactionContext,
+): Promise<string> {
+  const currency = await deps.officeSettings.findCurrency(decision.scope as OfficeRef, tx);
+  if (!currency) throw officeSettingsNotFound();
+  return currency;
+}
+
+/** Expense totals are integers in the office currency. */
 export async function readFileValues(
   deps: InvoiceUseCaseDeps,
   decision: InvoiceOfficeDecision,
   file: FileRecord,
-  currency: string,
   tx?: TransactionContext,
   known?: readonly { readonly token: string }[],
 ): Promise<InvoiceFile> {
   const office = decision.scope as OfficeRef;
+  const currency = await officeCurrencyOf(deps, decision, tx);
   const categories = known ?? (await deps.expenses.listCategories(office, tx));
   const totals = await deps.expenses.totalsByCategoryForFile(office, file.id, {}, tx);
   const totalOf = new Map(totals.map((total) => [total.token, total.totalMinor]));
@@ -66,6 +77,7 @@ export async function readFileValues(
     ? await deps.customers.findCustomerNamesByIds(office, [file.clientId], tx)
     : null;
   return {
+    currency,
     number: file.displayNumber,
     title: file.title,
     stage: file.stageName,
@@ -84,13 +96,13 @@ export async function readFileValues(
 export async function loadInvoiceFile(
   deps: InvoiceUseCaseDeps,
   decision: InvoiceOfficeDecision,
-  invoice: { readonly fileId: string | null; readonly currency: string },
+  invoice: { readonly fileId: string | null },
   tx?: TransactionContext,
 ): Promise<LoadedFile | null> {
   if (!invoice.fileId) return null;
   const record = await findInvoiceFile(deps, decision, invoice.fileId, tx);
   return {
     record,
-    values: await readFileValues(deps, decision, record, invoice.currency, tx),
+    values: await readFileValues(deps, decision, record, tx),
   };
 }

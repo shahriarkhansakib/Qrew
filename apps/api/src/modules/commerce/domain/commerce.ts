@@ -74,6 +74,8 @@ export interface OfficeSettingsRepositoryPort {
 export interface OfficeCurrencyRelabelPort {
   /** True if the office has any stored monetary amount across products, orders, invoices, ledger, payments, wallets, or expenses. */
   hasAnyAmount(office: OfficeRef, tx: TransactionContext): Promise<boolean>;
+  /** True if a payment, ledger entry or issued invoice names `currency` as a foreign one. */
+  hasRecordedMoneyIn(office: OfficeRef, currency: string, tx: TransactionContext): Promise<boolean>;
   /** Relabels `orders.currency` and `invoices.currency` in place without converting amounts or touching invoice `computedSnapshot`. */
   relabelStoredCurrencies(
     office: OfficeRef,
