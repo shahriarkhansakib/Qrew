@@ -30,7 +30,7 @@ function setup(now: Date) {
       markPaymentVoided: async () => ({ id: 'p' }),
       summary: async (_office: unknown, month: { from: string; before: string }) => {
         summaryMonth = month;
-        return { totalOwedMinor: 0, totalCreditMinor: 0, collectedMinor: 0 };
+        return [];
       },
     },
     ledgerService: {
@@ -38,6 +38,10 @@ function setup(now: Date) {
         posted.push(entry);
         return { id: 'e', ...entry };
       },
+    },
+    currencies: {
+      findCurrency: async () => 'BDT',
+      lockCurrencyForRead: async () => 'BDT',
     },
     clients: { lockClient: async () => ({ id: 'c' }) },
     unitOfWork: { execute: <T>(fn: (tx: TransactionContext) => Promise<T>) => fn({} as never) },

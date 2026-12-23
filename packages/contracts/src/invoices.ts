@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { createPaginatedResponseSchema, PaginationQuerySchema, UuidV7Schema } from './common.js';
+import { Iso4217CurrencyCodeSchema } from './currency.js';
 import {
   NumberFormatSchema,
   NumberResetPeriodSchema,
@@ -32,6 +33,14 @@ export const AVAILABLE_INVOICE_KINDS = [
   'general',
   'file',
 ] as const satisfies readonly InvoiceKind[];
+
+/**
+ * A `bill` posts to the client ledger. An `estimate` is drafted, numbered, issued, revised and
+ * voided the same way and never posts. There is no link or conversion between the two.
+ */
+export const INVOICE_DOCUMENT_TYPES = ['bill', 'estimate'] as const;
+export const InvoiceDocumentTypeSchema = z.enum(INVOICE_DOCUMENT_TYPES);
+export type InvoiceDocumentType = z.infer<typeof InvoiceDocumentTypeSchema>;
 
 export const InvoiceStatusSchema = z.enum(['draft', 'issued', 'void']);
 export type InvoiceStatus = z.infer<typeof InvoiceStatusSchema>;
@@ -304,6 +313,7 @@ export const ComputedInvoiceSchema = z.object({
   issueDate: z.iso.date().nullable(),
   dueDate: z.iso.date().nullable(),
   paymentTerms: z.string().nullable(),
+  /** Office currency per 1 unit of `currency` (BDT per 1 USD). */
   exchangeRate: DecimalStringSchema.nullable(),
   header: z.object({
     cols: z.number().int().min(1),
@@ -358,6 +368,8 @@ export const ComputedInvoiceSchema = z.object({
   totalMinor: z.number().int(),
   /** `EXP_<TOKEN>` to the file's expense total the formulas read; kept so a revision can reuse it. */
   expenseValues: z.record(z.string(), DecimalStringSchema).optional(),
+  /** The same totals in the office currency, when `expenseValues` was converted from them. */
+  officeExpenseValues: z.record(z.string(), DecimalStringSchema).optional(),
 });
 export type ComputedInvoice = z.infer<typeof ComputedInvoiceSchema>;
 
@@ -458,6 +470,13 @@ export const InvoiceTemplateListItemDtoSchema = z.object({
   description: z.string(),
   status: InvoiceTemplateStatusSchema,
   isDefault: z.boolean(),
+  documentType: InvoiceDocumentTypeSchema,
+  /** ISO 4217; the office currency unless the template was given another one. */
+  currency: z.string().length(3),
+  /** `false` once the template has invoices. */
+  canChangeCurrencyAndType: z.boolean(),
+  /** `null`: the template counts on its own. */
+  numberSeriesId: UuidV7Schema.nullable(),
   /** `0` until first published. */
   latestVersionNo: z.number().int().nonnegative(),
   lockVersion: LockVersionSchema,
@@ -512,6 +531,10 @@ export const CreateInvoiceTemplateRequestSchema = z.strictObject({
   code: TemplateCodeSchema,
   description: DescriptionSchema.optional(),
   sourceTemplateId: UuidV7Schema.optional(),
+  /** A copy takes its source's when left out, else `bill`. */
+  documentType: InvoiceDocumentTypeSchema.optional(),
+  /** A copy takes its source's when left out, else the office currency. */
+  currency: Iso4217CurrencyCodeSchema.optional(),
 });
 export type CreateInvoiceTemplateRequest = z.infer<typeof CreateInvoiceTemplateRequestSchema>;
 
@@ -531,6 +554,12 @@ export const UpdateInvoiceTemplateRequestSchema = z
     defaultPaymentTerms: PaymentTermsSchema.nullable().optional(),
     defaultDueDays: DueDaysSchema.nullable().optional(),
     isDefault: z.boolean().optional(),
+    /** Only while the template has no invoices. */
+    documentType: InvoiceDocumentTypeSchema.optional(),
+    /** Only while the template has no invoices. */
+    currency: Iso4217CurrencyCodeSchema.optional(),
+    /** Needs `numbering`; `null` returns the template to its own counter. */
+    numberSeriesId: UuidV7Schema.nullable().optional(),
   })
   .refine(
     (body) => Object.values(body).some((value) => value !== undefined),
@@ -546,6 +575,56 @@ export type PublishInvoiceTemplateRequest = z.infer<typeof PublishInvoiceTemplat
 
 export const UpdateInvoiceNumberingRequestSchema = InvoiceNumberingSchema;
 export type UpdateInvoiceNumberingRequest = InvoiceNumbering;
+
+// Number series
+
+/** Highest number a series can be set to continue from. */
+export const MAX_SERIES_NUMBER = 1_000_000_000;
+
+const SeriesNameSchema = z.string().trim().min(1).max(60);
+/** The `{PREFIX}` of the numbers of every template on the series. */
+const SeriesPrefixSchema = z
+  .string()
+  .trim()
+  .max(16)
+  .regex(/^[A-Za-z0-9_-]*$/, 'Prefix may contain letters, numbers, hyphens, or underscores');
+const NextNumberSchema = z.number().int().min(1).max(MAX_SERIES_NUMBER);
+
+/** A named issued-number counter that several templates can share. */
+export const InvoiceSeriesDtoSchema = z.object({
+  id: UuidV7Schema,
+  name: z.string(),
+  prefix: z.string(),
+  resetPeriod: NumberResetPeriodSchema,
+  /** The `{SEQ}` the next issue dated today takes, unless that number is already used. */
+  nextNumber: z.number().int().positive(),
+});
+export type InvoiceSeriesDto = z.infer<typeof InvoiceSeriesDtoSchema>;
+
+export const InvoiceSeriesListDtoSchema = z.object({ items: z.array(InvoiceSeriesDtoSchema) });
+export type InvoiceSeriesListDto = z.infer<typeof InvoiceSeriesListDtoSchema>;
+
+export const CreateInvoiceSeriesRequestSchema = z.strictObject({
+  name: SeriesNameSchema,
+  prefix: SeriesPrefixSchema.default(''),
+  resetPeriod: NumberResetPeriodSchema,
+  /** Where to continue from, for the period today is in. */
+  nextNumber: NextNumberSchema.default(1),
+});
+export type CreateInvoiceSeriesRequest = z.infer<typeof CreateInvoiceSeriesRequestSchema>;
+
+export const UpdateInvoiceSeriesRequestSchema = z
+  .strictObject({
+    name: SeriesNameSchema.optional(),
+    prefix: SeriesPrefixSchema.optional(),
+    resetPeriod: NumberResetPeriodSchema.optional(),
+    nextNumber: NextNumberSchema.optional(),
+  })
+  .refine(
+    (body) => Object.values(body).some((value) => value !== undefined),
+    'Provide at least one property to update',
+  );
+export type UpdateInvoiceSeriesRequest = z.infer<typeof UpdateInvoiceSeriesRequestSchema>;
 
 // Invoices
 
@@ -563,6 +642,7 @@ export const InvoiceListItemDtoSchema = z.object({
   recipientName: z.string().nullable(),
   /** The client's name, or the typed recipient. */
   billedTo: z.string().nullable(),
+  documentType: InvoiceDocumentTypeSchema,
   totalMinor: z.number().int(),
   currency: z.string().length(3),
   issueDate: z.iso.date().nullable(),
@@ -619,9 +699,10 @@ export const InvoiceRevisionListDtoSchema = z.object({
 export type InvoiceRevisionListDto = z.infer<typeof InvoiceRevisionListDtoSchema>;
 
 export const ListInvoicesQuerySchema = PaginationQuerySchema.extend({
-  /** Matches the numbers, the typed recipient and the client's name. */
+  /** Matches the numbers, the typed recipient, the client's name and the name printed. */
   search: z.string().trim().min(1).max(100).optional(),
   status: InvoiceStatusSchema.optional(),
+  documentType: InvoiceDocumentTypeSchema.optional(),
   clientId: UuidV7Schema.optional(),
   templateId: UuidV7Schema.optional(),
   fileId: UuidV7Schema.optional(),
@@ -706,8 +787,22 @@ export const IssueInvoiceRequestSchema = z.strictObject({
   lockVersion: LockVersionSchema,
   /** Defaults to today (office time); may be earlier, never later. */
   issueDate: z.iso.date().optional(),
+  /**
+   * Typed instead of the next number of the template; needs `office.invoice.number.type`. No
+   * counter moves. `409 INVOICE_NUMBER_TAKEN` when another invoice of the office has it.
+   */
+  number: z.string().trim().min(1).max(64).optional(),
 });
 export type IssueInvoiceRequest = z.infer<typeof IssueInvoiceRequestSchema>;
+
+/** What an issue points out without refusing it. */
+export const InvoiceIssueWarningSchema = z.enum(['NO_RECIPIENT', 'NO_LINES', 'ZERO_TOTAL']);
+export type InvoiceIssueWarning = z.infer<typeof InvoiceIssueWarningSchema>;
+
+export const IssuedInvoiceDtoSchema = InvoiceDtoSchema.extend({
+  warnings: z.array(InvoiceIssueWarningSchema),
+});
+export type IssuedInvoiceDto = z.infer<typeof IssuedInvoiceDtoSchema>;
 
 /** The client, currency, issued number and issue date of an issued invoice never change. */
 const RevisionShape = {

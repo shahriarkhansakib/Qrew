@@ -1,14 +1,18 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import {
   ApiErrorSchema,
+  CreateInvoiceSeriesRequestSchema,
   CreateInvoiceTemplateRequestSchema,
   InvoiceNumberPreviewDtoSchema,
+  InvoiceSeriesDtoSchema,
+  InvoiceSeriesListDtoSchema,
   InvoiceTemplateDtoSchema,
   InvoiceTemplateListDtoSchema,
   InvoiceTemplateVersionDtoSchema,
   InvoiceTemplateVersionListDtoSchema,
   PublishInvoiceTemplateRequestSchema,
   UpdateInvoiceNumberingRequestSchema,
+  UpdateInvoiceSeriesRequestSchema,
   UpdateInvoiceTemplateDraftRequestSchema,
   UpdateInvoiceTemplateRequestSchema,
   UuidV7Schema,
@@ -27,12 +31,18 @@ import {
 } from '../../authz/index.js';
 import { createRequireGrantedModule } from '../../commerce/index.js';
 import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
+import type { InvoiceSeriesService } from '../application/series.js';
 import type { InvoiceTemplateActor, InvoiceTemplatesService } from '../application/templates.js';
 
 const BASE = '/api/v1/platform/tenants/{tenantId}/offices/{officeId}/invoice-templates';
 const HONO_BASE = '/api/v1/platform/tenants/:tenantId/offices/:officeId/invoice-templates';
 
+const SERIES_BASE = '/api/v1/platform/tenants/{tenantId}/offices/{officeId}/invoice-number-series';
+const HONO_SERIES_BASE =
+  '/api/v1/platform/tenants/:tenantId/offices/:officeId/invoice-number-series';
+
 const OfficeParamsSchema = z.object({ tenantId: UuidV7Schema, officeId: UuidV7Schema });
+const SeriesParamsSchema = OfficeParamsSchema.extend({ seriesId: UuidV7Schema });
 const TemplateParamsSchema = OfficeParamsSchema.extend({ templateId: UuidV7Schema });
 const VersionParamsSchema = TemplateParamsSchema.extend({
   versionNo: z.coerce.number().int().positive().max(2_147_483_647),
@@ -167,6 +177,33 @@ const restoreRoute = createRoute({
   responses: { 200: json(InvoiceTemplateDtoSchema, 'Template restored'), ...errors },
 });
 
+const listSeriesRoute = createRoute({
+  method: 'get',
+  path: SERIES_BASE,
+  tags,
+  summary: 'List the number series of an office (platform admin)',
+  request: { params: OfficeParamsSchema },
+  responses: { 200: json(InvoiceSeriesListDtoSchema, 'Number series'), ...errors },
+});
+
+const createSeriesRoute = createRoute({
+  method: 'post',
+  path: SERIES_BASE,
+  tags,
+  summary: 'Add a number series (platform admin)',
+  request: { params: OfficeParamsSchema, body: body(CreateInvoiceSeriesRequestSchema) },
+  responses: { 201: json(InvoiceSeriesDtoSchema, 'Series added'), ...errors },
+});
+
+const updateSeriesRoute = createRoute({
+  method: 'patch',
+  path: `${SERIES_BASE}/{seriesId}`,
+  tags,
+  summary: 'Change a number series (platform admin)',
+  request: { params: SeriesParamsSchema, body: body(UpdateInvoiceSeriesRequestSchema) },
+  responses: { 200: json(InvoiceSeriesDtoSchema, 'Series updated'), ...errors },
+});
+
 function toPlatformActor(
   decision: AuthorizationDecision<{ readonly kind: 'platform' }>,
   tenantId: string,
@@ -185,6 +222,7 @@ export interface PlatformInvoiceTemplatesRouterDeps {
   readonly authorizationEngine: AuthorizationEnginePort;
   readonly officeModuleRepo: Pick<OfficeModuleRepositoryPort, 'findOfficeModuleConfig'>;
   readonly invoiceTemplates: InvoiceTemplatesService;
+  readonly invoiceSeries: InvoiceSeriesService;
 }
 
 export function createPlatformInvoiceTemplatesRouter(deps: PlatformInvoiceTemplatesRouterDeps) {
@@ -221,6 +259,16 @@ export function createPlatformInvoiceTemplatesRouter(deps: PlatformInvoiceTempla
   guard('POST', '/:templateId/archive', update);
   guard('POST', '/:templateId/restore', update);
 
+  router.on('GET', HONO_SERIES_BASE, requireAuth, authorize(read), requireGranted);
+  router.on('POST', HONO_SERIES_BASE, requireAuth, authorize(update), requireGranted);
+  router.on(
+    'PATCH',
+    `${HONO_SERIES_BASE}/:seriesId`,
+    requireAuth,
+    authorize(update),
+    requireGranted,
+  );
+
   const actorOf = (c: { get(key: 'authzDecision'): unknown }, tenantId: string, officeId: string) =>
     toPlatformActor(
       c.get('authzDecision') as AuthorizationDecision<{ readonly kind: 'platform' }>,
@@ -246,9 +294,31 @@ export function createPlatformInvoiceTemplatesRouter(deps: PlatformInvoiceTempla
   router.openapi(updateRoute, async (c) => {
     const { tenantId, officeId, templateId } = c.req.valid('param');
     return c.json(
-      await service.updateDetails(actorOf(c, tenantId, officeId), templateId, c.req.valid('json')),
+      await service.updateDetails(
+        actorOf(c, tenantId, officeId),
+        templateId,
+        c.req.valid('json'),
+        async () => {},
+      ),
       200,
     );
+  });
+
+  router.openapi(listSeriesRoute, async (c) => {
+    const { tenantId, officeId } = c.req.valid('param');
+    return c.json(await deps.invoiceSeries.list(actorOf(c, tenantId, officeId)), 200);
+  });
+
+  router.openapi(createSeriesRoute, async (c) => {
+    const { tenantId, officeId } = c.req.valid('param');
+    const actor = actorOf(c, tenantId, officeId);
+    return c.json(await deps.invoiceSeries.create(actor, c.req.valid('json')), 201);
+  });
+
+  router.openapi(updateSeriesRoute, async (c) => {
+    const { tenantId, officeId, seriesId } = c.req.valid('param');
+    const actor = actorOf(c, tenantId, officeId);
+    return c.json(await deps.invoiceSeries.update(actor, seriesId, c.req.valid('json')), 200);
   });
 
   router.openapi(saveDraftRoute, async (c) => {

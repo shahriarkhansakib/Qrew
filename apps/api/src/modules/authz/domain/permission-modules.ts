@@ -295,6 +295,7 @@ export const OFFICE_MODULE_PERMISSIONS: Readonly<
     'office.invoice.general.void',
     'office.invoice.read',
     'office.invoice.export',
+    'office.invoice.number.type',
     'office.invoice.rows.reserved',
     'office.invoice.rows.custom',
     'office.invoice.rows.arrange',

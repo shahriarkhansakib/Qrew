@@ -25,12 +25,13 @@ function scoped(office: InvoiceOfficeRef): SQL | undefined {
   return and(eq(invoices.tenantId, office.tenantId), eq(invoices.officeId, office.officeId));
 }
 
-/** Matches the numbers, the typed recipient and the client's name. */
+/** Matches the numbers, the typed recipient, the client's name and the name printed. */
 function matching(office: InvoiceOfficeRef, search: string): SQL {
   const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
   return sql`(${invoices.draftNumber} ILIKE ${pattern}
     OR ${invoices.issuedNumber} ILIKE ${pattern}
     OR ${invoices.recipientName} ILIKE ${pattern}
+    OR ${invoices.computedSnapshot} ->> 'billedTo' ILIKE ${pattern}
     OR EXISTS (SELECT 1 FROM customers c WHERE c.tenant_id = ${office.tenantId}
       AND c.office_id = ${office.officeId} AND c.id = ${invoices.clientId}
       AND c.name ILIKE ${pattern}))`;
@@ -61,10 +62,12 @@ export class DrizzleInvoiceRepository implements InvoiceRepositoryPort {
   }
 
   async listInvoices(office: InvoiceOfficeRef, query: ListInvoicesQuery) {
-    const { search, status, clientId, templateId, fileId, from, to, page, pageSize } = query;
+    const { search, status, documentType, clientId, templateId, fileId, from, to, page, pageSize } =
+      query;
     const where = and(
       scoped(office),
       status ? eq(invoices.status, status) : undefined,
+      documentType ? eq(invoices.documentType, documentType) : undefined,
       clientId ? eq(invoices.clientId, clientId) : undefined,
       templateId ? eq(invoices.templateId, templateId) : undefined,
       fileId ? eq(invoices.fileId, fileId) : undefined,
@@ -117,7 +120,7 @@ export class DrizzleInvoiceRepository implements InvoiceRepositoryPort {
     office: InvoiceOfficeRef,
     series: keyof InvoiceNumbering,
     number: string,
-    tx: TransactionContext,
+    tx?: TransactionContext,
   ): Promise<boolean> {
     const column = series === 'draft' ? invoices.draftNumber : invoices.issuedNumber;
     const [row] = await resolveDbExecutor(this.db, tx)
@@ -126,6 +129,15 @@ export class DrizzleInvoiceRepository implements InvoiceRepositoryPort {
       .where(and(scoped(office), eq(column, number)))
       .limit(1);
     return row !== undefined;
+  }
+
+  async findByIssuedNumber(office: InvoiceOfficeRef, number: string, tx: TransactionContext) {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select({ id: invoices.id, draftNumber: invoices.draftNumber })
+      .from(invoices)
+      .where(and(scoped(office), eq(invoices.issuedNumber, number)))
+      .limit(1);
+    return row ?? null;
   }
 
   async insertInvoice(input: NewInvoice, tx: TransactionContext): Promise<InvoiceRecord> {

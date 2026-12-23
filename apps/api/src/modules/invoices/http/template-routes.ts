@@ -1,14 +1,18 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import {
   ApiErrorSchema,
+  CreateInvoiceSeriesRequestSchema,
   CreateInvoiceTemplateRequestSchema,
   InvoiceNumberPreviewDtoSchema,
+  InvoiceSeriesDtoSchema,
+  InvoiceSeriesListDtoSchema,
   InvoiceTemplateDtoSchema,
   InvoiceTemplateListDtoSchema,
   InvoiceTemplateVersionDtoSchema,
   InvoiceTemplateVersionListDtoSchema,
   PublishInvoiceTemplateRequestSchema,
   UpdateInvoiceNumberingRequestSchema,
+  UpdateInvoiceSeriesRequestSchema,
   UpdateInvoiceTemplateDraftRequestSchema,
   UpdateInvoiceTemplateRequestSchema,
   UuidV7Schema,
@@ -25,12 +29,17 @@ import {
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
+import type { InvoiceSeriesService } from '../application/series.js';
 import type { InvoiceOfficeDecision, InvoiceTemplatesService } from '../application/templates.js';
 
 const BASE = '/api/v1/tenants/{tenantId}/offices/{officeId}/invoice-templates';
 const HonoBASE = '/api/v1/tenants/:tenantId/offices/:officeId/invoice-templates';
 
+const SERIES_BASE = '/api/v1/tenants/{tenantId}/offices/{officeId}/invoice-number-series';
+const HONO_SERIES_BASE = '/api/v1/tenants/:tenantId/offices/:officeId/invoice-number-series';
+
 const OfficeParamsSchema = z.object({ tenantId: UuidV7Schema, officeId: UuidV7Schema });
+const SeriesParamsSchema = OfficeParamsSchema.extend({ seriesId: UuidV7Schema });
 const TemplateParamsSchema = OfficeParamsSchema.extend({ templateId: UuidV7Schema });
 const VersionParamsSchema = TemplateParamsSchema.extend({
   versionNo: z.coerce.number().int().positive().max(2_147_483_647),
@@ -164,10 +173,38 @@ const restoreRoute = createRoute({
   responses: { 200: json(InvoiceTemplateDtoSchema, 'Template restored'), ...errors },
 });
 
+const listSeriesRoute = createRoute({
+  method: 'get',
+  path: SERIES_BASE,
+  tags,
+  summary: 'List the number series of an office with their next numbers',
+  request: { params: OfficeParamsSchema },
+  responses: { 200: json(InvoiceSeriesListDtoSchema, 'Number series'), ...errors },
+});
+
+const createSeriesRoute = createRoute({
+  method: 'post',
+  path: SERIES_BASE,
+  tags,
+  summary: 'Add a number series',
+  request: { params: OfficeParamsSchema, body: body(CreateInvoiceSeriesRequestSchema) },
+  responses: { 201: json(InvoiceSeriesDtoSchema, 'Series added'), ...errors },
+});
+
+const updateSeriesRoute = createRoute({
+  method: 'patch',
+  path: `${SERIES_BASE}/{seriesId}`,
+  tags,
+  summary: 'Change a series, its next number included',
+  request: { params: SeriesParamsSchema, body: body(UpdateInvoiceSeriesRequestSchema) },
+  responses: { 200: json(InvoiceSeriesDtoSchema, 'Series updated'), ...errors },
+});
+
 export interface InvoiceTemplatesRouterDeps {
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly authorizationEngine: AuthorizationEnginePort;
   readonly invoiceTemplates: InvoiceTemplatesService;
+  readonly invoiceSeries: InvoiceSeriesService;
 }
 
 export function createInvoiceTemplatesRouter(deps: InvoiceTemplatesRouterDeps) {
@@ -181,7 +218,8 @@ export function createInvoiceTemplatesRouter(deps: InvoiceTemplatesRouterDeps) {
     path: string,
     ...permissions: readonly Permission[]
   ) => {
-    router.on(method, `${HonoBASE}${path}`, async (c, next) => {
+    const full = path.startsWith('/api/') ? path : `${HonoBASE}${path}`;
+    router.on(method, full, async (c, next) => {
       const parsed = OfficeParamsSchema.safeParse(c.req.param());
       if (!parsed.success) return next();
       const scope = () =>
@@ -246,6 +284,11 @@ export function createInvoiceTemplatesRouter(deps: InvoiceTemplatesRouterDeps) {
   guard('POST', '/:templateId/archive', PERMISSIONS.OFFICE_INVOICE_TEMPLATE_ARCHIVE);
   guard('POST', '/:templateId/restore', PERMISSIONS.OFFICE_INVOICE_TEMPLATE_ARCHIVE);
 
+  const numbering = PERMISSIONS.OFFICE_INVOICE_TEMPLATE_NUMBERING;
+  guard('GET', HONO_SERIES_BASE, read, numbering);
+  guard('POST', HONO_SERIES_BASE, numbering);
+  guard('PATCH', `${HONO_SERIES_BASE}/:seriesId`, numbering);
+
   const decisionOf = (c: { get(key: 'authzDecision'): unknown }) =>
     c.get('authzDecision') as InvoiceOfficeDecision;
 
@@ -260,9 +303,28 @@ export function createInvoiceTemplatesRouter(deps: InvoiceTemplatesRouterDeps) {
   );
 
   router.openapi(updateRoute, async (c) => {
+    const decision = decisionOf(c);
+    const actor = c.get('actor');
     const { templateId } = c.req.valid('param');
     const request = c.req.valid('json');
-    return c.json(await service.updateDetails(decisionOf(c), templateId, request), 200);
+    const saved = await service.updateDetails(decision, templateId, request, (permission) =>
+      deps.authorizationEngine.authorize({ actor, scope: decision.scope, permission }),
+    );
+    return c.json(saved, 200);
+  });
+
+  router.openapi(listSeriesRoute, async (c) =>
+    c.json(await deps.invoiceSeries.list(decisionOf(c)), 200),
+  );
+
+  router.openapi(createSeriesRoute, async (c) =>
+    c.json(await deps.invoiceSeries.create(decisionOf(c), c.req.valid('json')), 201),
+  );
+
+  router.openapi(updateSeriesRoute, async (c) => {
+    const { seriesId } = c.req.valid('param');
+    const request = c.req.valid('json');
+    return c.json(await deps.invoiceSeries.update(decisionOf(c), seriesId, request), 200);
   });
 
   router.openapi(saveDraftRoute, async (c) => {

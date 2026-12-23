@@ -42,9 +42,19 @@ Activating a key changes the strict active-key enum in response schemas, so it n
 - **Module dependencies** (2026-12-21): `invoices` depends on nothing (not on `orders` or `clients`, since an invoice may be free-standing); `invoice_templates` depends on `office_config` and `invoices`.
 - **Expense sheets** come later as another document type on the same template engine.
 
+#### Currency, estimates and number series (2026-12-22, Qrew #181)
+
+- **Currency per template.** A template has one currency (the office currency by default) and its invoices take it. It can change only while the template has no invoices. One currency per invoice still holds.
+- **The exchange rate** on an invoice is **office currency per 1 unit of the invoice currency** (BDT per 1 USD). `EXP_<TOKEN>` totals are recorded in the office currency, so in an invoice of another currency they are **divided** by the rate and rounded half up to that currency's minor unit, before the formulas read them. Without a rate the invoice does not compute (`EXCHANGE_RATE_MISSING`). The formula engine is unchanged.
+- **Amounts in the office currency name no currency.** Ledger entries, payments and templates store none for it, and an invoice is flagged `in_office_currency`, so a relabel (ADR-0011 §7) moves them and leaves other currencies alone.
+- **Bill or estimate.** A template is one or the other, chosen for `general` and `file` alike. An estimate is drafted, numbered, issued, revised, voided and printed the same way and **never posts to the ledger**. There is no link or conversion between the two. Each kind and type has its own default template.
+- **Number series.** An office names series (prefix, reset never / yearly / monthly, next number). A template takes its issued numbers from one series, keeping its own format, or counts on its own. A number's year and month are the office date of the issue, so a backdated invoice counts in its own period.
+- **Typed numbers.** With `office.invoice.number.type`, an issue may carry a typed number. No counter moves, the counter steps over it later, and only a number another invoice has is refused. The audit log records it.
+
 ### 3. Finances
 
 - A **client ledger** (running balance) and optional matching of payments to invoices; partial payments.
+- Balances, payments and credit are kept **per client and currency**. A payment never settles another currency.
 - Advances and overpayments are held as **client credit** (the balance may be negative) and applied later.
 - Dues per client and per file with basic aging. Ledger and payments come before invoices get payment status; matching comes after Phase 1.
 

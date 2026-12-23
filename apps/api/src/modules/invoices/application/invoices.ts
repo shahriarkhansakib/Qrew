@@ -86,7 +86,10 @@ export interface InvoiceUseCaseDeps {
   readonly invoices: InvoiceRepositoryPort;
   readonly templates: PublishedTemplateReaderPort;
   readonly customers: Pick<CustomerRepositoryPort, 'findCustomer' | 'findCustomerNamesByIds'>;
-  readonly officeSettings: Pick<OfficeSettingsRepositoryPort, 'lockCurrencyForRead'>;
+  readonly officeSettings: Pick<
+    OfficeSettingsRepositoryPort,
+    'findCurrency' | 'lockCurrencyForRead'
+  >;
   readonly numbering: Pick<NumberingService, 'take'>;
   readonly offices: Pick<TenancyRepositoryPort, 'findOfficeById'>;
   readonly authorizationEngine: Pick<AuthorizationEnginePort, 'assertModuleUsable'>;
@@ -216,6 +219,7 @@ function toListItem(
     billedTo: snapshot
       ? snapshot.billedTo
       : ((invoice.status === 'void' ? null : clientName) ?? invoice.recipientName),
+    documentType: invoice.documentType,
     totalMinor: invoice.totalMinor,
     currency: invoice.currency,
     issueDate: invoice.issueDate,
@@ -288,6 +292,7 @@ export async function renderMeta(
     templateName: template.name,
     number: invoice.issuedNumber ?? invoice.draftNumber,
     status: invoice.status,
+    documentType: invoice.documentType,
     issueDate: computed.issueDate,
     dueDate: computed.dueDate,
     paymentTerms: computed.paymentTerms,
@@ -306,9 +311,7 @@ export async function toDto(
   const file = invoice.fileId ? await findInvoiceFile(deps, decision, invoice.fileId, tx) : null;
   /* Only a draft reads the live values. */
   const values =
-    file && invoice.status === 'draft'
-      ? await readFileValues(deps, decision, file, invoice.currency, tx)
-      : null;
+    file && invoice.status === 'draft' ? await readFileValues(deps, decision, file, tx) : null;
   const { computed, problems } = printedOrComputed(invoice, client, values);
   const pdfWarnings = computed
     ? deps.renderer.unsupportedTextFields(
@@ -417,11 +420,10 @@ export class ListInvoicesUseCase {
         rows.push(item);
         continue;
       }
-      const key = `${file.id}:${invoice.currency}`;
       const read =
-        values.get(key) ??
-        (await readFileValues(this.deps, decision, file, invoice.currency, undefined, categories));
-      values.set(key, read);
+        values.get(file.id) ??
+        (await readFileValues(this.deps, decision, file, undefined, categories));
+      values.set(file.id, read);
       let client: CustomerRecord | null = null;
       if (invoice.clientId) {
         client = clients.has(invoice.clientId)
@@ -462,7 +464,7 @@ export class CreateInvoiceUseCase {
     const { templates, officeSettings, invoices, unitOfWork } = this.deps;
     await this.authorizeKind(decision, request, input.requirePermission);
     return unitOfWork.execute(async (tx) => {
-      const template = await templates.findTemplate(decision.scope, request.templateId, tx);
+      const template = await templates.lockTemplate(decision.scope, request.templateId, tx);
       if (!template) {
         throw new NotFoundError(
           'INVOICE_TEMPLATE_NOT_FOUND',
@@ -495,10 +497,14 @@ export class CreateInvoiceUseCase {
         }
       }
       const client = await readClient(this.deps, decision, clientId, { choosing: true, tx });
-      const currency = await officeSettings.lockCurrencyForRead(decision.scope as OfficeRef, tx);
-      if (!currency) {
+      const officeCurrency = await officeSettings.lockCurrencyForRead(
+        decision.scope as OfficeRef,
+        tx,
+      );
+      if (!officeCurrency) {
         throw officeSettingsNotFound();
       }
+      const currency = template.currency ?? officeCurrency;
       const number = await takeInvoiceNumber(this.deps, decision.scope, template, 'draft', tx, {
         fileNo: file?.displayNumber,
       });
@@ -530,10 +536,14 @@ export class CreateInvoiceUseCase {
         exchangeRate: null,
         currency,
       };
+      const inOfficeCurrency = template.currency === null;
       const invoice = await invoices.insertInvoice(
         {
           ...decision.scope,
           kind: template.kind,
+          documentType: template.documentType,
+          inOfficeCurrency,
+          dueDays: template.defaultDueDays,
           templateId: template.id,
           templateVersionId: version.id,
           fileId: file?.id ?? null,
@@ -542,11 +552,8 @@ export class CreateInvoiceUseCase {
           recipientName: draft.recipientName,
           document,
           totalMinor:
-            compute(
-              draft,
-              client,
-              file && (await readFileValues(this.deps, decision, file, currency, tx)),
-            ).computed?.totalMinor ?? 0,
+            compute(draft, client, file && (await readFileValues(this.deps, decision, file, tx)))
+              .computed?.totalMinor ?? 0,
           currency,
           dueDate: draft.dueDate,
           paymentTerms: draft.paymentTerms,
@@ -618,6 +625,9 @@ export function applyRequest(stored: InvoiceRecord, request: UpdateInvoiceReques
       { field: 'document', message: 'Only a file invoice can read file values or expenses' },
     ]);
   }
+  /* Changing the due date takes it off the template's rule; moving the issue date does not. */
+  const dueDays = request.dueDate === stored.dueDate ? stored.dueDays : null;
+  const moved = request.issueDate !== null && request.issueDate !== stored.issueDate;
   return {
     ...stored,
     document,
@@ -625,7 +635,11 @@ export function applyRequest(stored: InvoiceRecord, request: UpdateInvoiceReques
     clientId: request.clientId,
     recipientName: request.recipientName,
     issueDate: request.issueDate,
-    dueDate: request.dueDate,
+    dueDays,
+    dueDate:
+      dueDays !== null && moved && request.issueDate
+        ? addCalendarDays(request.issueDate, dueDays)
+        : request.dueDate,
     paymentTerms: request.paymentTerms,
     exchangeRate: request.exchangeRate,
   };
@@ -676,6 +690,7 @@ export class UpdateInvoiceUseCase {
           recipientName: next.recipientName,
           issueDate: next.issueDate,
           dueDate: next.dueDate,
+          dueDays: next.dueDays,
           paymentTerms: next.paymentTerms,
           exchangeRate: next.exchangeRate,
           totalMinor: compute(next, client, file?.values).computed?.totalMinor ?? 0,

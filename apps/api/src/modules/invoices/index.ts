@@ -20,6 +20,7 @@ export {
   ListInvoiceRevisionsUseCase,
   PreviewInvoiceRevisionUseCase,
 } from './application/revisions.js';
+export { InvoiceSeriesService } from './application/series.js';
 export {
   InvoiceTemplatesService,
   type InvoiceTemplatesUseCaseDeps,

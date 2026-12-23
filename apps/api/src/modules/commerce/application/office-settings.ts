@@ -191,6 +191,14 @@ export class UpdateOfficeCurrencyUseCase {
         );
       }
 
+      /* Those amounts would stop being foreign, and a later relabel would turn them into others. */
+      if (await this.relabel.hasRecordedMoneyIn(actor.scope, currency, tx)) {
+        throw new ConflictError(
+          'CURRENCY_IN_USE',
+          `Cannot change currency to ${currency}: this office already has payments or bills in ${currency} beside ${oldCurrency}`,
+        );
+      }
+
       await this.officeSettings.updateCurrency(actor.scope, currency, tx);
       await this.relabel.relabelStoredCurrencies(actor.scope, currency, tx);
 

@@ -189,3 +189,36 @@ export const MAX_MINOR_AMOUNT = 1_000_000_000_000;
 
 /** An amount in integer minor units (poisha, cents), never a float. */
 export const MinorAmountSchema = z.int().min(0).max(MAX_MINOR_AMOUNT);
+
+/**
+ * An office-currency amount in an invoice's currency: `amount / rate`, rounded half up (ties away
+ * from zero) to `minorDigits`. `rate` is the office currency per 1 unit of the invoice currency
+ * (BDT per 1 USD) and is above 0. Both are plain decimal strings; no floating point is used.
+ */
+export function convertToInvoiceCurrency(
+  amount: string,
+  rate: string,
+  minorDigits: number,
+): string {
+  const parse = (text: string) => {
+    const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text.trim());
+    if (!match) throw new Error('Expected a plain decimal number');
+    const fraction = match[3] ?? '';
+    return {
+      negative: match[1] === '-',
+      units: BigInt(`${match[2]}${fraction}`),
+      scale: fraction.length,
+    };
+  };
+  const dividend = parse(amount);
+  const divisor = parse(rate);
+  if (divisor.negative || divisor.units === 0n)
+    throw new Error('The exchange rate must be above 0');
+  const numerator = dividend.units * 10n ** BigInt(divisor.scale + minorDigits);
+  const denominator = divisor.units * 10n ** BigInt(dividend.scale);
+  const rounded = (numerator * 2n + denominator) / (denominator * 2n);
+  const digits = String(rounded).padStart(minorDigits + 1, '0');
+  const whole = digits.slice(0, digits.length - minorDigits);
+  const fraction = minorDigits === 0 ? '' : `.${digits.slice(-minorDigits)}`;
+  return `${dividend.negative && rounded !== 0n ? '-' : ''}${whole}${fraction}`;
+}

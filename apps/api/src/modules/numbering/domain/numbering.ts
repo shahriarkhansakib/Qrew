@@ -20,13 +20,18 @@ export interface NumberingRequest {
   readonly prefix?: string | undefined;
   /** Value for `{FILE_NO}`, resolved by the caller. */
   readonly fileNo?: string | undefined;
-  /** The moment the number is for; defaults to now. */
+  /** The office date the number is for, at midnight UTC; defaults to today. */
   readonly now?: Date | undefined;
   /**
    * Whether a record of this office already has the number. A new reset period starts its own
    * counter, which can print an old number again; `take` then skips past it.
    */
-  readonly isUsed?: ((number: string, tx: TransactionContext) => Promise<boolean>) | undefined;
+  readonly isUsed?: ((number: string, tx?: TransactionContext) => Promise<boolean>) | undefined;
+  /**
+   * How many used numbers in a row are stepped over one at a time before jumping past the
+   * scope's highest counter. `0` (the default) jumps after the first.
+   */
+  readonly stepLimit?: number | undefined;
 }
 
 export interface TakenNumber {
@@ -49,6 +54,15 @@ export interface NumberingCounterRepositoryPort {
     seedFromScope: boolean,
     tx: TransactionContext,
   ): Promise<number>;
+  /** Makes `lastNumber` the period's count; with `clearOthers`, drops the scope's other periods. */
+  setLast(
+    office: NumberingOfficeRef,
+    scope: string,
+    periodKey: string,
+    lastNumber: number,
+    clearOthers: boolean,
+    tx: TransactionContext,
+  ): Promise<void>;
   /** The last number used, without locking. 0 when none. */
   peekLast(
     office: NumberingOfficeRef,

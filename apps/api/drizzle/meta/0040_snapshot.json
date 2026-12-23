@@ -1,5 +1,5 @@
 {
-  "id": "0c2142a8-8881-42e6-af36-561ab9ade23f",
+  "id": "bddf6828-4c12-405c-87ee-15b7a0812852",
   "prevId": "d1a3ce65-de5a-4610-a34c-64b8695bb68f",
   "version": "7",
   "dialect": "postgresql",
@@ -3914,6 +3914,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "occurred_on": {
           "name": "occurred_on",
           "type": "date",
@@ -4033,6 +4039,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "ledger_entries_currency_check": {
+          "name": "ledger_entries_currency_check",
+          "value": "\"ledger_entries\".\"currency\" ~ '^[A-Z]{3}$'"
+        },
         "ledger_entries_sign_check": {
           "name": "ledger_entries_sign_check",
           "value": "(\"ledger_entries\".\"kind\" IN ('charge', 'payment_reversal') AND \"ledger_entries\".\"amount_minor\" > 0)\n        OR (\"ledger_entries\".\"kind\" IN ('charge_reversal', 'payment') AND \"ledger_entries\".\"amount_minor\" < 0)\n        OR (\"ledger_entries\".\"kind\" = 'adjustment' AND \"ledger_entries\".\"amount_minor\" <> 0)"
@@ -4198,6 +4208,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "paid_on": {
           "name": "paid_on",
@@ -4395,9 +4411,130 @@
           "name": "payments_amount_check",
           "value": "\"payments\".\"amount_minor\" > 0"
         },
+        "payments_currency_check": {
+          "name": "payments_currency_check",
+          "value": "\"payments\".\"currency\" ~ '^[A-Z]{3}$'"
+        },
         "payments_void_check": {
           "name": "payments_void_check",
           "value": "(\"payments\".\"status\" = 'voided') = (\"payments\".\"voided_at\" IS NOT NULL AND \"payments\".\"void_reason\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.invoice_number_series": {
+      "name": "invoice_number_series",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "office_id": {
+          "name": "office_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prefix": {
+          "name": "prefix",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "reset_period": {
+          "name": "reset_period",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "invoice_number_series_office_name_uq": {
+          "name": "invoice_number_series_office_name_uq",
+          "columns": [
+            {
+              "expression": "office_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "invoice_number_series_tenant_office_fk": {
+          "name": "invoice_number_series_tenant_office_fk",
+          "tableFrom": "invoice_number_series",
+          "tableTo": "offices",
+          "columnsFrom": [
+            "tenant_id",
+            "office_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "invoice_number_series_tenant_office_id_uq": {
+          "name": "invoice_number_series_tenant_office_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "office_id",
+            "id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "invoice_number_series_reset_check": {
+          "name": "invoice_number_series_reset_check",
+          "value": "\"invoice_number_series\".\"reset_period\" IN ('never', 'yearly', 'monthly')"
         }
       },
       "isRLSEnabled": false
@@ -4683,6 +4820,25 @@
           "primaryKey": false,
           "notNull": true
         },
+        "document_type": {
+          "name": "document_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'bill'"
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "number_series_id": {
+          "name": "number_series_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "name": {
           "name": "name",
           "type": "text",
@@ -4791,8 +4947,8 @@
           "method": "btree",
           "with": {}
         },
-        "invoice_templates_office_kind_default_uq": {
-          "name": "invoice_templates_office_kind_default_uq",
+        "invoice_templates_office_kind_type_default_uq": {
+          "name": "invoice_templates_office_kind_type_default_uq",
           "columns": [
             {
               "expression": "office_id",
@@ -4802,6 +4958,12 @@
             },
             {
               "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "document_type",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4828,6 +4990,23 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "invoice_templates_series_fk": {
+          "name": "invoice_templates_series_fk",
+          "tableFrom": "invoice_templates",
+          "tableTo": "invoice_number_series",
+          "columnsFrom": [
+            "tenant_id",
+            "office_id",
+            "number_series_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "office_id",
+            "id"
+          ],
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -4862,6 +5041,10 @@
         "invoice_templates_status_check": {
           "name": "invoice_templates_status_check",
           "value": "\"invoice_templates\".\"status\" IN ('active', 'archived')"
+        },
+        "invoice_templates_document_type_check": {
+          "name": "invoice_templates_document_type_check",
+          "value": "\"invoice_templates\".\"document_type\" IN ('bill', 'estimate')"
         }
       },
       "isRLSEnabled": false
@@ -4893,6 +5076,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "document_type": {
+          "name": "document_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'bill'"
         },
         "template_id": {
           "name": "template_id",
@@ -4974,6 +5164,19 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "in_office_currency": {
+          "name": "in_office_currency",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "due_days": {
+          "name": "due_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "exchange_rate": {
           "name": "exchange_rate",
@@ -5277,6 +5480,10 @@
         "invoices_kind_check": {
           "name": "invoices_kind_check",
           "value": "\"invoices\".\"kind\" IN ('general', 'file', 'order')"
+        },
+        "invoices_document_type_check": {
+          "name": "invoices_document_type_check",
+          "value": "\"invoices\".\"document_type\" IN ('bill', 'estimate')"
         },
         "invoices_file_check": {
           "name": "invoices_file_check",
@@ -6136,124 +6343,6 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.office_module_section_switches": {
-      "name": "office_module_section_switches",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "office_id": {
-          "name": "office_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "module_key": {
-          "name": "module_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sections": {
-          "name": "sections",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "office_module_section_switches_tenant_office_idx": {
-          "name": "office_module_section_switches_tenant_office_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "office_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "office_module_section_switches_grant_fk": {
-          "name": "office_module_section_switches_grant_fk",
-          "tableFrom": "office_module_section_switches",
-          "tableTo": "office_module_grants",
-          "columnsFrom": [
-            "tenant_id",
-            "office_id",
-            "module_key"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "office_id",
-            "module_key"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "office_module_section_switches_pk": {
-          "name": "office_module_section_switches_pk",
-          "columns": [
-            "office_id",
-            "module_key"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "office_module_section_switches_version_check": {
-          "name": "office_module_section_switches_version_check",
-          "value": "\"office_module_section_switches\".\"version\" >= 1"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.office_modules": {

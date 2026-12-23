@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
+import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import {
   officeModuleGrants,
   officeModules,
@@ -70,6 +71,9 @@ describe('office_config is only a switch (ADR-0011)', () => {
       name: 'Main Office',
       slug: 'main',
     });
+    await harness.container.db
+      .insert(officeSettings)
+      .values({ tenantId: tenant.id, officeId: office.id, currency: 'BDT' });
     const owner = await signInUser(`owner@${slug}.test`, `Owner ${slug}`);
     const membership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
