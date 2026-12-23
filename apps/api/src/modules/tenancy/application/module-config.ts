@@ -2,11 +2,16 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   type ClientOfficeConfigSectionsDto,
   type EffectiveOfficeLabelsDto,
+  type ExpensesModuleConfig,
+  type FinancesModuleConfig,
+  type InventoryModuleConfig,
   MODULE_SECTIONS,
   type ModuleSectionKey,
   type OfficeModuleConfigDto,
   type OfficeModuleKey,
   type OfficeModuleSectionSwitchesDto,
+  type OpsFilesModuleConfig,
+  type OrdersModuleConfig,
   parseModuleConfig,
   resolveEffectiveOfficeLabels,
   resolveStructureTerms,
@@ -15,6 +20,7 @@ import {
   type TenantLabelsDto,
   type TenantLabelsMap,
   type TenantTerms,
+  type WalletsModuleConfig,
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ForbiddenError, NotFoundError, ValidationError } from '../../../shared/errors.js';
@@ -143,25 +149,62 @@ function toSectionSwitchesDto(
   };
 }
 
-const CONFIG_FIELD_SECTION: Readonly<Record<string, ModuleSectionKey>> = {
+type ConfigFieldKey = keyof (OrdersModuleConfig &
+  InventoryModuleConfig &
+  FinancesModuleConfig &
+  OpsFilesModuleConfig &
+  WalletsModuleConfig &
+  ExpensesModuleConfig);
+
+const CONFIG_FIELD_SECTION: Readonly<Record<ConfigFieldKey, ModuleSectionKey>> = {
   labels: 'labels',
   numbering: 'numbering',
   defaultDeliveryFeeMinor: 'defaults',
   defaultLowStockThreshold: 'defaults',
 };
 
+const EFFECTIVE_CONFIG_DEFAULTS: Partial<Record<OfficeModuleKey, Record<string, unknown>>> = {
+  orders: { defaultDeliveryFeeMinor: 0, numbering: { resetPeriod: 'never' } },
+  inventory: { defaultLowStockThreshold: 0 },
+  finances: { numbering: { format: 'MR-{SEQ:4}', resetPeriod: 'never' } },
+  ops_files: { numbering: { format: 'FILE-{SEQ:4}', resetPeriod: 'never' } },
+  wallets: { numbering: { format: 'REQ-{SEQ:4}', resetPeriod: 'never' } },
+  expenses: { numbering: { format: 'EXP-{SEQ:4}', resetPeriod: 'never' } },
+};
+
+function effectiveSectionValue(
+  moduleKey: OfficeModuleKey,
+  config: Record<string, unknown>,
+  key: string,
+): unknown {
+  if (config[key] !== undefined) {
+    return config[key];
+  }
+  if (key === 'labels') {
+    return {};
+  }
+  return EFFECTIVE_CONFIG_DEFAULTS[moduleKey]?.[key];
+}
+
 function changedConfigSections(
+  moduleKey: OfficeModuleKey,
   previous: Record<string, unknown>,
   next: Record<string, unknown>,
 ): ModuleSectionKey[] {
   const sections = new Set<ModuleSectionKey>();
   const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
   for (const key of keys) {
-    if (!isDeepStrictEqual(previous[key], next[key])) {
-      const section = CONFIG_FIELD_SECTION[key];
-      if (section) {
-        sections.add(section);
+    const prevVal = effectiveSectionValue(moduleKey, previous, key);
+    const nextVal = effectiveSectionValue(moduleKey, next, key);
+    if (!isDeepStrictEqual(prevVal, nextVal)) {
+      const section = (CONFIG_FIELD_SECTION as Readonly<Record<string, ModuleSectionKey>>)[key];
+      if (!section) {
+        throw new ForbiddenError(
+          `SECTION_LOCKED_${key.toUpperCase()}`,
+          `The ${key} setting for ${moduleKey} is locked by platform`,
+        );
       }
+      sections.add(section);
     }
   }
   return [...sections];
@@ -246,7 +289,7 @@ export class UpdateOfficeModuleConfigUseCase {
     return this.unitOfWork.execute(async (tx) => {
       await assertCustomerModuleConfigAccess(this.modules, scope, moduleKey, tx);
       const existing = await this.configs.findModuleConfig(scope, moduleKey, tx);
-      const changed = changedConfigSections(existing?.config ?? {}, validated);
+      const changed = changedConfigSections(moduleKey, existing?.config ?? {}, validated);
       for (const section of changed) {
         await this.sectionAccess.assertSectionEditable(scope, moduleKey, section, tx);
       }

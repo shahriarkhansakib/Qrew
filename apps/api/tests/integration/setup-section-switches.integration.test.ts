@@ -180,6 +180,31 @@ describe('Setup section switches ("client can change this", #144)', () => {
       expect(addRes.status).toBe(201);
       expect(PaymentMethodDtoSchema.parse(await addRes.json()).name).toBe('Nagad');
     });
+
+    it('allows a first save of labels when numbering is sent with its effective default while numbering is locked', async () => {
+      const { adminCookie, ownerCookie, platformBase, officeBase } =
+        await seedShop('happy-first-save');
+
+      // Open only `labels` on finances (no config row exists yet; `numbering` is locked)
+      const openLabels = await request(
+        adminCookie,
+        'PUT',
+        `${platformBase}/modules/finances/sections`,
+        { expectedVersion: 0, sections: { labels: true } },
+      );
+      expect(openLabels.status).toBe(200);
+
+      // First save (expectedVersion: 0) sends labels + default numbering -> succeeds
+      const firstSave = await request(ownerCookie, 'PUT', `${officeBase}/modules/finances/config`, {
+        expectedVersion: 0,
+        config: {
+          labels: { nav: 'Collections' },
+          numbering: { format: 'MR-{SEQ:4}', resetPeriod: 'never' },
+        },
+      });
+      expect(firstSave.status).toBe(200);
+      expect(OfficeModuleConfigDtoSchema.parse(await firstSave.json()).version).toBe(1);
+    });
   });
 
   describe('edge cases', () => {

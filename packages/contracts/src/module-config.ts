@@ -226,6 +226,7 @@ export const FinancesModuleConfigSchema = z.strictObject({
   /** Money-receipt numbers (scope `payments`); the default format is `MR-{SEQ:4}`. */
   numbering: ModuleNumberingConfigSchema.optional(),
 });
+export type FinancesModuleConfig = z.infer<typeof FinancesModuleConfigSchema>;
 export const SuppliersModuleConfigSchema = z.strictObject({
   labels: SuppliersLabelsSchema.optional(),
 });
@@ -245,11 +246,13 @@ export const WalletsModuleConfigSchema = z.strictObject({
   labels: WalletsLabelsSchema.optional(),
   numbering: ModuleNumberingConfigSchema.optional(),
 });
+export type WalletsModuleConfig = z.infer<typeof WalletsModuleConfigSchema>;
 /** `numbering` formats expense numbers (default `EXP-{SEQ:4}`). */
 export const ExpensesModuleConfigSchema = z.strictObject({
   labels: ExpensesLabelsSchema.optional(),
   numbering: ModuleNumberingConfigSchema.optional(),
 });
+export type ExpensesModuleConfig = z.infer<typeof ExpensesModuleConfigSchema>;
 /** Numbering is set per invoice template, not here. */
 export const InvoicesModuleConfigSchema = z.strictObject({
   labels: InvoicesLabelsSchema.optional(),
