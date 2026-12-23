@@ -214,7 +214,7 @@ export class RecordPaymentUseCase {
     return deps.unitOfWork.execute(async (tx) => {
       const officeCurrency = await requireOfficeCurrency(deps.currencies, scope, tx, 'lock');
       const currency = storedCurrency(request.currency, officeCurrency);
-      if (request.receivedBy && currency !== officeCurrency) {
+      if (request.receivedBy && currency !== null) {
         throw new ValidationError('Request validation failed', [
           {
             field: 'receivedBy',
