@@ -290,6 +290,8 @@ export interface ContainerOverrides {
   /** `null` runs without private storage, as an unset `R2_PRIVATE_BUCKET` does. */
   readonly privateStorage?: PrivateObjectStoragePort | null;
   readonly enableRateLimit?: boolean;
+  /** Tests only: injectable clock for in-memory rate limiters. */
+  readonly rateLimitNow?: () => number;
   readonly defaultRequirePlatformMfa?: boolean;
   readonly turnstile?: TurnstileVerifierPort;
   readonly errorTracker?: ErrorTracker;
@@ -304,6 +306,8 @@ export interface ContainerOverrides {
 
 export interface AppContainer {
   readonly env: AppEnv;
+  readonly enableRateLimit: boolean;
+  readonly rateLimitNow?: () => number;
   readonly logger: AppLogger;
   readonly errorTracker: ErrorTracker;
   readonly pool: Pool;
@@ -1280,6 +1284,8 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
 
   return {
     env,
+    enableRateLimit: overrides.enableRateLimit ?? true,
+    rateLimitNow: overrides.rateLimitNow,
     logger,
     errorTracker,
     pool,

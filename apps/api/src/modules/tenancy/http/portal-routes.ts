@@ -13,7 +13,10 @@ import {
   TenantPortalAccessContextDtoSchema,
   TenantPortalSummaryDtoSchema,
 } from '@qrew/contracts';
+import type { Context } from 'hono';
+import { RateLimitError } from '../../../shared/errors.js';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
+import { FixedWindowRateLimiter } from '../../../shared/rate-limiter.js';
 import type { ActorSessionResolverPort, AuthzEnvVariables } from '../../authz/index.js';
 import type { AcceptTenantInvitationUseCase } from '../application/accept-invitation.js';
 import type {
@@ -33,6 +36,29 @@ import {
   extractCookieValue,
   MEMBER_SESSION_COOKIE_NAME,
 } from '../infrastructure/member-session.js';
+
+const FIFTEEN_MINUTES_MS = 15 * 60_000;
+const ONE_HOUR_MS = 60 * 60_000;
+
+export const PORTAL_AUTH_RATE_LIMITS = {
+  login: {
+    perTenantEmail: { limit: 5, windowMs: FIFTEEN_MINUTES_MS },
+    perIp: { limit: 20, windowMs: FIFTEEN_MINUTES_MS },
+  },
+  twoFactor: {
+    perIp: { limit: 10, windowMs: FIFTEEN_MINUTES_MS },
+  },
+  forgotPassword: {
+    perTenantEmail: { limit: 3, windowMs: ONE_HOUR_MS },
+    perIp: { limit: 10, windowMs: ONE_HOUR_MS },
+  },
+  resetPassword: {
+    perIp: { limit: 10, windowMs: FIFTEEN_MINUTES_MS },
+  },
+  acceptInvitation: {
+    perIp: { limit: 10, windowMs: FIFTEEN_MINUTES_MS },
+  },
+} as const;
 
 const TenantSlugParamsSchema = z.object({
   tenantSlug: SlugSchema,
@@ -127,6 +153,10 @@ const acceptTenantInvitationRoute = createRoute({
       content: { 'application/json': { schema: ApiErrorSchema } },
       description: 'Validation error',
     },
+    429: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Rate limited',
+    },
   },
 });
 
@@ -150,6 +180,10 @@ const memberLoginRoute = createRoute({
     },
     403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Inactive' },
     404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
+    429: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Rate limited',
+    },
   },
 });
 
@@ -215,6 +249,10 @@ const memberForgotPasswordRoute = createRoute({
       },
       description: 'Reset email dispatched if eligible',
     },
+    429: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Rate limited',
+    },
   },
 });
 
@@ -237,6 +275,10 @@ const memberResetPasswordRoute = createRoute({
     403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
     404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
     409: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Conflict' },
+    429: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Rate limited',
+    },
   },
 });
 
@@ -263,6 +305,9 @@ const getPortalAccessContextRoute = createRoute({
 
 export interface TenantPortalRouterDeps {
   readonly isProduction: boolean;
+  readonly enableRateLimit?: boolean;
+  readonly rateLimitNow?: () => number;
+  readonly resolveCallerIp?: (headers: Headers) => string | undefined;
   readonly actorSessionResolver: ActorSessionResolverPort;
   readonly getTenantPortalSummary: GetTenantPortalSummaryUseCase;
   readonly previewTenantInvitation: PreviewTenantInvitationUseCase;
@@ -281,6 +326,42 @@ export function createTenantPortalRouter(
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
     defaultHook: openApiDefaultHook,
   });
+  const rateLimitEnabled = deps.enableRateLimit ?? true;
+  const limiter = new FixedWindowRateLimiter(deps.rateLimitNow);
+
+  const checkLimit = (
+    c: Context,
+    key: string,
+    rule: { readonly limit: number; readonly windowMs: number },
+  ) => {
+    if (!rateLimitEnabled) return;
+    const wait = limiter.hit(key, rule.limit, rule.windowMs);
+    if (wait > 0) {
+      c.header('Retry-After', String(wait));
+      throw new RateLimitError();
+    }
+  };
+
+  const limitByIp = (
+    c: Context,
+    action: string,
+    rule: { readonly limit: number; readonly windowMs: number },
+  ) => {
+    const ip = deps.resolveCallerIp?.(c.req.raw.headers);
+    if (!ip) return;
+    checkLimit(c, `${action}:ip:${ip}`, rule);
+  };
+
+  const limitByTenantEmail = (
+    c: Context,
+    action: string,
+    tenantSlug: string,
+    email: string,
+    rule: { readonly limit: number; readonly windowMs: number },
+  ) => {
+    const key = `${action}:te:${tenantSlug.trim().toLowerCase()}:${email.trim().toLowerCase()}`;
+    checkLimit(c, key, rule);
+  };
 
   router.openapi(getTenantPortalSummaryRoute, async (c) => {
     const params = c.req.valid('param');
@@ -319,6 +400,7 @@ export function createTenantPortalRouter(
   });
 
   router.openapi(acceptTenantInvitationRoute, async (c) => {
+    limitByIp(c, 'accept-invitation', PORTAL_AUTH_RATE_LIMITS.acceptInvitation.perIp);
     const params = c.req.valid('param');
     const body = c.req.valid('json');
     const accepted = await deps.acceptTenantInvitation.execute({
@@ -341,6 +423,14 @@ export function createTenantPortalRouter(
   router.openapi(memberLoginRoute, async (c) => {
     const params = c.req.valid('param');
     const body = c.req.valid('json');
+    limitByIp(c, 'login', PORTAL_AUTH_RATE_LIMITS.login.perIp);
+    limitByTenantEmail(
+      c,
+      'login',
+      params.tenantSlug,
+      body.email,
+      PORTAL_AUTH_RATE_LIMITS.login.perTenantEmail,
+    );
     const loggedIn = await deps.memberLogin.execute({
       tenantSlug: params.tenantSlug,
       email: body.email,
@@ -362,6 +452,7 @@ export function createTenantPortalRouter(
   });
 
   router.openapi(memberTwoFactorRoute, async (c) => {
+    limitByIp(c, 'two-factor', PORTAL_AUTH_RATE_LIMITS.twoFactor.perIp);
     const params = c.req.valid('param');
     const body = c.req.valid('json');
     const verified = await deps.verifyMemberTwoFactor.execute({
@@ -394,6 +485,14 @@ export function createTenantPortalRouter(
   router.openapi(memberForgotPasswordRoute, async (c) => {
     const params = c.req.valid('param');
     const body = c.req.valid('json');
+    limitByIp(c, 'forgot-password', PORTAL_AUTH_RATE_LIMITS.forgotPassword.perIp);
+    limitByTenantEmail(
+      c,
+      'forgot-password',
+      params.tenantSlug,
+      body.email,
+      PORTAL_AUTH_RATE_LIMITS.forgotPassword.perTenantEmail,
+    );
     const res = await deps.requestMemberPasswordReset.execute({
       tenantSlug: params.tenantSlug,
       email: body.email,
@@ -402,6 +501,7 @@ export function createTenantPortalRouter(
   });
 
   router.openapi(memberResetPasswordRoute, async (c) => {
+    limitByIp(c, 'reset-password', PORTAL_AUTH_RATE_LIMITS.resetPassword.perIp);
     const params = c.req.valid('param');
     const body = c.req.valid('json');
     const res = await deps.resetMemberPassword.execute({
