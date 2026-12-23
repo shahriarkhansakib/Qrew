@@ -9,6 +9,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
+import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
@@ -61,6 +62,11 @@ describe('Cash payments collected by staff into wallets (#115)', () => {
       ),
     );
     if (!north || !south) throw new Error('offices were not seeded');
+    await harness.container.db
+      .insert(officeSettings)
+      .values(
+        [north, south].map((o) => ({ tenantId: tenant.id, officeId: o.id, currency: 'BDT' })),
+      );
 
     const email = `owner@${slug}.test`;
     const user = await userDirectory.provisionVerifiedCredentialUser({
