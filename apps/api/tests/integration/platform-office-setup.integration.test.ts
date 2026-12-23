@@ -22,6 +22,7 @@ import {
   rolePermissions,
   roles as rolesTable,
 } from '../../src/modules/authz/infrastructure/schema.js';
+import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import { ForbiddenError } from '../../src/shared/errors.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
@@ -111,6 +112,9 @@ describe('Platform office setup routes (ADR-0011 §5, #141)', () => {
       name: 'Main Office',
       slug: 'main',
     });
+    await harness.container.db
+      .insert(officeSettings)
+      .values({ tenantId: tenant.id, officeId: office.id, currency: 'BDT' });
     const owner = await signInUser(`owner@${slug}.test`, 'Owner');
     const membership = await tenancyRepo.insertMembership({
       tenantId: tenant.id,
@@ -204,6 +208,77 @@ describe('Platform office setup routes (ADR-0011 §5, #141)', () => {
       enabledBy: null,
     });
   }
+
+  describe('template currency and number series on the platform mirror', () => {
+    it('sets them, and keeps one office from using the series of another', async () => {
+      const admin = await seedSuperAdmin();
+      const { tenant, office } = await seedTenantOffice('series-setup');
+      await grantOnly(tenant.id, office.id, 'invoice_templates');
+      const other = await harness.container.tenancyRepo.insertOffice({
+        tenantId: tenant.id,
+        name: 'Other Office',
+        slug: 'other',
+      });
+      await harness.container.db
+        .insert(officeSettings)
+        .values({ tenantId: tenant.id, officeId: other.id, currency: 'BDT' });
+      await harness.container.officeModuleRepo.grantOfficeModule({
+        tenantId: asTenantId(tenant.id),
+        officeId: asOfficeId(other.id),
+        moduleKey: 'invoice_templates',
+        grantedBy: null,
+      });
+      const base = (officeId: string) =>
+        `/api/v1/platform/tenants/${tenant.id}/offices/${officeId}`;
+      const templates = `${base(office.id)}/invoice-templates`;
+      const series = `${base(office.id)}/invoice-number-series`;
+
+      const createRes = await req(admin.cookie, 'POST', templates, {
+        kind: 'general',
+        name: 'Quote',
+        code: 'QUO',
+        currency: 'USD',
+        documentType: 'estimate',
+      });
+      expect(createRes.status).toBe(201);
+      const template = InvoiceTemplateDtoSchema.parse(await createRes.json());
+      expect(template).toMatchObject({ currency: 'USD', documentType: 'estimate' });
+      const patched = await req(admin.cookie, 'PATCH', `${templates}/${template.id}`, {
+        currency: 'EUR',
+      });
+      expect(InvoiceTemplateDtoSchema.parse(await patched.json()).currency).toBe('EUR');
+
+      const added = await req(admin.cookie, 'POST', series, {
+        name: 'Office',
+        resetPeriod: 'never',
+        nextNumber: 80,
+      });
+      expect(added.status).toBe(201);
+      const { id: seriesId } = (await added.json()) as { id: string };
+      const renamed = await req(admin.cookie, 'PATCH', `${series}/${seriesId}`, { name: 'Main' });
+      expect(renamed.status).toBe(200);
+      const listed = await req(admin.cookie, 'GET', series);
+      expect(await listed.json()).toMatchObject({ items: [{ name: 'Main', nextNumber: 80 }] });
+
+      const foreign = `${base(other.id)}/invoice-number-series`;
+      expect(await (await req(admin.cookie, 'GET', foreign)).json()).toEqual({ items: [] });
+      const edit = await req(admin.cookie, 'PATCH', `${foreign}/${seriesId}`, { name: 'Taken' });
+      expect(edit.status).toBe(404);
+      const theirs = await req(admin.cookie, 'POST', `${base(other.id)}/invoice-templates`, {
+        kind: 'general',
+        name: 'Theirs',
+        code: 'THE',
+      });
+      const { id: theirId } = (await theirs.json()) as { id: string };
+      const borrow = await req(
+        admin.cookie,
+        'PATCH',
+        `${base(other.id)}/invoice-templates/${theirId}`,
+        { numberSeriesId: seriesId },
+      );
+      expect(borrow.status).toBe(404);
+    });
+  });
 
   describe('happy paths', () => {
     it('builds, numbers, publishes, archives and restores an invoice template when granted but not enabled', async () => {

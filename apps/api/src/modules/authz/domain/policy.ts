@@ -133,6 +133,7 @@ export const PERMISSIONS = {
   OFFICE_INVOICE_FILE_VOID: 'office.invoice.file.void',
   OFFICE_INVOICE_READ: 'office.invoice.read',
   OFFICE_INVOICE_EXPORT: 'office.invoice.export',
+  OFFICE_INVOICE_NUMBER_TYPE: 'office.invoice.number.type',
   OFFICE_INVOICE_ROWS_RESERVED: 'office.invoice.rows.reserved',
   OFFICE_INVOICE_ROWS_CUSTOM: 'office.invoice.rows.custom',
   OFFICE_INVOICE_ROWS_ARRANGE: 'office.invoice.rows.arrange',

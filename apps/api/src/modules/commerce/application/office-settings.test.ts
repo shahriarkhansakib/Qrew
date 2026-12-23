@@ -57,6 +57,7 @@ function makeDeps(options?: {
   };
   const relabel: OfficeCurrencyRelabelPort = {
     hasAnyAmount: vi.fn().mockResolvedValue(options?.hasAnyAmount ?? false),
+    hasRecordedMoneyIn: vi.fn().mockResolvedValue(false),
     relabelStoredCurrencies: vi.fn().mockResolvedValue(undefined),
   };
   const unitOfWork: UnitOfWorkPort = {

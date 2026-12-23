@@ -11,7 +11,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '5.0.0';
+export const PERMISSION_CATALOG_VERSION = '5.1.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -2365,6 +2365,13 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'Change the structure of an issued file invoice.',
   ],
   ['PER_000391', 'office.invoice.file.void', 'office', 'Invoices', 'Void a file invoice.'],
+  [
+    'PER_000392',
+    'office.invoice.number.type',
+    'office',
+    'Invoices',
+    'Type the number of an invoice on issue.',
+  ],
 ];
 
 export const PERMISSION_CATALOG: readonly PermissionCatalogEntry[] = [

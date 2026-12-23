@@ -9,13 +9,26 @@ import type {
   InvoiceTemplateVersionRecord,
   NewInvoiceTemplate,
   NewInvoiceTemplateVersion,
+  NewNumberSeries,
+  NumberSeriesRecord,
 } from '../domain/templates.js';
-import { invoiceTemplates, invoiceTemplateVersions } from './schema.js';
+import {
+  invoiceNumberSeries,
+  invoices,
+  invoiceTemplates,
+  invoiceTemplateVersions,
+} from './schema.js';
 
 const templateIn = (office: InvoiceOfficeRef) =>
   and(
     eq(invoiceTemplates.tenantId, office.tenantId),
     eq(invoiceTemplates.officeId, office.officeId),
+  );
+
+const seriesIn = (office: InvoiceOfficeRef) =>
+  and(
+    eq(invoiceNumberSeries.tenantId, office.tenantId),
+    eq(invoiceNumberSeries.officeId, office.officeId),
   );
 
 const versionOf = (office: InvoiceOfficeRef, templateId: string) =>
@@ -48,6 +61,65 @@ export class DrizzleInvoiceTemplatesRepository implements InvoiceTemplatesReposi
       .select()
       .from(invoiceTemplates)
       .where(and(templateIn(office), eq(invoiceTemplates.id, templateId)));
+    return row ?? null;
+  }
+
+  async lockTemplateForUpdate(
+    office: InvoiceOfficeRef,
+    templateId: string,
+    tx: TransactionContext,
+  ): Promise<void> {
+    await resolveDbExecutor(this.db, tx)
+      .select({ id: invoiceTemplates.id })
+      .from(invoiceTemplates)
+      .where(and(templateIn(office), eq(invoiceTemplates.id, templateId)))
+      .for('update');
+  }
+
+  async templateIdsWithInvoices(
+    office: InvoiceOfficeRef,
+    tx?: TransactionContext,
+  ): Promise<ReadonlySet<string>> {
+    const rows = await resolveDbExecutor(this.db, tx)
+      .selectDistinct({ templateId: invoices.templateId })
+      .from(invoices)
+      .where(and(eq(invoices.tenantId, office.tenantId), eq(invoices.officeId, office.officeId)));
+    return new Set(rows.map((row) => row.templateId));
+  }
+
+  async listSeries(
+    office: InvoiceOfficeRef,
+    tx?: TransactionContext,
+  ): Promise<NumberSeriesRecord[]> {
+    return resolveDbExecutor(this.db, tx)
+      .select()
+      .from(invoiceNumberSeries)
+      .where(seriesIn(office))
+      .orderBy(asc(invoiceNumberSeries.id));
+  }
+
+  async insertSeries(series: NewNumberSeries, tx: TransactionContext): Promise<NumberSeriesRecord> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .insert(invoiceNumberSeries)
+      .values(series)
+      .returning();
+    if (!row) {
+      throw new Error('Failed to insert the number series');
+    }
+    return row;
+  }
+
+  async updateSeries(
+    office: InvoiceOfficeRef,
+    seriesId: string,
+    patch: Partial<Omit<NumberSeriesRecord, 'id'>>,
+    tx: TransactionContext,
+  ): Promise<NumberSeriesRecord | null> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .update(invoiceNumberSeries)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(and(seriesIn(office), eq(invoiceNumberSeries.id, seriesId)))
+      .returning();
     return row ?? null;
   }
 

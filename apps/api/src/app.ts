@@ -405,6 +405,13 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     '/',
     createTenancyRouter({
       isProduction: container.env.NODE_ENV === 'production',
+      enableRateLimit: container.enableRateLimit,
+      rateLimitNow: container.rateLimitNow,
+      resolveCallerIp: (headers) =>
+        resolveClientIp(headers, {
+          trustedProxyHops: container.env.TRUSTED_PROXY_HOPS,
+          proxySharedSecret: container.env.PROXY_SHARED_SECRET,
+        }),
       sessionResolver: container.sessionResolver,
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
@@ -527,6 +534,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
       invoiceTemplates: container.invoiceTemplates,
+      invoiceSeries: container.invoiceSeries,
     }),
   );
   app.route(
@@ -668,6 +676,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       authorizationEngine: container.authorizationEngine,
       officeModuleRepo: container.officeModuleRepo,
       invoiceTemplates: container.invoiceTemplates,
+      invoiceSeries: container.invoiceSeries,
     }),
   );
   app.route(

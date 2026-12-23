@@ -12,6 +12,7 @@ import {
   InvoiceRevisionListDtoSchema,
   InvoiceRevisionPreviewDtoSchema,
   InvoiceTemplateUpgradeDtoSchema,
+  IssuedInvoiceDtoSchema,
   IssueInvoiceRequestSchema,
   ListInvoicesQuerySchema,
   PreviewInvoiceRevisionRequestSchema,
@@ -150,7 +151,7 @@ const issueRoute = createRoute({
   tags: ['Invoices'],
   summary: 'Issue a draft: number it, freeze it and charge the client',
   request: { params: InvoiceParamsSchema, body: body(IssueInvoiceRequestSchema) },
-  responses: { 200: json(InvoiceDtoSchema, 'Invoice issued'), ...errors },
+  responses: { 200: json(IssuedInvoiceDtoSchema, 'Invoice issued'), ...errors },
 });
 
 const voidRoute = createRoute({
@@ -387,7 +388,16 @@ export function createInvoicesRouter(deps: InvoicesRouterDeps) {
     const decision = c.get('authzDecision') as InvoiceOfficeDecision;
     const { invoiceId } = c.req.valid('param');
     const request = c.req.valid('json');
-    return c.json(await deps.issueInvoice.execute({ decision, invoiceId, request }), 200);
+    const actor = c.get('actor');
+    const issued = await deps.issueInvoice.execute({
+      decision,
+      invoiceId,
+      request,
+      requirePermission: async (permission) => {
+        await deps.authorizationEngine.authorize({ actor, scope: decision.scope, permission });
+      },
+    });
+    return c.json(issued, 200);
   });
 
   router.openapi(voidRoute, async (c) => {

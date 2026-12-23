@@ -34,7 +34,9 @@ The client ledger: an append-only list of entries per client with a running bala
 - Dates the server picks (a reversal, an adjustment without `occurredOn`, "this month") use `getTodayDateString()`, so `Asia/Dhaka` until offices have their own time zone. A payment is dated by the `paidOn` the client sends.
 - `payments.file_id` references `ops_files(tenant_id, office_id, id)` (`ON DELETE RESTRICT`). `RecordPaymentUseCase` validates `fileId` via `assertFileLinkValid` from `modules/files/index.ts` (`404 FILE_NOT_FOUND` for missing/other-office files, `422 FILE_CLIENT_MISMATCH` when the file does not belong to the payment's client). A payment's `method_id` is an FK with `ON DELETE RESTRICT` and the method name is copied onto the payment.
 - Archived clients still take payments.
-- Money is integer minor units in the office's single currency; DTOs carry no currency.
+- Money is integer minor units. A balance is per client **and currency**: `ledger_entries.currency` and `payments.currency` are `NULL` for the office currency, so a relabel moves them, and a code otherwise ([application/currency.ts](application/currency.ts)). Nothing converts between currencies.
+- DTOs name the currency. Fields without one (`balanceMinor`, `totalMinor`, the summary totals) are in the office currency or the `currency` asked for; `balances`, `totals` and `byCurrency` hold one entry per currency. Payments and adjustments take an optional `currency`.
+- Payments and adjustments lock the office currency `FOR SHARE` before the file and client, so a relabel cannot pass them.
 
 ## Why
 

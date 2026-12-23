@@ -49,7 +49,7 @@ import type {
   RenamePaymentMethodUseCase,
   ReorderPaymentMethodsUseCase,
 } from '../application/payment-methods.js';
-import type { LedgerEntryView, PaymentRecord } from '../domain/ledger.js';
+import type { LedgerEntryView, PaymentView } from '../domain/ledger.js';
 
 const PREFIX = '/api/v1/tenants/{tenantId}/offices/{officeId}/finances';
 
@@ -182,7 +182,7 @@ const adjustRoute = createRoute({
   responses: { 201: json(LedgerEntryDtoSchema, 'Adjustment posted'), ...errors },
 });
 
-function toPaymentDto(payment: PaymentRecord) {
+function toPaymentDto(payment: PaymentView) {
   return {
     ...payment,
     createdAt: payment.createdAt.toISOString(),
@@ -318,9 +318,12 @@ export function createFinancesRouter(
   router.openapi(paymentsRoute, async (c) => {
     const decision = c.get('authzDecision') as OfficeDecision;
     const query = c.req.valid('query');
-    const { items, totalItems, totalMinor } = await deps.listPayments.execute({ decision, query });
+    const { items, totalItems, totalMinor, totals } = await deps.listPayments.execute({
+      decision,
+      query,
+    });
     return c.json(
-      { items: items.map(toPaymentDto), meta: pageMeta(query, totalItems), totalMinor },
+      { items: items.map(toPaymentDto), meta: pageMeta(query, totalItems), totalMinor, totals },
       200,
     );
   });
