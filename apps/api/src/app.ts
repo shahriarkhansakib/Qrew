@@ -405,6 +405,13 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
     '/',
     createTenancyRouter({
       isProduction: container.env.NODE_ENV === 'production',
+      enableRateLimit: container.enableRateLimit,
+      rateLimitNow: container.rateLimitNow,
+      resolveCallerIp: (headers) =>
+        resolveClientIp(headers, {
+          trustedProxyHops: container.env.TRUSTED_PROXY_HOPS,
+          proxySharedSecret: container.env.PROXY_SHARED_SECRET,
+        }),
       sessionResolver: container.sessionResolver,
       actorSessionResolver: container.actorSessionResolver,
       authorizationEngine: container.authorizationEngine,
