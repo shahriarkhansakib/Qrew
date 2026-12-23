@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { authUsers } from '../../src/modules/authn/infrastructure/schema.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
+import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
 
 const PASSWORD = 'Password#2026!';
@@ -91,6 +92,9 @@ describe('Setup section switches ("client can change this", #144)', () => {
       name: 'Main',
       slug: 'main',
     });
+    await harness.container.db
+      .insert(officeSettings)
+      .values({ tenantId: tenant.id, officeId: office.id, currency: 'BDT' });
 
     const ownerEmail = `owner@${slug}.test`;
     const user = await userDirectory.provisionVerifiedCredentialUser({
