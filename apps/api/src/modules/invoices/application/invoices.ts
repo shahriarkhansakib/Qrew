@@ -51,10 +51,12 @@ import {
   normalizeDocument,
 } from '../domain/changes.js';
 import { computeInvoice, type FrozenValues, keepInputValues } from '../domain/compute.js';
+import { rowLabels } from '../domain/document.js';
 import {
   expenseTokens,
   fileCellFields,
   type InvoiceFile,
+  namesMissingToken,
   referencedTokens,
   usesFileValues,
 } from '../domain/file-values.js';
@@ -245,15 +247,39 @@ type Computable = Pick<
   | 'currency'
 >;
 
+export type TemplateRows = Readonly<Record<string, string>>;
+
+/**
+ * The rows of the invoice's template version, which formulas may still name after one is removed.
+ * Read only when a formula names something the document does not hold.
+ */
+export async function readTemplateRows(
+  deps: InvoiceUseCaseDeps,
+  decision: InvoiceOfficeDecision,
+  invoice: Pick<InvoiceRecord, 'document' | 'templateVersionId'>,
+  tx?: TransactionContext,
+): Promise<TemplateRows> {
+  if (!namesMissingToken(invoice.document)) return {};
+  const version = await deps.templates.findVersionById(
+    decision.scope,
+    invoice.templateVersionId,
+    tx,
+  );
+  if (!version) throw new Error('An invoice has no template version');
+  return rowLabels(version.document);
+}
+
 export function compute(
   invoice: Computable,
   client: CustomerRecord | null,
+  templateRows: TemplateRows,
   file?: InvoiceFile | null,
   frozen?: FrozenValues,
 ) {
   return computeInvoice({
     ...invoice,
     client,
+    templateRows,
     file,
     number: invoice.issuedNumber ?? invoice.draftNumber,
     frozen,
@@ -267,11 +293,12 @@ export function compute(
 export function printedOrComputed(
   invoice: InvoiceRecord,
   client: CustomerRecord | null,
+  templateRows: TemplateRows,
   file: InvoiceFile | null,
 ) {
   return invoice.status === 'draft'
-    ? compute(invoice, client, file)
-    : { computed: invoice.computedSnapshot, problems: [] };
+    ? compute(invoice, client, templateRows, file)
+    : { computed: invoice.computedSnapshot, problems: [], formulaWarnings: [] };
 }
 
 /** The names a PDF prints beside the computed invoice; read live. */
@@ -312,7 +339,14 @@ export async function toDto(
   /* Only a draft reads the live values. */
   const values =
     file && invoice.status === 'draft' ? await readFileValues(deps, decision, file, tx) : null;
-  const { computed, problems } = printedOrComputed(invoice, client, values);
+  const templateRows =
+    invoice.status === 'draft' ? await readTemplateRows(deps, decision, invoice, tx) : {};
+  const { computed, problems, formulaWarnings } = printedOrComputed(
+    invoice,
+    client,
+    templateRows,
+    values,
+  );
   const pdfWarnings = computed
     ? deps.renderer.unsupportedTextFields(
         computed,
@@ -330,6 +364,7 @@ export async function toDto(
     headerValues: invoice.headerValues,
     computed,
     problems,
+    formulaWarnings,
     paymentTerms: invoice.paymentTerms,
     exchangeRate: invoice.exchangeRate,
     lockVersion: invoice.lockVersion,
@@ -431,7 +466,9 @@ export class ListInvoicesUseCase {
           : await readClient(this.deps, decision, invoice.clientId, { choosing: false });
         clients.set(invoice.clientId, client);
       }
-      rows.push({ ...item, totalMinor: compute(invoice, client, read).computed?.totalMinor ?? 0 });
+      const templateRows = await readTemplateRows(this.deps, decision, invoice);
+      const { computed } = compute(invoice, client, templateRows, read);
+      rows.push({ ...item, totalMinor: computed?.totalMinor ?? 0 });
     }
     return rows;
   }
@@ -552,8 +589,13 @@ export class CreateInvoiceUseCase {
           recipientName: draft.recipientName,
           document,
           totalMinor:
-            compute(draft, client, file && (await readFileValues(this.deps, decision, file, tx)))
-              .computed?.totalMinor ?? 0,
+            /* A copy of the version, so no row of it is missing. */
+            compute(
+              draft,
+              client,
+              {},
+              file && (await readFileValues(this.deps, decision, file, tx)),
+            ).computed?.totalMinor ?? 0,
           currency,
           dueDate: draft.dueDate,
           paymentTerms: draft.paymentTerms,
@@ -680,6 +722,7 @@ export class UpdateInvoiceUseCase {
         choosing: next.clientId !== stored.clientId,
         tx,
       });
+      const templateRows = await readTemplateRows(this.deps, decision, next, tx);
       const saved = await this.deps.invoices.updateInvoice(
         decision.scope,
         invoiceId,
@@ -693,7 +736,7 @@ export class UpdateInvoiceUseCase {
           dueDays: next.dueDays,
           paymentTerms: next.paymentTerms,
           exchangeRate: next.exchangeRate,
-          totalMinor: compute(next, client, file?.values).computed?.totalMinor ?? 0,
+          totalMinor: compute(next, client, templateRows, file?.values).computed?.totalMinor ?? 0,
         },
         tx,
       );
@@ -755,7 +798,8 @@ export class PreviewInvoiceUseCase {
     const client = await readClient(this.deps, input.decision, next.clientId, {
       choosing: next.clientId !== stored.clientId,
     });
-    return compute(next, client, file?.values);
+    const templateRows = await readTemplateRows(this.deps, input.decision, next);
+    return compute(next, client, templateRows, file?.values);
   }
 }
 
@@ -764,6 +808,7 @@ function buildUpgrade(
   client: CustomerRecord | null,
   file: InvoiceFile | null,
   version: PublishedVersionRecord,
+  templateRows: TemplateRows,
 ) {
   /* Nothing newer: the invoice stays as it is, edits of its structure included. */
   const newer = version.versionNo > invoice.templateVersionNo;
@@ -779,8 +824,9 @@ function buildUpgrade(
     document,
     headerValues: keepInputValues(document, invoice.headerValues),
   };
-  const before = compute(invoice, client, file);
-  return { newer, next, before, after: compute(next, client, file) };
+  const before = compute(invoice, client, templateRows, file);
+  const after = compute(next, client, rowLabels(version.document), file);
+  return { newer, next, before, after };
 }
 
 async function latestVersionOf(
@@ -808,7 +854,14 @@ export class GetTemplateUpgradeUseCase {
       choosing: false,
     });
     const file = await loadInvoiceFile(this.deps, input.decision, invoice);
-    const { next, before, after } = buildUpgrade(invoice, client, file?.values ?? null, version);
+    const templateRows = await readTemplateRows(this.deps, input.decision, invoice);
+    const { next, before, after } = buildUpgrade(
+      invoice,
+      client,
+      file?.values ?? null,
+      version,
+      templateRows,
+    );
     return {
       versionId: version.id,
       versionNo: version.versionNo,
@@ -841,7 +894,14 @@ export class ApplyTemplateUpgradeUseCase {
         choosing: false,
         tx,
       });
-      const { newer, next, after } = buildUpgrade(invoice, client, file?.values ?? null, version);
+      const templateRows = await readTemplateRows(this.deps, decision, invoice, tx);
+      const { newer, next, after } = buildUpgrade(
+        invoice,
+        client,
+        file?.values ?? null,
+        version,
+        templateRows,
+      );
       if (!newer) {
         throw new ConflictError(
           'INVOICE_TEMPLATE_UP_TO_DATE',

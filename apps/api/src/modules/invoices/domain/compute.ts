@@ -4,10 +4,16 @@ import {
   CURRENCY_MINOR_UNITS,
   convertToInvoiceCurrency,
   type InvoiceDocument,
+  type InvoiceFormulaWarning,
   type InvoiceHeaderValues,
   type InvoiceProblem,
 } from '@qrew/contracts';
-import { computeDocument, type DocumentError, validateDocument } from '@qrew/formula';
+import {
+  computeDocument,
+  type DocumentError,
+  type DocumentWarning,
+  validateDocument,
+} from '@qrew/formula';
 import {
   builtInFileValue,
   expenseTokens,
@@ -38,6 +44,8 @@ export interface ComputeInvoiceInput {
   readonly paymentTerms: string | null;
   readonly exchangeRate: string | null;
   readonly currency: string;
+  /** The rows of the invoice's template version, id to label: a formula may name a removed one. */
+  readonly templateRows: Readonly<Record<string, string>>;
   /** The file of a `file` invoice, as it is now. */
   readonly file?: InvoiceFile | null | undefined;
   /** What an issued invoice printed; used instead of the live client and file. */
@@ -86,6 +94,8 @@ export interface ComputeInvoiceResult {
   /** `null` while formula errors stop the computation. */
   readonly computed: ComputedInvoice | null;
   readonly problems: InvoiceProblem[];
+  /** Never a reason to refuse anything; empty when nothing was computed. */
+  readonly formulaWarnings: InvoiceFormulaWarning[];
 }
 
 /** Only the values of `input` cells are stored; everything else is derived. */
@@ -116,6 +126,12 @@ function clientValue(
 }
 
 const toProblem = ({ code, message, location }: DocumentError): InvoiceProblem => ({
+  code,
+  message,
+  location,
+});
+
+const toWarning = ({ code, message, location }: DocumentWarning): InvoiceFormulaWarning => ({
   code,
   message,
   location,
@@ -174,7 +190,9 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
   /* A typed recipient is part of the invoice, so there is nothing of it to keep frozen. */
   const frozen = client ? input.frozen : undefined;
   const fileCells = fillFileCells(input, headerValues);
-  if (fileCells.blocked) return { computed: null, problems: fileCells.problems };
+  if (fileCells.blocked) {
+    return { computed: null, problems: fileCells.problems, formulaWarnings: [] };
+  }
   const expenses = { ...input.file?.expenses, ...input.frozen?.expenses };
   const minorDigits = CURRENCY_MINOR_UNITS[input.currency] ?? 2;
   /* Expenses are in the office currency; another invoice currency needs the rate. */
@@ -191,6 +209,7 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
           location: { kind: 'document' },
         },
       ],
+      formulaWarnings: [],
     };
   }
   const officeExpenseOf = (token: string) =>
@@ -214,6 +233,7 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
     headerValues,
     resolveExpenseCategory: expenseOf,
     minorDigits,
+    templateRows: input.templateRows,
     invoiceFields: {
       number: input.number,
       issue_date: input.issueDate ?? '',
@@ -227,9 +247,10 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
     /* Reserved rows are not computed, so their errors do not stop an invoice. */
     const all = validateDocument(toValidationDocument(document), {
       kind: input.file ? 'file' : 'general',
+      templateRows: input.templateRows,
     }).filter(({ location }) => !('sectionId' in location && location.sectionId === null));
     const errors = (all.length > 0 ? all : [result.error]).map(toProblem);
-    return { computed: null, problems: [...fileCells.problems, ...errors] };
+    return { computed: null, problems: [...fileCells.problems, ...errors], formulaWarnings: [] };
   }
 
   const valuesOf = (read: (token: string) => string | undefined) =>
@@ -256,5 +277,6 @@ export function computeInvoice(input: ComputeInvoiceInput): ComputeInvoiceResult
         : {}),
     },
     problems: fileCells.problems,
+    formulaWarnings: result.warnings.map(toWarning),
   };
 }

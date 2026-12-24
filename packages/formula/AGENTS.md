@@ -4,7 +4,7 @@ The shared invoice formula engine ([ADR-0010](../../docs/adr/0010-finance-and-in
 
 ## What
 
-- [src/parser.ts](src/parser.ts): `parseFormula` (syntax + type check) and `dependencies(formula)` for the studio. Source syntax: numbers, `{{$tok:<id>}}` token references, `+ - * /`, parentheses, comparisons (`< <= > >= == !=`) and `SUM`, `MIN`, `MAX`, `ROUND`, `IF` (lazy). An empty formula is `0`.
+- [src/parser.ts](src/parser.ts): `parseFormula` (syntax + type check) and `dependencies(formula)` for the studio. Source syntax: numbers (`.5` and `12.` too), `{{$tok:<id>}}` token references, `+ - * /`, parentheses, comparisons (`< <= > >= == !=`) and `SUM`, `MIN`, `MAX`, `ROUND`, `IF` (lazy). An empty formula is `0`.
 - [src/graph.ts](src/graph.ts): `TokenNode` (`row`, `column`, `section`, `constant`, `header_field`, `invoice_field`), `validateGraph` / `compileGraph` (unknown tokens, cycles with their path, reserved ids, duplicates) and the evaluation order.
 - [src/evaluate.ts](src/evaluate.ts): `evaluate(nodes, { inputs, resolveExpenseCategory })` returns decimal strings keyed by token id.
 - [src/decimal.ts](src/decimal.ts): the only `decimal.js` constructor (a private clone, `ROUND_HALF_UP`, 50 significant digits).
@@ -21,6 +21,8 @@ The shared invoice formula engine ([ADR-0010](../../docs/adr/0010-finance-and-in
 - Formulas store stable token ids. `label` is display-only and ignored by the engine.
 - `EXP_<TOKEN>` ids are the reserved expense-category kind: they are not graph nodes and resolve through `resolveExpenseCategory`; without it, evaluation fails with `EXPENSE_RESOLVER_MISSING`.
 - In a document, a column id in a row or column formula means that row's cell; a row formula sets the amount cell and wins over the column formula. A row id is its amount, `baseId` the rows of a section, the section id its subtotal. Serial numbers run across sections. Reserved rows are validated but not computed.
+- **Missing rows:** `templateRows` (id to label) lists the rows of the invoice's template. A formula naming one that is not in the document reads `0`, and `warnings` says which line (`ROW_NOT_ON_INVOICE`). Any other unknown id is `UNKNOWN_TOKEN`. Reserved rows cannot be named: an inserted copy has its own id, so the formula would read `0` beside a line that is there.
+- **Blank numbers:** a row's number prints `''` when it is zero, something it reads in its own row was left empty and no zero was typed there. Totals do not change; type `0` to print `0.00`.
 - Graph node ids are internal (`n0`, ...), so per-row expansion never lengthens a formula; errors are mapped back to document ids. Automatic sums are chunked so they stay under `MAX_FORMULA_LENGTH`.
 - Evaluation is iterative (Kahn order); formula length and nesting depth are capped. Tests live next to the code in happy / edge / error sections: `pnpm --filter @qrew/formula test`.
 - Any change here must be re-copied into wiring in the same release, or live previews will drift from the API.
