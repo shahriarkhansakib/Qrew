@@ -273,6 +273,7 @@ import {
 import { DrizzleExpenseRepository } from '../modules/wallets/infrastructure/expense-repository.js';
 import { DrizzleReceiptRepository } from '../modules/wallets/infrastructure/receipt-repository.js';
 import { DrizzleWalletRepository } from '../modules/wallets/infrastructure/wallet-repository.js';
+import { BackgroundTasks } from '../shared/background-tasks.js';
 import { createEmailPort, type EmailOutboundPort } from '../shared/email-port.js';
 import type { AppEnv } from '../shared/env.js';
 import { createNoopErrorTracker, type ErrorTracker } from '../shared/error-tracker.js';
@@ -512,12 +513,18 @@ export interface AppContainer {
   readonly getStorefrontProduct: GetStorefrontProductUseCase;
   readonly storefrontCheckout: StorefrontCheckoutUseCase;
   readonly manageStorefrontChannels: ManageStorefrontChannelsUseCase;
+  /** Work still running after its request was answered; `close` waits for it, up to 10 seconds. */
+  readonly backgroundTasks: BackgroundTasks;
   close(): Promise<void>;
 }
+
+/** Enough for a normal send; a mail server that stalls longer loses that one mail. */
+const SHUTDOWN_DRAIN_MS = 10_000;
 
 export function createContainer(env: AppEnv, overrides: ContainerOverrides = {}): AppContainer {
   const logger = createLogger(env);
   const errorTracker = overrides.errorTracker ?? createNoopErrorTracker();
+  const backgroundTasks = new BackgroundTasks(logger, errorTracker);
   const { pool, db } = createDatabase(env.DATABASE_URL, (error) => {
     // Code and type only: pg can attach the whole client, connection settings included.
     const { code } = error as { code?: string };
@@ -1215,6 +1222,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     emailPort,
     env.WEB_PUBLIC_ORIGIN,
+    backgroundTasks,
   );
   const resetMemberPassword = new ResetMemberPasswordUseCase(
     tenancyRepo,
@@ -1297,6 +1305,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     auditLog,
   );
 
+  let closing: Promise<void> | undefined;
   return {
     env,
     enableRateLimit: overrides.enableRateLimit ?? true,
@@ -1473,12 +1482,18 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     wallets: walletUseCases,
     expenses: expenseUseCases,
     receipts: receiptUseCases,
-    close: async () => {
-      try {
-        await errorTracker.close();
-      } finally {
-        await pool.end();
-      }
+    backgroundTasks,
+    // A second signal during the drain gets the same shutdown, not another one.
+    close: () => {
+      closing ??= (async () => {
+        try {
+          await backgroundTasks.drain(SHUTDOWN_DRAIN_MS);
+          await errorTracker.close();
+        } finally {
+          await pool.end();
+        }
+      })();
+      return closing;
     },
   };
 }

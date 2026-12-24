@@ -7,6 +7,7 @@ import {
   type InvoiceUseCaseDeps,
   readClient,
   readInvoice,
+  readTemplateRows,
   renderMeta,
 } from './invoices.js';
 import { revisionNotFound } from './revisions.js';
@@ -51,7 +52,8 @@ export class ExportInvoicePdfUseCase {
       }
       const file = await loadInvoiceFile(deps, decision, invoice);
       const client = await readClient(deps, decision, invoice.clientId, { choosing: false });
-      computed = requireComputed(compute(invoice, client, file?.values));
+      const templateRows = await readTemplateRows(deps, decision, invoice);
+      computed = requireComputed(compute(invoice, client, templateRows, file?.values));
     }
 
     const meta = await renderMeta(deps, decision, invoice, computed, revisionNo);

@@ -26,6 +26,8 @@ The invoice engine ([ADR-0010](../../../../../docs/adr/0010-finance-and-invoices
 ## How
 
 - `InvoiceDocumentSchema` checks structure only (caps, unique ids, header grid, one `amount` column, cells naming real columns). Formulas are checked and computed by `@qrew/formula`; totals are computed on the server. A draft with formula errors saves with `computed: null`, `problems` and a total of `0`.
+- **Removed rows:** a formula naming a row that is on the invoice's template version but not on the invoice reads `0`, and `formulaWarnings` names the line. It blocks nothing. `readTemplateRows` ([application/invoices.ts](application/invoices.ts)) loads the version only when a formula names something the document lacks. Drafts, previews, and the issue or revision just made return it; reading an issued invoice returns `[]`.
+- A row's calculated amount prints blank, not `0.00`, when it is zero because an input was left empty.
 - **Keys per change** (on top of `general.update`): a catalog row inserted or removed `rows.reserved`; any other row added or removed, and edits of a one-off row, `rows.custom`; moves `rows.arrange`; formulas and constants `structure.formulas`; sections, charges, header table and total label `structure.sections`; columns `structure.columns`. Cell values and invoice fields need no other key.
 - A new row is `reserved` when a catalog row has its formula and description (a locked one: every cell); else `custom`. A locked row's values cannot change (including by replacing its column or moving the amount role), and a locked template row cannot be removed (`422 INVOICE_ROW_LOCKED`).
 - `PUT` checks permissions before the transaction and compares `lockVersion` again under `FOR UPDATE`.

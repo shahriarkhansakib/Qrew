@@ -30,7 +30,9 @@ import {
   type RequirePermission,
   readClient,
   readInvoice,
+  readTemplateRows,
   recordAudit,
+  type TemplateRows,
   toDto,
 } from './invoices.js';
 import { officeToday, postToLedger } from './issue.js';
@@ -85,6 +87,7 @@ function computeRevision(
   officeCurrency: string,
   request: PreviewInvoiceRevisionRequest,
   client: CustomerRecord | null,
+  templateRows: TemplateRows,
   file: InvoiceFile | null,
 ) {
   const applied = applyRevision(stored, request);
@@ -93,7 +96,7 @@ function computeRevision(
   const frozen = request.refreshHeader
     ? undefined
     : frozenValues(stored.document, next.document, printedOf(stored));
-  return { next, result: compute(next, client, file, frozen) };
+  return { next, result: compute(next, client, templateRows, file, frozen) };
 }
 
 /** The expense totals that would change; a cell or a row shows the rest. */
@@ -184,7 +187,16 @@ export class PreviewInvoiceRevisionUseCase {
     const client = await readClient(this.deps, decision, stored.clientId, { choosing: false });
     const officeCurrency = await officeCurrencyOf(this.deps, decision);
     const values = file?.values ?? null;
-    const { next, result } = computeRevision(stored, officeCurrency, request, client, values);
+    const applied = applyRevision(stored, request);
+    const templateRows = await readTemplateRows(this.deps, decision, applied);
+    const { next, result } = computeRevision(
+      stored,
+      officeCurrency,
+      request,
+      client,
+      templateRows,
+      values,
+    );
     const before = {
       document: stored.document,
       headerValues: stored.headerValues,
@@ -238,7 +250,16 @@ export class CreateInvoiceRevisionUseCase {
       const client = await readClient(deps, decision, stored.clientId, { choosing: false, tx });
       const officeCurrency = await officeCurrencyOf(deps, decision, tx);
       const values = file?.values ?? null;
-      const { next, result } = computeRevision(stored, officeCurrency, request, client, values);
+      const applied = applyRevision(stored, request);
+      const templateRows = await readTemplateRows(deps, decision, applied, tx);
+      const { next, result } = computeRevision(
+        stored,
+        officeCurrency,
+        request,
+        client,
+        templateRows,
+        values,
+      );
       const computed = requireComputed(result);
       requireTotalNotNegative(computed.totalMinor);
       /* The snapshot was read back from JSON, so compare like with like. */
@@ -307,7 +328,8 @@ export class CreateInvoiceRevisionUseCase {
         },
         tx,
       );
-      return toDto(deps, decision, saved, client, tx);
+      const dto = await toDto(deps, decision, saved, client, tx);
+      return { ...dto, formulaWarnings: result.formulaWarnings };
     });
   }
 }

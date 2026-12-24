@@ -120,7 +120,10 @@ export class BrevoEmailAdapter implements EmailOutboundPort {
       } catch {
         // Non-JSON error body: keep the status only.
       }
-      throw new Error(`Brevo email send failed: HTTP ${response.status} (${code})`);
+      // `code` is what gets logged where the message is left out.
+      throw Object.assign(new Error(`Brevo email send failed: HTTP ${response.status} (${code})`), {
+        code: `HTTP_${response.status}_${code.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`,
+      });
     }
   }
 }

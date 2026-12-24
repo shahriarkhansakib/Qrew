@@ -12,6 +12,7 @@ export type {
   Decimal,
   DocumentError,
   DocumentLocation,
+  DocumentWarning,
   HeaderCell,
   HeaderSource,
   InvoiceDocument,

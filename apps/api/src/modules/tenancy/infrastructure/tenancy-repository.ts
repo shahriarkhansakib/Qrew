@@ -14,25 +14,26 @@ import {
   type TenantScopeMembershipLookupPort,
   type UserScopeBinding,
 } from '../../authz/index.js';
-import type {
-  ActiveMembershipOfficeAssignment,
-  ActiveOfficeMemberRolesRecord,
-  OfficeAssignmentRecord,
-  OfficeEntity,
-  OfficeOwnerRecord,
-  PlatformSummaryStatsRecord,
-  PlatformTenantOfficeStatsRecord,
-  PlatformTenantStatsRecord,
-  TenancyPaginatedResult,
-  TenancyPaginationInput,
-  TenancyRepositoryPort,
-  TenantEntity,
-  TenantInvitationEntity,
-  TenantMemberPasswordResetRecord,
-  TenantMemberSessionRecord,
-  TenantMemberSessionWithContext,
-  TenantMembershipRecord,
-  TenantMembershipRow,
+import {
+  type ActiveMembershipOfficeAssignment,
+  type ActiveOfficeMemberRolesRecord,
+  invitationAlreadyPending,
+  type OfficeAssignmentRecord,
+  type OfficeEntity,
+  type OfficeOwnerRecord,
+  type PlatformSummaryStatsRecord,
+  type PlatformTenantOfficeStatsRecord,
+  type PlatformTenantStatsRecord,
+  type TenancyPaginatedResult,
+  type TenancyPaginationInput,
+  type TenancyRepositoryPort,
+  type TenantEntity,
+  type TenantInvitationEntity,
+  type TenantMemberPasswordResetRecord,
+  type TenantMemberSessionRecord,
+  type TenantMemberSessionWithContext,
+  type TenantMembershipRecord,
+  type TenantMembershipRow,
 } from '../domain/tenancy.js';
 import {
   officeAssignmentRoles,
@@ -1082,6 +1083,22 @@ export class DrizzleTenancyRepository
     return rows.length > 0;
   }
 
+  async expireMemberPasswordResetsForMembership(
+    input: { readonly tenantId: TenantId; readonly membershipId: string },
+    tx?: TransactionContext,
+  ): Promise<void> {
+    await resolveDbExecutor(this.db, tx)
+      .update(tenantMemberPasswordResets)
+      .set({ usedAt: new Date() })
+      .where(
+        and(
+          eq(tenantMemberPasswordResets.tenantId, input.tenantId),
+          eq(tenantMemberPasswordResets.membershipId, input.membershipId),
+          sql`${tenantMemberPasswordResets.usedAt} IS NULL`,
+        ),
+      );
+  }
+
   async expireMemberPasswordResetsForUser(userId: UserId, tx?: TransactionContext): Promise<void> {
     const executor = resolveDbExecutor(this.db, tx);
     await executor
@@ -1571,11 +1588,12 @@ export class DrizzleTenancyRepository
     tx?: TransactionContext,
   ): Promise<TenantInvitationEntity | null> {
     const executor = resolveDbExecutor(this.db, tx);
-    const rows = await executor
+    const query = executor
       .select()
       .from(tenantInvitations)
       .where(eq(tenantInvitations.tokenHash, tokenHash))
       .limit(1);
+    const rows = await (tx ? query.for('update') : query);
 
     const row = rows[0];
     return row ? this.toInvitationEntity(row) : null;
@@ -1637,10 +1655,11 @@ export class DrizzleTenancyRepository
         invitedByMembershipId: input.invitedByMembershipId,
         expiresAt: input.expiresAt,
       })
+      .onConflictDoNothing()
       .returning();
 
     const row = rows[0];
-    if (!row) throw new Error('Failed to insert tenant invitation');
+    if (!row) throw invitationAlreadyPending();
     return this.toInvitationEntity(row);
   }
 
@@ -1674,7 +1693,7 @@ export class DrizzleTenancyRepository
   async markInvitationRevoked(
     input: { readonly tenantId: TenantId; readonly invitationId: string },
     tx?: TransactionContext,
-  ): Promise<TenantInvitationEntity> {
+  ): Promise<TenantInvitationEntity | null> {
     const executor = resolveDbExecutor(this.db, tx);
     const now = new Date();
     const rows = await executor
@@ -1688,13 +1707,13 @@ export class DrizzleTenancyRepository
         and(
           eq(tenantInvitations.tenantId, input.tenantId),
           eq(tenantInvitations.id, input.invitationId),
+          eq(tenantInvitations.status, 'pending'),
         ),
       )
       .returning();
 
     const row = rows[0];
-    if (!row) throw new Error('Invitation not found');
-    return this.toInvitationEntity(row);
+    return row ? this.toInvitationEntity(row) : null;
   }
 
   async countAllTenants(): Promise<number> {

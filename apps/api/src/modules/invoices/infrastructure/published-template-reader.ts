@@ -87,4 +87,22 @@ export class DrizzlePublishedTemplateReader implements PublishedTemplateReaderPo
       .limit(1);
     return row ?? null;
   }
+
+  async findVersionById(
+    office: InvoiceOfficeRef,
+    versionId: string,
+    tx?: TransactionContext,
+  ): Promise<PublishedVersionRecord | null> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select()
+      .from(invoiceTemplateVersions)
+      .where(
+        and(
+          eq(invoiceTemplateVersions.tenantId, office.tenantId),
+          eq(invoiceTemplateVersions.officeId, office.officeId),
+          eq(invoiceTemplateVersions.id, versionId),
+        ),
+      );
+    return row ?? null;
+  }
 }

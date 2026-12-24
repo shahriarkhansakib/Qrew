@@ -39,7 +39,7 @@ function syntax(message: string, position: number): SyntaxFailure {
 }
 
 const TOKEN_REF = /^\{\{\$tok:([A-Za-z0-9_-]+)\}\}/;
-const NUMBER = /^\d+(\.\d+)?/;
+const NUMBER = /^(\d+(\.\d*)?|\.\d+)/;
 const IDENT = /^[A-Za-z][A-Za-z0-9_]*/;
 
 function tokenize(source: string): Tok[] {

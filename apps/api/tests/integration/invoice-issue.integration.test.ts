@@ -5,9 +5,11 @@ import {
   type InvoiceDto,
   InvoiceDtoSchema,
   InvoiceListDtoSchema,
+  InvoicePreviewDtoSchema,
   InvoiceRevisionDtoSchema,
   InvoiceRevisionListDtoSchema,
   InvoiceRevisionPreviewDtoSchema,
+  IssuedInvoiceDtoSchema,
 } from '@qrew/contracts';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -27,7 +29,8 @@ const id = (n: number) => `01900000-0000-7000-8000-${String(n).padStart(12, '0')
 const [DESCRIPTION, QTY, RATE, AMOUNT, SECTION, BASE, TOTAL, VAT] = [1, 2, 3, 4, 5, 6, 7, 8].map(
   id,
 ) as [string, string, string, string, string, string, string, string];
-const [FREIGHT, NAME_CELL, PICKED, MISSING] = [20, 30, 40, 99].map(id) as [
+const [FREIGHT, DUES, NAME_CELL, PICKED, MISSING] = [20, 21, 30, 40, 99].map(id) as [
+  string,
   string,
   string,
   string,
@@ -348,6 +351,41 @@ describe('issuing, revising and voiding invoices', () => {
     return invoiceFrom(await request(world.editor, 'PUT', `${world.url}/${created.id}`, body));
   };
 
+  /** A template whose VAT names both of its rows: Freight 100 and Port dues 50, so 165.00. */
+  const vatOnTwoRows = async (world: Seed) => {
+    const document = templateDocument();
+    rowsOf(document).push(row(DUES, 'Port dues', '1', '50'));
+    setCharge(document, `({{$tok:${FREIGHT}}}+{{$tok:${DUES}}})*0.1`);
+    await db()
+      .update(invoiceTemplateVersions)
+      .set({ document })
+      .where(eq(invoiceTemplateVersions.templateId, world.templateId));
+  };
+
+  /** The body of a draft save. */
+  const saveOf = (
+    { reason: _reason, refreshHeader: _refresh, ...body }: ReturnType<typeof revisionOf>,
+    invoice: InvoiceDto,
+  ) => ({
+    ...body,
+    clientId: invoice.clientId,
+    issueDate: invoice.issueDate,
+  });
+
+  const withoutDues = (invoice: InvoiceDto) => {
+    const body = revisionOf(invoice);
+    rowsOf(body.document).pop();
+    return body;
+  };
+
+  const DUES_MISSING = [
+    {
+      code: 'ROW_NOT_ON_INVOICE',
+      message: "'Port dues' is not on this invoice, so it counts as 0",
+      location: { kind: 'charge', sectionId: SECTION, chargeId: VAT },
+    },
+  ];
+
   const ledger = async () => {
     const entries = await db().select().from(ledgerEntries).orderBy(asc(ledgerEntries.id));
     return {
@@ -454,7 +492,100 @@ describe('issuing, revising and voiding invoices', () => {
     });
   });
 
+  describe('a formula that names a removed row', () => {
+    it('counts it as 0 and says so on the draft, the preview and the issue', async () => {
+      const world = await seed();
+      await vatOnTwoRows(world);
+      const created = await draft(world);
+      expect(created).toMatchObject({ totalMinor: 16_500, formulaWarnings: [] });
+
+      const body = saveOf(withoutDues(created), created);
+      const preview = InvoicePreviewDtoSchema.parse(
+        await (await post(world, created.id, 'preview', body)).json(),
+      );
+      expect(preview).toMatchObject({ problems: [], formulaWarnings: DUES_MISSING });
+      expect(preview.computed?.totalMinor).toBe(11_000);
+
+      const saved = await invoiceFrom(
+        await request(world.editor, 'PUT', `${world.url}/${created.id}`, body),
+      );
+      expect(saved).toMatchObject({ totalMinor: 11_000, formulaWarnings: DUES_MISSING });
+      expect((await get(world, created.id)).formulaWarnings).toEqual(DUES_MISSING);
+      expect((await pdf(world, created.id)).status).toBe(200);
+
+      const res = await post(world, created.id, 'issue', { lockVersion: saved.lockVersion });
+      expect(IssuedInvoiceDtoSchema.parse(await res.json())).toMatchObject({
+        totalMinor: 11_000,
+        formulaWarnings: DUES_MISSING,
+        warnings: [],
+      });
+      expect((await ledger()).entries).toEqual([['charge', 11_000]]);
+      expect((await get(world, created.id)).formulaWarnings).toEqual([]);
+    });
+
+    it('does the same when a revision removes it', async () => {
+      const world = await seed();
+      await vatOnTwoRows(world);
+      const issued = await issue(world, await draft(world));
+      expect(issued.formulaWarnings).toEqual([]);
+
+      const body = withoutDues(issued);
+      const preview = InvoiceRevisionPreviewDtoSchema.parse(
+        await (await post(world, issued.id, 'revisions/preview', body)).json(),
+      );
+      expect(preview.formulaWarnings).toEqual(DUES_MISSING);
+      const revised = await revise(world, issued.id, body);
+      expect(revised).toMatchObject({ totalMinor: 11_000, formulaWarnings: DUES_MISSING });
+      expect((await ledger()).balance).toBe(11_000);
+    });
+
+    it('reads the version the invoice was made from, not the latest one', async () => {
+      const world = await seed();
+      await vatOnTwoRows(world);
+      const created = await draft(world);
+      const [version] = await db()
+        .select()
+        .from(invoiceTemplateVersions)
+        .where(eq(invoiceTemplateVersions.templateId, world.templateId));
+      await db()
+        .insert(invoiceTemplateVersions)
+        .values({
+          tenantId: version?.tenantId as string,
+          officeId: version?.officeId as string,
+          templateId: world.templateId,
+          versionNo: 2,
+          document: templateDocument(),
+        });
+      const body = saveOf(withoutDues(created), created);
+      const saved = await invoiceFrom(
+        await request(world.editor, 'PUT', `${world.url}/${created.id}`, body),
+      );
+      expect(saved.formulaWarnings).toEqual(DUES_MISSING);
+    });
+
+    it('still refuses an id the template never had', async () => {
+      const world = await seed();
+      await vatOnTwoRows(world);
+      const broken = await draftWithCharge(world, `{{$tok:${DUES}}}+{{$tok:${MISSING}}}`);
+      expect(broken).toMatchObject({ computed: null, formulaWarnings: [] });
+      expect(broken.problems.map((problem) => problem.code)).toEqual(['UNKNOWN_TOKEN']);
+    });
+  });
+
   describe('edge cases', () => {
+    it('stores .5 and 12. in the plain form', async () => {
+      const world = await seed();
+      const created = await draft(world);
+      const body = { ...saveOf(withQty(created, '.5'), created), exchangeRate: '122.' };
+      body.document.constants = [{ id: PICKED, label: 'Rate', value: '-.5' }];
+      const saved = await invoiceFrom(
+        await request(world.editor, 'PUT', `${world.url}/${created.id}`, body),
+      );
+      expect(saved).toMatchObject({ exchangeRate: '122', totalMinor: 5_500 });
+      expect(saved.document.constants[0]?.value).toBe('-0.5');
+      expect(saved.computed?.sections[0]?.rows[0]?.cells[QTY]).toBe('0.5');
+    });
+
     it('numbers two invoices issued at once consecutively', async () => {
       const world = await seed();
       const drafts = [await draft(world), await draft(world)];
