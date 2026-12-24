@@ -1,5 +1,7 @@
 # Qrew Module Ownership & Collaboration Guide
 
+> **May be out of date.** This is not one of the living docs; where it differs, the `AGENTS.md` files and the code are right.
+
 This guide defines subsystem boundaries, shared contracts, and coordination rules across Qrew's core modules (`authn`, `authz`/`tenancy`/`platform-admin`, and `apps/web`).
 
 ---

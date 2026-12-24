@@ -9,7 +9,11 @@
     ".claude/skills/task/references/review-checklist.md",
     ".claude/skills/testing-and-verification/SKILL.md",
     "CLAUDE.md",
+    "apps/api/CLAUDE.md",
     "apps/api/src/cli/CLAUDE.md",
+    "apps/api/src/composition/CLAUDE.md",
+    "apps/api/src/db/CLAUDE.md",
+    "apps/api/src/modules/authn/CLAUDE.md",
     "apps/api/src/modules/authn/domain/CLAUDE.md",
     "apps/api/src/modules/authn/http/CLAUDE.md",
     "apps/api/src/modules/authn/infrastructure/CLAUDE.md",
@@ -22,8 +26,11 @@
     "apps/api/src/modules/platform-admin/CLAUDE.md",
     "apps/api/src/modules/tenancy/CLAUDE.md",
     "apps/api/src/modules/wallets/CLAUDE.md",
+    "apps/api/src/shared/CLAUDE.md",
     "apps/web/CLAUDE.md",
     "apps/web/src/theme/CLAUDE.md",
+    "packages/config/CLAUDE.md",
+    "packages/contracts/CLAUDE.md",
     "packages/formula/CLAUDE.md"
   ]
 }
