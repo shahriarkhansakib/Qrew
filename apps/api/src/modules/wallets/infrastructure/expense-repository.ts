@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, getTableColumns, gte, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gte, inArray, lte, sql } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type {
@@ -9,8 +9,10 @@ import type {
   ExpenseRecord,
   ExpenseRepositoryPort,
 } from '../domain/expenses.js';
+import { type MoneyView, onlyMember } from '../domain/visibility.js';
 import type { OfficeRef, Page } from '../domain/wallets.js';
-import { expenseCategories, expenses } from './schema.js';
+import { expenseCategories, expenses, wallets } from './schema.js';
+import { walletScope } from './wallet-repository.js';
 
 const { tenantId: _t, officeId: _o, ...categoryColumns } = getTableColumns(expenseCategories);
 
@@ -115,9 +117,13 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
     }
   }
 
-  async clientExists(office: OfficeRef, clientId: string): Promise<boolean> {
+  async clientExists(
+    office: OfficeRef,
+    clientId: string,
+    tx: TransactionContext,
+  ): Promise<boolean> {
     // `customers` belongs to modules/commerce; a module may not import its tables.
-    const result = await this.db.execute(
+    const result = await resolveDbExecutor(this.db, tx).execute(
       sql`select 1 from customers
         where tenant_id = ${office.tenantId} and office_id = ${office.officeId}
           and id = ${clientId} limit 1`,
@@ -203,10 +209,17 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
 
   async listExpenses(
     office: OfficeRef,
+    view: MoneyView,
     { page, pageSize, walletId, fileId, clientId, categoryId, status, from, to }: ExpenseQuery,
   ): Promise<Page<ExpenseRecord>> {
+    const owner = onlyMember(view);
+    const ownWallets = this.db
+      .select({ id: wallets.id })
+      .from(wallets)
+      .where(and(walletScope(office), eq(wallets.ownerMembershipId, owner ?? '')));
     const where = and(
       expenseScope(office),
+      owner ? inArray(expenses.walletId, ownWallets) : undefined,
       walletId ? eq(expenses.walletId, walletId) : undefined,
       fileId ? eq(expenses.fileId, fileId) : undefined,
       clientId ? eq(expenses.clientId, clientId) : undefined,

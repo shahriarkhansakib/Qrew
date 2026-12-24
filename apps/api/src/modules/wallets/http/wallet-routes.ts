@@ -18,6 +18,7 @@ import {
 import { openApiDefaultHook } from '../../../shared/openapi.js';
 import { type AuthzEnvVariables, PERMISSIONS } from '../../authz/index.js';
 import type { OfficeDecision } from '../application/decision.js';
+import { toRequisitionDto, toTransactionDto, toWalletDto } from '../application/dto.js';
 import type {
   ApproveRequisitionUseCase,
   CreateRequisitionUseCase,
@@ -33,15 +34,11 @@ import type {
   ListWalletsUseCase,
   SettleWalletUseCase,
 } from '../application/wallets.js';
-import type {
-  RequisitionRecord,
-  WalletRecord,
-  WalletTransactionRecord,
-} from '../domain/wallets.js';
 import {
   body,
   createModuleGuard,
   errors,
+  IdempotencyHeadersSchema,
   json,
   OfficeParamsSchema,
   PREFIX,
@@ -92,7 +89,11 @@ const settleRoute = createRoute({
   path: `${PREFIX}/wallets/{walletId}/settlements`,
   tags: ['Wallets'],
   summary: 'Settle a wallet: staff returns cash, or the office reimburses staff',
-  request: { params: WalletParamsSchema, body: body(SettleWalletRequestSchema) },
+  request: {
+    params: WalletParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: body(SettleWalletRequestSchema),
+  },
   responses: { 201: json(WalletTransactionDtoSchema, 'Entry recorded'), ...errors },
 });
 
@@ -101,7 +102,11 @@ const adjustRoute = createRoute({
   path: `${PREFIX}/wallets/{walletId}/adjustments`,
   tags: ['Wallets'],
   summary: 'Correct a wallet by hand; a reason is required',
-  request: { params: WalletParamsSchema, body: body(AdjustWalletRequestSchema) },
+  request: {
+    params: WalletParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: body(AdjustWalletRequestSchema),
+  },
   responses: { 201: json(WalletTransactionDtoSchema, 'Entry recorded'), ...errors },
 });
 
@@ -110,7 +115,11 @@ const createRequisitionRoute = createRoute({
   path: `${PREFIX}/requisitions`,
   tags: ['Requisitions'],
   summary: 'Ask for money to be paid into your wallet',
-  request: { params: OfficeParamsSchema, body: body(CreateRequisitionRequestSchema) },
+  request: {
+    params: OfficeParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: body(CreateRequisitionRequestSchema),
+  },
   responses: { 201: json(RequisitionDtoSchema, 'Requisition created'), ...errors },
 });
 
@@ -149,25 +158,6 @@ const disburseRoute = createRoute({
   request: { params: RequisitionParamsSchema },
   responses: { 200: json(RequisitionDtoSchema, 'Disbursed'), ...errors },
 });
-
-const iso = (date: Date) => date.toISOString();
-
-function toWalletDto(wallet: WalletRecord & { readonly balanceMinor: number }) {
-  return { ...wallet, createdAt: iso(wallet.createdAt) };
-}
-
-function toTransactionDto(entry: WalletTransactionRecord) {
-  return { ...entry, createdAt: iso(entry.createdAt) };
-}
-
-function toRequisitionDto(requisition: RequisitionRecord) {
-  return {
-    ...requisition,
-    disbursedAt: requisition.disbursedAt ? iso(requisition.disbursedAt) : null,
-    createdAt: iso(requisition.createdAt),
-    decisions: requisition.decisions.map((d) => ({ ...d, createdAt: iso(d.createdAt) })),
-  };
-}
 
 export function createWalletRouter(
   deps: WalletGuardDeps & {
@@ -238,8 +228,9 @@ export function createWalletRouter(
       decision,
       walletId,
       request: c.req.valid('json'),
+      idempotencyKey: c.req.valid('header')['idempotency-key'],
     });
-    return c.json(toTransactionDto(entry), 201);
+    return c.json(entry, 201);
   });
 
   router.openapi(adjustRoute, async (c) => {
@@ -249,8 +240,9 @@ export function createWalletRouter(
       decision,
       walletId,
       request: c.req.valid('json'),
+      idempotencyKey: c.req.valid('header')['idempotency-key'],
     });
-    return c.json(toTransactionDto(entry), 201);
+    return c.json(entry, 201);
   });
 
   router.openapi(createRequisitionRoute, async (c) => {
@@ -258,8 +250,9 @@ export function createWalletRouter(
     const requisition = await deps.createRequisition.execute({
       decision,
       request: c.req.valid('json'),
+      idempotencyKey: c.req.valid('header')['idempotency-key'],
     });
-    return c.json(toRequisitionDto(requisition), 201);
+    return c.json(requisition, 201);
   });
 
   router.openapi(listRequisitionsRoute, async (c) => {

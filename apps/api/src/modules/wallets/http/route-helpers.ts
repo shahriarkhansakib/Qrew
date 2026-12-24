@@ -1,5 +1,5 @@
 import { type OpenAPIHono, z } from '@hono/zod-openapi';
-import { ApiErrorSchema, UuidV7Schema } from '@qrew/contracts';
+import { ApiErrorSchema, IdempotencyKeySchema, UuidV7Schema } from '@qrew/contracts';
 import {
   type ActorSessionResolverPort,
   type AuthorizationEnginePort,
@@ -19,6 +19,11 @@ export const RequisitionParamsSchema = OfficeParamsSchema.extend({ requisitionId
 export const ExpenseParamsSchema = OfficeParamsSchema.extend({ expenseId: UuidV7Schema });
 export const ReceiptParamsSchema = ExpenseParamsSchema.extend({ receiptId: UuidV7Schema });
 export const CategoryParamsSchema = OfficeParamsSchema.extend({ categoryId: UuidV7Schema });
+
+/** Optional: send one new key per form, and the same key when sending it again. */
+export const IdempotencyHeadersSchema = z.object({
+  'idempotency-key': IdempotencyKeySchema.optional(),
+});
 
 export const json = <T extends z.ZodType>(schema: T, description: string) => ({
   content: { 'application/json': { schema } },

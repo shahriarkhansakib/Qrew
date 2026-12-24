@@ -589,6 +589,108 @@ describe('AuthorizationEngine', () => {
     expect(isPermissionEligibleForCustomRole('shared.audit.event.read', 'office')).toBe(true);
   });
 
+  describe('a second key of the same actor', () => {
+    const north = { kind: 'office', tenantId, officeId } as const;
+    const south = {
+      kind: 'office',
+      tenantId,
+      officeId: asOfficeId('019535d9-3df7-79fb-b466-fa907fa17003'),
+    } as const;
+    const WALLETS = [PERMISSIONS.OFFICE_WALLET_READ_ALL];
+    const rolesById: Record<string, { key: string; permissions: readonly string[] }> = {
+      staff: { key: 'staff', permissions: [PERMISSIONS.OFFICE_WALLET_READ] },
+      manager: {
+        key: 'manager',
+        permissions: [
+          PERMISSIONS.OFFICE_WALLET_READ_ALL,
+          PERMISSIONS.OFFICE_EXPENSE_READ_ALL,
+          PERMISSIONS.OFFICE_REQUISITION_READ_ALL,
+        ],
+      },
+      owner: { key: 'office_owner', permissions: [PERMISSIONS.OFFICE_WALLET_READ_ALL] },
+    };
+
+    /** The actor holds `northRoles` in the north office and only `staff` in the south one. */
+    function engineWith(northRoles: readonly string[], ownMoneyOnly = false) {
+      const access = (id: string) => ({
+        membershipId: 'm1',
+        officeRoleId: 'staff',
+        officeAdditionalRoleIds: id === officeId ? northRoles : [],
+      });
+      return new AuthorizationEngine(
+        {
+          ...createFakeAuthzRepo(),
+          async findRolesWithPermissionsByIds(ids) {
+            return new Map(ids.flatMap((id) => (rolesById[id] ? [[id, rolesById[id]]] : [])));
+          },
+        },
+        makeFakeMembershipLookup({
+          async findActiveOfficeAccess(_user, _tenant, id) {
+            return access(id);
+          },
+          async findActiveOfficeAccessByMembership(_membership, _tenant, id) {
+            return access(id);
+          },
+        }),
+        {
+          officeModuleLookup: {
+            async listUsableModules() {
+              return ['wallets', 'expenses'];
+            },
+            async listUsableModulesByTenant() {
+              return new Map();
+            },
+            async listOwnMoneyOnlyOffices() {
+              return new Set(ownMoneyOnly ? [officeId] : []);
+            },
+          },
+        },
+      );
+    }
+
+    describe('happy paths', () => {
+      it('finds a key held through an additional role, for a universal user too', async () => {
+        const engine = engineWith(['manager']);
+        const decision = await engine.authorize({
+          identity: makeIdentity(),
+          scope: north,
+          permission: PERMISSIONS.OFFICE_WALLET_READ,
+        });
+        expect(await engine.holdsAnyOfficePermission(decision, WALLETS)).toBe(true);
+      });
+    });
+
+    describe('edge cases', () => {
+      it("leaves everyone's money to the Office Owner while own money only is on", async () => {
+        const actor = { actorMembershipId: 'm1', scope: north };
+        const manager = engineWith(['manager'], true);
+        expect(await manager.holdsAnyOfficePermission(actor, WALLETS)).toBe(false);
+        expect(
+          await manager.holdsAnyOfficePermission(actor, [PERMISSIONS.OFFICE_EXPENSE_READ_ALL]),
+        ).toBe(false);
+        expect(
+          await manager.holdsAnyOfficePermission(actor, [PERMISSIONS.OFFICE_REQUISITION_READ_ALL]),
+        ).toBe(true);
+        const owner = engineWith(['manager', 'owner'], true);
+        expect(await owner.holdsAnyOfficePermission(actor, WALLETS)).toBe(true);
+      });
+    });
+
+    describe('error cases', () => {
+      it('does not carry a key from one office to another', async () => {
+        const engine = engineWith(['manager']);
+        const actor = { actorMembershipId: 'm1', scope: south };
+        expect(await engine.holdsAnyOfficePermission(actor, WALLETS)).toBe(false);
+      });
+
+      it('holds nothing without a membership', async () => {
+        const engine = engineWith(['manager']);
+        const actor = { actorMembershipId: null, scope: north };
+        expect(await engine.holdsAnyOfficePermission(actor, WALLETS)).toBe(false);
+      });
+    });
+  });
+
   describe('office modules', () => {
     const tenantId = asTenantId('019535d9-3df7-79fb-b466-fa907fa17f10');
     const officeId = asOfficeId('019535d9-3df7-79fb-b466-fa907fa17f20');
@@ -618,6 +720,9 @@ describe('AuthorizationEngine', () => {
             async listUsableModules() {
               queries.push('one');
               return usable;
+            },
+            async listOwnMoneyOnlyOffices() {
+              return new Set();
             },
             async listUsableModulesByTenant() {
               return new Map();

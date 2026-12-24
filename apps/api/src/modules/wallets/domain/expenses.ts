@@ -1,5 +1,6 @@
 import { ConflictError, NotFoundError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
+import type { MoneyView } from './visibility.js';
 import type { OfficeRef, Page, PageQuery } from './wallets.js';
 
 export interface ExpenseCategoryRecord {
@@ -97,7 +98,7 @@ export interface ExpenseRepositoryPort extends ExpenseTotalsPort {
     },
     tx: TransactionContext,
   ): Promise<ExpenseCategoryRecord | null>;
-  clientExists(office: OfficeRef, clientId: string): Promise<boolean>;
+  clientExists(office: OfficeRef, clientId: string, tx: TransactionContext): Promise<boolean>;
   /** Whether an expense of this office already has the number. */
   isExpenseNumberUsed(office: OfficeRef, number: string, tx: TransactionContext): Promise<boolean>;
   insertExpense(
@@ -127,5 +128,9 @@ export interface ExpenseRepositoryPort extends ExpenseTotalsPort {
     voided: { readonly reason: string; readonly voidedBy: string | null },
     tx: TransactionContext,
   ): Promise<void>;
-  listExpenses(office: OfficeRef, query: ExpenseQuery): Promise<Page<ExpenseRecord>>;
+  listExpenses(
+    office: OfficeRef,
+    view: MoneyView,
+    query: ExpenseQuery,
+  ): Promise<Page<ExpenseRecord>>;
 }

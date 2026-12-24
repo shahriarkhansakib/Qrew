@@ -1,7 +1,9 @@
 import type {
   AdjustLedgerRequest,
+  LedgerEntryDto,
   ListBalancesQuery,
   ListPaymentsQuery,
+  PaymentResultDto,
   RecordPaymentRequest,
   VoidPaymentRequest,
 } from '@qrew/contracts';
@@ -10,6 +12,7 @@ import { ConflictError, ValidationError } from '../../../shared/errors.js';
 import { addCalendarDays, getTodayDateString } from '../../../shared/timezone.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import { assertFileLinkValid, type FileLookupPort } from '../../files/index.js';
+import { type IdempotentWrites, personalRequest } from '../../idempotency/index.js';
 import {
   availableCredit,
   type ClientDirectoryPort,
@@ -25,6 +28,7 @@ import {
 } from '../domain/ledger.js';
 import { requireOfficeCurrency, storedCurrency } from './currency.js';
 import type { OfficeDecision, PaymentMethodActor } from './decision.js';
+import { toEntryDto, toPaymentResultDto } from './dto.js';
 import type { LedgerService } from './ledger-service.js';
 import { type NumberDeps, takePaymentNumber } from './numbers.js';
 
@@ -38,6 +42,7 @@ export interface LedgerUseCaseDeps extends NumberDeps {
   readonly files: FileLookupPort;
   readonly currencies: OfficeCurrencyReaderPort;
   readonly unitOfWork: UnitOfWorkPort;
+  readonly idempotentWrites: IdempotentWrites;
   readonly auditLog: AuditLogPort;
   /** The clock; replaced in tests. */
   readonly now?: () => Date;
@@ -51,6 +56,15 @@ export interface PaymentResult {
 /** Today's date in office time (`Asia/Dhaka` until offices have their own time zone). */
 function today(deps: LedgerUseCaseDeps): string {
   return getTodayDateString((deps.now ?? (() => new Date()))());
+}
+
+/** The date must not be after today in office time. */
+function assertNotFuture(field: string, date: string, todayDate: string, code: string): void {
+  if (date > todayDate) {
+    throw new ValidationError('Request validation failed', [
+      { field, message: 'The date cannot be in the future', code },
+    ]);
+  }
 }
 
 export function auditChange(
@@ -198,15 +212,21 @@ export class GetFinanceSummaryUseCase {
 export class RecordPaymentUseCase {
   constructor(private readonly deps: LedgerUseCaseDeps) {}
 
-  execute(input: {
+  async execute(input: {
     readonly decision: OfficeDecision;
     readonly clientId: string;
     readonly payment: RecordPaymentRequest;
-  }): Promise<PaymentResult> {
+    readonly idempotencyKey?: string;
+  }): Promise<PaymentResultDto> {
     const { decision, clientId, payment: request } = input;
     const { scope } = decision;
     const { deps } = this;
-    return deps.unitOfWork.execute(async (tx) => {
+    assertNotFuture('paidOn', request.paidOn, today(deps), 'date_in_future');
+    const once = personalRequest(decision, 'client_payment', input.idempotencyKey, {
+      clientId,
+      request,
+    });
+    return deps.idempotentWrites.execute(once, async (tx) => {
       const officeCurrency = await requireOfficeCurrency(deps.currencies, scope, tx, 'lock');
       const currency = storedCurrency(request.currency, officeCurrency);
       /* File before client, the order file and invoice writes lock in; checked below. */
@@ -282,7 +302,7 @@ export class RecordPaymentUseCase {
         },
         tx,
       );
-      return { payment: { ...payment, currency: entry.currency }, entry };
+      return toPaymentResultDto({ payment: { ...payment, currency: entry.currency }, entry });
     });
   }
 }
@@ -348,25 +368,24 @@ export class VoidPaymentUseCase {
 export class AdjustLedgerUseCase {
   constructor(private readonly deps: LedgerUseCaseDeps) {}
 
-  execute(input: {
+  async execute(input: {
     readonly decision: OfficeDecision;
     readonly clientId: string;
     readonly adjustment: AdjustLedgerRequest;
-  }): Promise<LedgerEntryView> {
+    readonly idempotencyKey?: string;
+  }): Promise<LedgerEntryDto> {
     const { decision, clientId, adjustment } = input;
     const { scope } = decision;
     const { deps } = this;
-    return deps.unitOfWork.execute(async (tx) => {
-      const todayDate = today(deps);
-      if (adjustment.occurredOn && adjustment.occurredOn > todayDate) {
-        throw new ValidationError('Request validation failed', [
-          {
-            field: 'occurredOn',
-            message: 'The date cannot be in the future',
-            code: 'too_big',
-          },
-        ]);
-      }
+    const todayDate = today(deps);
+    if (adjustment.occurredOn) {
+      assertNotFuture('occurredOn', adjustment.occurredOn, todayDate, 'too_big');
+    }
+    const once = personalRequest(decision, 'client_adjustment', input.idempotencyKey, {
+      clientId,
+      adjustment,
+    });
+    return deps.idempotentWrites.execute(once, async (tx) => {
       const officeCurrency = await requireOfficeCurrency(deps.currencies, scope, tx, 'lock');
       if (!(await deps.clients.lockClient(scope, clientId, tx))) {
         throw clientNotFound();
@@ -395,7 +414,7 @@ export class AdjustLedgerUseCase {
         },
         tx,
       );
-      return entry;
+      return toEntryDto(entry);
     });
   }
 }

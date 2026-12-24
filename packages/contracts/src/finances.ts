@@ -72,7 +72,10 @@ const ReasonSchema = z.string().trim().min(1).max(500);
 
 export const RecordPaymentRequestSchema = z.strictObject({
   amountMinor: PositiveAmountSchema,
-  /** Calendar date the money was received (`YYYY-MM-DD`). */
+  /**
+   * Calendar date the money was received (`YYYY-MM-DD`). Not after today in office time
+   * (`Asia/Dhaka`): that answers `422` with `date_in_future`.
+   */
   paidOn: z.iso.date(),
   /** An active payment method of the office. */
   methodId: UuidV7Schema,
