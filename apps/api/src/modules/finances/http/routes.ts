@@ -5,6 +5,7 @@ import {
   ClientBalanceListDtoSchema,
   CreatePaymentMethodRequestSchema,
   FinanceSummaryDtoSchema,
+  IdempotencyKeySchema,
   LedgerEntryDtoSchema,
   LedgerStatementDtoSchema,
   LedgerStatementQuerySchema,
@@ -31,6 +32,7 @@ import {
   PERMISSIONS,
   type Permission,
 } from '../../authz/index.js';
+import { toEntryDto, toPaymentDto, toPaymentResultDto } from '../application/dto.js';
 import type {
   AdjustLedgerUseCase,
   GetClientLedgerUseCase,
@@ -38,7 +40,6 @@ import type {
   ListBalancesUseCase,
   ListPaymentsUseCase,
   OfficeDecision,
-  PaymentResult,
   RecordPaymentUseCase,
   VoidPaymentUseCase,
 } from '../application/ledger.js';
@@ -49,7 +50,6 @@ import type {
   RenamePaymentMethodUseCase,
   ReorderPaymentMethodsUseCase,
 } from '../application/payment-methods.js';
-import type { LedgerEntryView, PaymentView } from '../domain/ledger.js';
 
 const PREFIX = '/api/v1/tenants/{tenantId}/offices/{officeId}/finances';
 
@@ -57,6 +57,9 @@ const OfficeParamsSchema = z.object({ tenantId: UuidV7Schema, officeId: UuidV7Sc
 const ClientParamsSchema = OfficeParamsSchema.extend({ clientId: UuidV7Schema });
 const PaymentParamsSchema = OfficeParamsSchema.extend({ paymentId: UuidV7Schema });
 const MethodParamsSchema = OfficeParamsSchema.extend({ methodId: UuidV7Schema });
+
+/** Optional: send one new key per form, and the same key when sending it again. */
+const IdempotencyHeadersSchema = z.object({ 'idempotency-key': IdempotencyKeySchema.optional() });
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
   content: { 'application/json': { schema } },
@@ -88,7 +91,11 @@ const recordPaymentRoute = createRoute({
   path: `${PREFIX}/clients/{clientId}/payments`,
   tags: ['Finances'],
   summary: 'Record a payment received from a client',
-  request: { params: ClientParamsSchema, body: body(RecordPaymentRequestSchema) },
+  request: {
+    params: ClientParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: body(RecordPaymentRequestSchema),
+  },
   responses: { 201: json(PaymentResultDtoSchema, 'Payment recorded'), ...errors },
 });
 
@@ -178,25 +185,13 @@ const adjustRoute = createRoute({
   path: `${PREFIX}/clients/{clientId}/adjustments`,
   tags: ['Finances'],
   summary: 'Post a manual ledger adjustment with a reason',
-  request: { params: ClientParamsSchema, body: body(AdjustLedgerRequestSchema) },
+  request: {
+    params: ClientParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: body(AdjustLedgerRequestSchema),
+  },
   responses: { 201: json(LedgerEntryDtoSchema, 'Adjustment posted'), ...errors },
 });
-
-function toPaymentDto(payment: PaymentView) {
-  return {
-    ...payment,
-    createdAt: payment.createdAt.toISOString(),
-    voidedAt: payment.voidedAt?.toISOString() ?? null,
-  };
-}
-
-function toEntryDto(entry: LedgerEntryView) {
-  return { ...entry, createdAt: entry.createdAt.toISOString() };
-}
-
-function toPaymentResultDto({ payment, entry }: PaymentResult) {
-  return { payment: toPaymentDto(payment), entry: toEntryDto(entry) };
-}
 
 function pageMeta({ page, pageSize }: { page: number; pageSize: number }, totalItems: number) {
   return { page, pageSize, totalItems, totalPages: Math.ceil(totalItems / pageSize) };
@@ -296,8 +291,9 @@ export function createFinancesRouter(
     const decision = c.get('authzDecision') as OfficeDecision;
     const { clientId } = c.req.valid('param');
     const payment = c.req.valid('json');
-    const result = await deps.recordPayment.execute({ decision, clientId, payment });
-    return c.json(toPaymentResultDto(result), 201);
+    const idempotencyKey = c.req.valid('header')['idempotency-key'];
+    const input = { decision, clientId, payment, idempotencyKey };
+    return c.json(await deps.recordPayment.execute(input), 201);
   });
 
   router.openapi(voidPaymentRoute, async (c) => {
@@ -370,8 +366,9 @@ export function createFinancesRouter(
     const decision = c.get('authzDecision') as OfficeDecision;
     const { clientId } = c.req.valid('param');
     const adjustment = c.req.valid('json');
-    const entry = await deps.adjustLedger.execute({ decision, clientId, adjustment });
-    return c.json(toEntryDto(entry), 201);
+    const idempotencyKey = c.req.valid('header')['idempotency-key'];
+    const input = { decision, clientId, adjustment, idempotencyKey };
+    return c.json(await deps.adjustLedger.execute(input), 201);
   });
 
   return router;

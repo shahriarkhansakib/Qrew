@@ -153,6 +153,10 @@ export const RequisitionDtoSchema = z.object({
   disbursedBy: UuidV7Schema.nullable(),
   disbursedAt: IsoTimestampSchema.nullable(),
   createdAt: IsoTimestampSchema,
+  /** The requester approved or paid out this themselves. Only with `controls.flagSelfApproval` on. */
+  decidedByRequester: z.boolean().optional(),
+  /** More was approved than asked. Only with `controls.flagApprovalAboveRequest` on. */
+  approvedAboveRequest: z.boolean().optional(),
 });
 export type RequisitionDto = z.infer<typeof RequisitionDtoSchema>;
 

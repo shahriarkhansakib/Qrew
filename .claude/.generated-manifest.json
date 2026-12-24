@@ -21,6 +21,7 @@
     "apps/api/src/modules/commerce/CLAUDE.md",
     "apps/api/src/modules/files/CLAUDE.md",
     "apps/api/src/modules/finances/CLAUDE.md",
+    "apps/api/src/modules/idempotency/CLAUDE.md",
     "apps/api/src/modules/invoices/CLAUDE.md",
     "apps/api/src/modules/numbering/CLAUDE.md",
     "apps/api/src/modules/platform-admin/CLAUDE.md",

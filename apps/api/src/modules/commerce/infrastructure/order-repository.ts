@@ -26,18 +26,10 @@ import type {
   OrderRecord,
   OrderRepositoryPort,
   SaleVariant,
-  StoredResponse,
 } from '../domain/orders.js';
 import { containing, phoneText } from './customer-repository.js';
 import { toVariant, variantScope } from './product-repository.js';
-import {
-  idempotencyKeys,
-  orderCounters,
-  orderItems,
-  orders,
-  products,
-  productVariants,
-} from './schema.js';
+import { orderCounters, orderItems, orders, products, productVariants } from './schema.js';
 
 const FIRST_ORDER_NUMBER = 1001;
 
@@ -55,14 +47,6 @@ function orderScope({ tenantId, officeId }: OfficeRef) {
   return and(eq(orders.tenantId, tenantId), eq(orders.officeId, officeId));
 }
 
-function keyScope({ tenantId, officeId }: OfficeRef, key: string) {
-  return and(
-    eq(idempotencyKeys.tenantId, tenantId),
-    eq(idempotencyKeys.officeId, officeId),
-    eq(idempotencyKeys.key, key),
-  );
-}
-
 function matching(search: string) {
   const number = /^#?([0-9]{1,9})$/.exec(search)?.[1];
   return or(
@@ -75,49 +59,6 @@ function matching(search: string) {
 
 export class DrizzleOrderRepository implements OrderRepositoryPort {
   constructor(private readonly db: AppDatabase) {}
-
-  async claimIdempotencyKey(
-    office: OfficeRef,
-    key: string,
-    requestHash: string,
-    tx: TransactionContext,
-  ): Promise<StoredResponse | null> {
-    const executor = resolveDbExecutor(this.db, tx);
-    // A concurrent insert of the same key waits here until the other transaction ends.
-    const claimed = await executor
-      .insert(idempotencyKeys)
-      .values({ tenantId: office.tenantId, officeId: office.officeId, key, requestHash })
-      .onConflictDoNothing()
-      .returning({ key: idempotencyKeys.key });
-    if (claimed.length > 0) {
-      return null;
-    }
-    const [row] = await executor.select().from(idempotencyKeys).where(keyScope(office, key));
-    if (!row || row.responseStatus === null) {
-      throw new Error('Idempotency key has no stored response');
-    }
-    return { requestHash: row.requestHash, responseBody: row.responseBody };
-  }
-
-  async findStoredResponse(office: OfficeRef, key: string): Promise<StoredResponse | null> {
-    const [row] = await this.db.select().from(idempotencyKeys).where(keyScope(office, key));
-    return row && row.responseStatus !== null
-      ? { requestHash: row.requestHash, responseBody: row.responseBody }
-      : null;
-  }
-
-  async saveResponse(
-    office: OfficeRef,
-    key: string,
-    status: number,
-    body: unknown,
-    tx: TransactionContext,
-  ): Promise<void> {
-    await resolveDbExecutor(this.db, tx)
-      .update(idempotencyKeys)
-      .set({ responseStatus: status, responseBody: body })
-      .where(keyScope(office, key));
-  }
 
   async lockVariants(
     office: OfficeRef,

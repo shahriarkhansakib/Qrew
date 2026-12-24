@@ -15,7 +15,13 @@ export type OrderStatus = z.infer<typeof OrderStatusSchema>;
 export const OrderSourceSchema = z.enum(['admin', 'web']);
 export type OrderSource = z.infer<typeof OrderSourceSchema>;
 
-/** The `Idempotency-Key` header: 1 to 255 visible ASCII characters. */
+/**
+ * The `Idempotency-Key` header: 1 to 255 visible ASCII characters. Orders and checkout require it.
+ * Client payments, client ledger adjustments, expenses, requisitions, wallet settlements and wallet
+ * adjustments accept it, and clients should always send it: one new key per opened form, the same
+ * key when the same request is sent again. A repeat answers the first `201`; the same key with
+ * another request answers `409 IDEMPOTENCY_KEY_REUSED`.
+ */
 export const IdempotencyKeySchema = z
   .string()
   .max(255)

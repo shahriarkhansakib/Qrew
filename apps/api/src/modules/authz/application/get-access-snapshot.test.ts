@@ -29,6 +29,8 @@ const ROLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   reader: ['office.commerce.product.read'],
   editor: ['office.commerce.product.read', 'office.commerce.product.update'],
   members: ['tenant.member.read', 'office.profile.read'],
+  office_owner: ['office.requisition.read_all', 'office.wallet.read', 'office.wallet.read_all'],
+  manager: ['office.requisition.read_all', 'office.wallet.read', 'office.wallet.read_all'],
   configAdmin: [
     'office.profile.read',
     'office.role.read',
@@ -58,6 +60,7 @@ interface FakeWorld {
   readonly platformAssignment?: PlatformAssignmentRecord | null;
   readonly requirePlatformMfa?: boolean;
   readonly modules?: Partial<Record<OfficeId, readonly string[]>>;
+  readonly ownMoneyOnly?: readonly OfficeId[];
 }
 
 function createUseCase(world: FakeWorld) {
@@ -123,6 +126,9 @@ function createUseCase(world: FakeWorld) {
     {
       async listUsableModules(office) {
         return world.modules?.[office.officeId] ?? [];
+      },
+      async listOwnMoneyOnlyOffices() {
+        return new Set(world.ownMoneyOnly ?? []);
       },
       async listUsableModulesByTenant(tenantId) {
         calls.push('listUsableModulesByTenant');
@@ -234,6 +240,21 @@ describe('GetAccessSnapshotUseCase', () => {
   });
 
   describe('edge cases', () => {
+    it.each([
+      ['manager', ['office.requisition.read_all', 'office.wallet.read']],
+      ['office_owner', ROLE_PERMISSIONS.office_owner],
+    ])('gives %s the right keys while own money only is on', async (roleId, permissions) => {
+      const { useCase } = createUseCase({
+        modules: { [OFFICE_A1]: ['wallets'] },
+        memberships: { [TENANT_A]: { membershipId: 'membership-1', roleId: 'none' } },
+        offices: { [TENANT_A]: [OFFICE_A1] },
+        officeAccess: { [OFFICE_A1]: officeOnly(roleId) },
+        ownMoneyOnly: [OFFICE_A1],
+      });
+      const snapshot = await useCase.forUniversalUser(makeIdentity());
+      expect(snapshot.grants[0]?.permissions).toEqual(permissions);
+    });
+
     it('unions primary and additional roles without duplicates', async () => {
       const { useCase } = createUseCase({
         modules: {

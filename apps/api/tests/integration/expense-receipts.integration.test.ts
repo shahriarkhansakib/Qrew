@@ -477,7 +477,7 @@ describe('Expense receipts', () => {
       await expectError(
         await request(outsider.cookie, 'GET', `${path}/${receipt.id}/link`),
         404,
-        'RECEIPT_NOT_FOUND',
+        'EXPENSE_NOT_FOUND',
       );
       await expectError(
         await request(outsider.cookie, 'DELETE', `${path}/${receipt.id}`),
