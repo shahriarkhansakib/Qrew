@@ -39,7 +39,7 @@ Staff wallets, requisitions, expense categories and expenses for the `wallets` a
 - Two lookups read tables of other modules with plain SQL (`office_assignments`, `customers`), because modules may not import each other's tables.
 
 - **Allowed on purpose** (owner, 2026-12-22): a requester who holds `approve` or `disburse` may decide their own requisition, and more may be approved than was asked. The switches above can flag both.
-- **Accepted gaps, owner to decide:** nothing sweeps a `receipts/` object whose removal failed (it is logged with its key); a deleted receipt can be attached again from a still-valid upload URL (audited as a new upload); someone who may settle or adjust may do so on their own wallet; statement order uses UUIDv7 ids made under the wallet lock, which assumes one API instance (add a per-wallet sequence before running several).
+- **Accepted gaps, owner to decide:** the audit log has its own permission and shows money entries in full to whoever holds it, whatever the keys and switches above say; nothing sweeps a `receipts/` object whose removal failed (it is logged with its key); a deleted receipt can be attached again from a still-valid upload URL (audited as a new upload); someone who may settle or adjust may do so on their own wallet; statement order uses UUIDv7 ids made under the wallet lock, which assumes one API instance (add a per-wallet sequence before running several).
 
 ## Why
 

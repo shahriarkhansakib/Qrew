@@ -124,6 +124,17 @@ describe('Who sees whose money', () => {
     const base = `/api/v1/tenants/${tenant.id}/offices/${office.id}`;
     let platformAdmin: Member | undefined;
 
+    async function officeRole(key: string, permissions: readonly string[]) {
+      const role = await authzRepo.insertCustomRole({
+        ...ref,
+        scopeType: 'office',
+        key,
+        name: key,
+        permissions,
+      });
+      return role.id;
+    }
+
     async function member(name: string, permissions: readonly string[] | 'owner') {
       const tenantRole = await authzRepo.insertCustomRole({
         tenantId: ref.tenantId,
@@ -136,15 +147,7 @@ describe('Who sees whose money', () => {
       const roleId =
         permissions === 'owner'
           ? roles.office_owner
-          : (
-              await authzRepo.insertCustomRole({
-                ...ref,
-                scopeType: 'office',
-                key: `${name}-office`,
-                name: `${name}-office`,
-                permissions,
-              })
-            ).id;
+          : await officeRole(`${name}-office`, permissions);
       const membership = await tenancyRepo.insertMembership({
         tenantId: tenant.id,
         userId: null,
@@ -208,18 +211,15 @@ describe('Who sees whose money', () => {
       };
     }
 
-    /** Saves the switches the only way there is: the platform configure route. */
-    async function setControls(controls: WalletsControls) {
+    async function savePlatformConfig(config: object) {
       const path = `/api/v1/platform/tenants/${tenant.id}/offices/${office.id}/modules/wallets/config`;
       platformAdmin ??= await signInPlatformAdmin();
       const { version } = await ok<{ version: number }>(await request(platformAdmin, 'GET', path));
-      await ok(
-        await request(platformAdmin, 'PUT', path, {
-          expectedVersion: version,
-          config: { controls },
-        }),
-      );
+      const res = await request(platformAdmin, 'PUT', path, { expectedVersion: version, config });
+      return ok<{ config: object }>(res);
     }
+
+    const setControls = (controls: WalletsControls) => savePlatformConfig({ controls });
 
     async function counts(person: Member) {
       const result: Record<string, number> = {};
@@ -248,6 +248,7 @@ describe('Who sees whose money', () => {
       member,
       moneyOf,
       setControls,
+      savePlatformConfig,
       counts,
       decide,
     };
@@ -358,6 +359,15 @@ describe('Who sees whose money', () => {
       expect(await s.counts(s.owner)).toEqual({ wallets: 2, expenses: 2, requisitions: 2 });
       const colleague = await request(manager, 'GET', `${s.base}/wallets/${own.walletId}`);
       expect(colleague.status).toBe(404);
+      const receipts = `/expenses/${own.expenseId}/receipts`;
+      for (const [method, path, body] of [
+        ['POST', `/wallets/${own.walletId}/settlements`, { kind: 'return', amountMinor: 1 }],
+        ['POST', `/expenses/${own.expenseId}/void`, { reason: 'x' }],
+        ['GET', `${receipts}/${own.receiptId}/link`, undefined],
+        ['DELETE', `${receipts}/${own.receiptId}`, undefined],
+      ] as const) {
+        expect((await request(manager, method, `${s.base}${path}`, body)).status, path).toBe(404);
+      }
       const requests = await ok<Listed>(await request(boss, 'GET', `${s.base}/requisitions`));
       expect(requests.meta.totalItems).toBe(2);
       expect((await s.decide(boss, own.requisitionId, 'approve')).status).toBe('approved');
@@ -403,6 +413,26 @@ describe('Who sees whose money', () => {
         requestedAmountMinor: 900,
         approvedAmountMinor: 900,
       });
+    });
+
+    it('audits who rejected a request, with no approved amount', async () => {
+      const s = await seed();
+      const { requisitionId } = await s.moneyOf(s.ann);
+      await s.decide(s.owner, requisitionId, 'reject', { reason: 'No budget' });
+      const log = await harness.container.authzRepo.listAuditLogs({ tenantId: s.ref.tenantId });
+      expect(log.find((e) => e.action === 'office.requisition.rejected')?.metadata).toMatchObject({
+        requestedAmountMinor: 900,
+        approvedAmountMinor: null,
+        actorIsRequester: false,
+      });
+    });
+
+    it('keeps the switches when a platform save leaves them out', async () => {
+      const s = await seed();
+      await s.setControls({ ownMoneyOnly: true });
+      const saved = await s.savePlatformConfig({ labels: { nav: 'Cash' } });
+      expect(saved.config).toEqual({ labels: { nav: 'Cash' }, controls: { ownMoneyOnly: true } });
+      expect((await s.savePlatformConfig({ controls: {} })).config).toEqual({ controls: {} });
     });
 
     it('answers empty lists for someone without a wallet', async () => {
@@ -497,6 +527,10 @@ describe('Who sees whose money', () => {
       const save = (expectedVersion: number, config: object) =>
         request(s.owner, 'PUT', path, { expectedVersion, config });
 
+      expect(await errorOf(await save(2, { labels: {} }))).toMatchObject({
+        status: 409,
+        code: 'CONFIG_VERSION_CONFLICT',
+      });
       for (const controls of [
         {},
         { ownMoneyOnly: false },

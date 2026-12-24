@@ -49,14 +49,17 @@ function decisionFacts(decision: OfficeDecision, requisition: RequisitionRecord)
   };
 }
 
-/** Runs the change, then adds the flags whose switch is on. */
+/**
+ * Runs the change and adds the flags whose switch is on. The switches are read first, so a failed
+ * read can't answer an error for money that already moved.
+ */
 async function flagged(
   deps: WalletUseCaseDeps,
   decision: OfficeDecision,
-  change: Promise<RequisitionRecord>,
+  change: Parameters<typeof deps.unitOfWork.execute<RequisitionRecord>>[0],
 ): Promise<FlaggedRequisition> {
-  const requisition = await change;
-  return flagRequisition(requisition, await readControls(deps, decision.scope));
+  const controls = await readControls(deps, decision.scope);
+  return flagRequisition(await deps.unitOfWork.execute(change), controls);
 }
 
 export class CreateRequisitionUseCase {
@@ -67,7 +70,7 @@ export class CreateRequisitionUseCase {
     if (request.walletId) {
       await findVisibleWallet(this.deps, decision, request.walletId);
     }
-    const created = this.deps.unitOfWork.execute(async (tx) => {
+    return flagged(this.deps, decision, async (tx) => {
       const wallet = await ensureOwnWallet(this.deps, decision, request.walletId, tx);
       if (request.fileId) {
         await assertFileLinkValid(this.deps.files, decision.scope, { fileId: request.fileId }, tx);
@@ -106,7 +109,6 @@ export class CreateRequisitionUseCase {
       );
       return requisition;
     });
-    return flagged(this.deps, decision, created);
   }
 }
 
@@ -133,7 +135,7 @@ abstract class DecideRequisition {
     reason: string | null,
     approvedAmountMinor: number | null = null,
   ) {
-    const decided = this.deps.unitOfWork.execute(async (tx) => {
+    return flagged(this.deps, decision, async (tx) => {
       const requisition = await this.deps.wallets.findRequisition(
         decision.scope,
         requisitionId,
@@ -183,7 +185,6 @@ abstract class DecideRequisition {
       }
       return updated;
     });
-    return flagged(this.deps, decision, decided);
   }
 }
 
@@ -215,7 +216,7 @@ export class DisburseRequisitionUseCase {
 
   execute(input: { decision: OfficeDecision; requisitionId: string }) {
     const { decision, requisitionId } = input;
-    const paid = this.deps.unitOfWork.execute(async (tx) => {
+    return flagged(this.deps, decision, async (tx) => {
       const requisition = await this.deps.wallets.findRequisition(
         decision.scope,
         requisitionId,
@@ -260,6 +261,5 @@ export class DisburseRequisitionUseCase {
       }
       return updated;
     });
-    return flagged(this.deps, decision, paid);
   }
 }

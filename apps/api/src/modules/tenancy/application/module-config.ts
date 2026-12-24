@@ -15,8 +15,8 @@ import {
   type WalletsModuleConfig,
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
-import { ForbiddenError, NotFoundError } from '../../../shared/errors.js';
-import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import { ConflictError, ForbiddenError, NotFoundError } from '../../../shared/errors.js';
+import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import {
   type ActorPrincipal,
   type AuthorizationDecision,
@@ -128,15 +128,39 @@ export class GetOfficeModuleConfigUseCase {
 }
 
 /**
- * The money switches belong to the platform. A client's save that leaves them out keeps them, and
- * one that would change them is refused. A missing switch counts as off.
+ * The config to store, with the money switches handled. A save that leaves them out keeps them, so
+ * changing a label can never reopen access. Only the platform may change them; a missing switch
+ * counts as off. The version check ties the switches read here to the row the save replaces.
  */
-function keepPlatformControls(
-  next: WalletsModuleConfig,
-  stored: WalletsModuleConfig | undefined,
-): WalletsModuleConfig {
-  const { controls: requested, ...rest } = next;
-  const current = stored?.controls;
+async function resolveControls(
+  configs: ModuleConfigRepositoryPort,
+  save: {
+    readonly office: OfficeModuleRef;
+    readonly moduleKey: OfficeModuleKey;
+    readonly expectedVersion: number;
+    readonly config: Record<string, unknown>;
+    readonly byPlatform: boolean;
+  },
+  tx: TransactionContext,
+): Promise<Record<string, unknown>> {
+  if (save.moduleKey !== 'wallets') {
+    return save.config;
+  }
+  const stored = await configs.findModuleConfig(save.office, save.moduleKey, tx);
+  const currentVersion = stored?.version ?? 0;
+  if (currentVersion !== save.expectedVersion) {
+    throw new ConflictError(
+      'CONFIG_VERSION_CONFLICT',
+      'Configuration was modified by another request; reload and try again',
+      undefined,
+      { currentVersion },
+    );
+  }
+  const { controls: requested, ...rest } = save.config as WalletsModuleConfig;
+  const current = (stored?.config as WalletsModuleConfig | undefined)?.controls;
+  if (requested && save.byPlatform) {
+    return { ...rest, controls: requested };
+  }
   const switches = Object.keys(WalletsControlsSchema.shape) as (keyof WalletsControls)[];
   if (
     requested &&
@@ -167,13 +191,11 @@ export class UpdateOfficeModuleConfigUseCase {
 
     return this.unitOfWork.execute(async (tx) => {
       await assertCustomerModuleConfigAccess(this.modules, scope, moduleKey, tx);
-      const config =
-        moduleKey === 'wallets'
-          ? keepPlatformControls(
-              validated,
-              (await this.configs.findModuleConfig(scope, moduleKey, tx))?.config,
-            )
-          : validated;
+      const config = await resolveControls(
+        this.configs,
+        { office: scope, moduleKey, expectedVersion, config: validated, byPlatform: false },
+        tx,
+      );
       const saved = await this.configs.upsertOfficeModuleConfig(
         {
           tenantId: scope.tenantId,
@@ -265,13 +287,18 @@ export class UpdatePlatformOfficeModuleConfigUseCase {
         );
       }
 
+      const config = await resolveControls(
+        this.configs,
+        { office, moduleKey, expectedVersion, config: validated, byPlatform: true },
+        tx,
+      );
       const saved = await this.configs.upsertOfficeModuleConfig(
         {
           tenantId,
           officeId,
           moduleKey,
           expectedVersion,
-          config: validated,
+          config,
           updatedBy: decision.actorUserId,
         },
         tx,
