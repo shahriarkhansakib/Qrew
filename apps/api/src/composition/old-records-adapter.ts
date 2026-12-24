@@ -2,7 +2,7 @@ import { type SQL, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { AppDatabase } from '../db/client.js';
 import { auditLogs } from '../modules/authz/infrastructure/schema.js';
-import { idempotencyKeys } from '../modules/commerce/infrastructure/schema.js';
+import { idempotencyKeys } from '../modules/idempotency/infrastructure/schema.js';
 import {
   tenantMemberPasswordResets,
   tenantMemberSessions,

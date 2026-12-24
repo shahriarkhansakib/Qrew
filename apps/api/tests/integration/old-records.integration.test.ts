@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { DrizzleOldRecordsAdapter } from '../../src/composition/old-records-adapter.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
 import { auditLogs } from '../../src/modules/authz/infrastructure/schema.js';
-import { idempotencyKeys } from '../../src/modules/commerce/infrastructure/schema.js';
+import { idempotencyKeys } from '../../src/modules/idempotency/infrastructure/schema.js';
 import {
   tenantMemberPasswordResets,
   tenantMemberSessions,
