@@ -211,6 +211,152 @@ describe('computeDocument happy paths', () => {
   });
 });
 
+describe('unfinished input', () => {
+  /** VAT names `r2`; the invoice may have lost it. */
+  const vatOn = (rows: Row[], formula = `(${t('r1')} + ${t('r2')}) * 0.1`) =>
+    doc([section('s', rows, { charges: [{ id: 'vat', label: 'VAT', formula }] })]);
+  const templateRows = { r1: 'Pilotage', r2: 'Port dues' };
+  const run = (document: InvoiceDocument, options: Partial<ComputeOptions> = {}) => {
+    const result = computeDocument(document, { minorDigits: 2, templateRows, ...options });
+    if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
+    return result;
+  };
+  const cells = (document: InvoiceDocument) =>
+    run(document).value.sections[0]?.rows.map((r) => r.cells) ?? [];
+
+  describe('happy paths', () => {
+    it('reads a removed template row as zero and names it in a warning', () => {
+      const { value, warnings } = run(vatOn([row('r1', '1', '100')]));
+      expect(value.sections[0]?.charges[0]?.amount).toBe('10.00');
+      expect(value.grandTotal.amount).toBe('110.00');
+      expect(warnings).toEqual([
+        {
+          code: 'ROW_NOT_ON_INVOICE',
+          message: "'Port dues' is not on this invoice, so it counts as 0",
+          tokenId: 'r2',
+          location: { kind: 'charge', sectionId: 's', chargeId: 'vat' },
+        },
+      ]);
+    });
+
+    it('prints an unfilled row blank and leaves the totals alone', () => {
+      const document = doc([section('s', [row('r1', '', ''), row('r2', '2', '50')])]);
+      expect(cells(document)[0]).toMatchObject({ qty: '', rate: '', amount: '' });
+      expect(run(document).value).toMatchObject({
+        columnTotals: { amount: '100.00' },
+        grandTotal: { amount: '100.00' },
+      });
+    });
+
+    it('takes .5 and 12. as numbers in cells, header cells and formulas', () => {
+      const document = {
+        ...doc([section('s', [row('r1', '.5', '12.'), row('r2', '-.5', '1', {})])]),
+        grandTotal: { id: 'grand', label: 'Total', formula: `${t('s')} * 2. + .25 + ${t('fee')}` },
+        header: {
+          cols: 1,
+          rows: 1,
+          cells: [
+            {
+              id: 'fee',
+              row: 0,
+              col: 0,
+              rowspan: 1,
+              colspan: 1,
+              label: 'Fee',
+              source: { kind: 'input' as const, type: 'number' as const, defaultValue: '.75' },
+            },
+          ],
+        },
+      };
+      const { value } = run(document);
+      expect(value.sections[0]?.rows[0]?.cells).toMatchObject({
+        qty: '0.5',
+        rate: '12',
+        amount: '6.00',
+      });
+      expect(value.header.cells[0]?.value).toBe('0.75');
+      expect(value.grandTotal.amount).toBe('12.00');
+    });
+  });
+
+  describe('edge cases', () => {
+    it('gives no warning while the row is there, and one per formula that names it', () => {
+      const both = [row('r1', '1', '100'), row('r2', '1', '50')];
+      expect(run(vatOn(both)).warnings).toEqual([]);
+      const twice = vatOn([row('r1', '1', '100')], `${t('r2')} + ${t('r2')}`);
+      twice.grandTotal.formula = `${t('s')} + ${t('r2')}`;
+      expect(run(twice).warnings.map((w) => w.location.kind)).toEqual(['charge', 'grandTotal']);
+    });
+
+    it('says a line was removed when it had no name', () => {
+      const result = run(vatOn([row('r1', '1', '1')]), { templateRows: { r2: ' ' } });
+      expect(result.warnings[0]?.message).toMatch(/^A line of the template is not on/);
+    });
+
+    it('prints blank when only the quantity is empty, and 0.00 when a zero was typed', () => {
+      const document = doc([
+        section('s', [row('r1', '', '500'), row('r2', '0', '500'), row('r3', '0', '')]),
+      ]);
+      expect(cells(document).map((c) => c.amount)).toEqual(['', '0.00', '0.00']);
+    });
+
+    it('follows a calculated column, and keeps an amount that is not zero', () => {
+      const document = doc([section('s', [row('r1', '', ''), row('r2', '', '9')])]);
+      document.columns.splice(4, 0, column('net', 'number', { formula: `${t('rate')} + 1` }));
+      const amount = document.columns.find((c) => c.id === 'amount') as Column;
+      amount.formula = `${t('qty')} * ${t('net')}`;
+      expect(cells(document).map((c) => [c.net, c.amount])).toEqual([
+        ['1', ''],
+        ['10', ''],
+      ]);
+      amount.formula = `${t('qty')} + ${t('net')}`;
+      expect(cells(document).map((c) => c.amount)).toEqual(['1.00', '10.00']);
+    });
+
+    it('prints 0.00 for a zero that no empty cell explains', () => {
+      const share = row('r2', '', '', { formula: `${t('r1')} * 0` });
+      const document = doc([section('s', [row('r1', '1', '5'), share])]);
+      expect(cells(document)[1]?.amount).toBe('0.00');
+    });
+
+    it('prints an empty typed amount blank', () => {
+      const document = doc([section('s', [row('r1', '', '')])]);
+      (document.columns.find((c) => c.id === 'amount') as Column).formula = null;
+      expect(cells(document)[0]?.amount).toBe('');
+    });
+  });
+
+  describe('error cases', () => {
+    it('still refuses an id the template never had', () => {
+      const document = vatOn([row('r1', '1', '1')], t('nobody'));
+      expect(failure(document, { templateRows })).toMatchObject({
+        code: 'UNKNOWN_TOKEN',
+        tokenId: 'nobody',
+      });
+      expect(failure(document, { templateRows: {} }).code).toBe('UNKNOWN_TOKEN');
+      const inherited = vatOn([row('r1', '1', '1')], t('constructor'));
+      expect(failure(inherited, { templateRows }).code).toBe('UNKNOWN_TOKEN');
+    });
+
+    it('refuses a template that names a row it does not have, reserved rows included', () => {
+      const document = vatOn([row('r1', '1', '1')]);
+      document.reservedRows = [row('r2', '1', '1', { origin: 'reserved' })];
+      expect(validateDocument(document, { kind: 'general' }).map((e) => e.code)).toEqual([
+        'UNKNOWN_TOKEN',
+      ]);
+    });
+
+    it('refuses a lone point and two points', () => {
+      for (const qty of ['.', '1..5', '-']) {
+        expect(failure(doc([section('s', [row('r1', qty, '1')])])).code).toBe('INVALID_NUMBER');
+      }
+      for (const formula of ['.', '1..5', '1.2.3']) {
+        expect(failure(vatOn([row('r1', '1', '1')], formula)).code).toBe('SYNTAX_ERROR');
+      }
+    });
+  });
+});
+
 describe('computeDocument edge cases', () => {
   it('sums 500 rows of UUID ids in one section', () => {
     const rows = Array.from({ length: 500 }, (_, i) => row(uuid(i), '1', '1.01'));
@@ -236,7 +382,7 @@ describe('computeDocument edge cases', () => {
   it('totals an empty section and an empty number cell as zero', () => {
     const out = computed(doc([section('empty', []), section('a', [row('r1', '', '5')])]));
     expect(out.sections[0]?.subtotal.amount).toBe('0.00');
-    expect(out.sections[1]?.rows[0]?.cells).toMatchObject({ qty: '', amount: '0.00' });
+    expect(out.sections[1]?.rows[0]?.cells).toMatchObject({ qty: '', amount: '' });
   });
 
   it('rounds half-up for zero-decimal and three-decimal currencies', () => {

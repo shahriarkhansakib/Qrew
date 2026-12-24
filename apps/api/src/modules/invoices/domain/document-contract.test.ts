@@ -178,6 +178,14 @@ describe('invoice contracts', () => {
       ).toEqual(['Document is larger than 512 KB']);
     });
 
+    it('takes .5 and 12. as plain decimals, and nothing looser', () => {
+      const parsed = ['.5', '-.5', '12.', '-12.', '1.50'].map((v) => DecimalStringSchema.parse(v));
+      expect(parsed).toEqual(['0.5', '-0.5', '12', '-12', '1.50']);
+      for (const value of ['.', '-.', '-', '', '1..5', '1.2.', '1,000', '1e3', ' 1']) {
+        expect(DecimalStringSchema.safeParse(value).success, value).toBe(false);
+      }
+    });
+
     it('rejects a client together with a recipient name', () => {
       expect(
         CreateInvoiceRequestSchema.safeParse({
