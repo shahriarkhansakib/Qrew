@@ -150,3 +150,13 @@ export type DocumentLocation =
 export interface DocumentError extends FormulaError {
   location: DocumentLocation;
 }
+
+/** Something worth telling the user that does not stop the computation. */
+export interface DocumentWarning {
+  code: 'ROW_NOT_ON_INVOICE';
+  message: string;
+  /** The row the formula names. */
+  tokenId: TokenId;
+  /** Where the formula is. */
+  location: DocumentLocation;
+}

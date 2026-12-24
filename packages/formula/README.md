@@ -23,8 +23,10 @@ const computed = computeDocument(template, {
   minorDigits: 2,
   invoiceFields: { exchange_rate: '0.0091' }, // read by {{$tok:exchange_rate}}
   headerValues: {}, // typed and client header cells, by cell id
+  templateRows: {}, // the template's rows, id to label: one that was removed reads 0
 });
 // computed.value: header, sections, column totals, grandTotal and totalMinor
+// computed.warnings: lines a formula names that are not on the invoice
 ```
 
 `renderFormula` and `parseDisplayFormula` convert between stored formulas and `[Name]` form.

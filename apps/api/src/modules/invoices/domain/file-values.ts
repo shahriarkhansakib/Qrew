@@ -1,5 +1,6 @@
 /** What a `file` document reads from its file: header cells and `EXP_<TOKEN>` expense totals. */
 import { CURRENCY_MINOR_UNITS, DecimalStringSchema, type InvoiceDocument } from '@qrew/contracts';
+import { EXCHANGE_RATE_TOKEN } from '@qrew/formula';
 
 /** The live values of the invoice's file. */
 export interface InvoiceFile {
@@ -53,6 +54,26 @@ export function referencedTokens(
     formulasOf(document, reserved).flatMap((formula) =>
       [...formula.matchAll(TOKEN_REF)].map((match) => match[1] as string),
     ),
+  );
+}
+
+/** Whether a formula names an id the document does not hold, such as a removed row. */
+export function namesMissingToken(document: InvoiceDocument): boolean {
+  const known = new Set<string>([
+    EXCHANGE_RATE_TOKEN,
+    document.grandTotal.id,
+    ...document.header.cells.map((cell) => cell.id),
+    ...document.constants.map((constant) => constant.id),
+    ...document.columns.map((column) => column.id),
+    ...document.sections.flatMap((section) => [
+      section.id,
+      section.baseId,
+      ...section.rows.map((row) => row.id),
+      ...section.charges.map((charge) => charge.id),
+    ]),
+  ]);
+  return [...referencedTokens(document)].some(
+    (token) => !token.startsWith('EXP_') && !known.has(token),
   );
 }
 

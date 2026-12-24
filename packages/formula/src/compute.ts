@@ -1,11 +1,14 @@
-import { type BuiltDocument, buildGraph, headerValue, own } from './build';
+import { type BuiltDocument, type BuiltRow, buildGraph, headerValue, own } from './build';
 import { findCycles } from './cycles';
-import { D, type Dec } from './decimal';
+import { D, type Dec, isDecimalLiteral, plainDecimal } from './decimal';
 import {
+  type Column,
   type ComputedDocument,
   type DocumentError,
   type DocumentLocation,
+  type DocumentWarning,
   EXCHANGE_RATE_TOKEN,
+  type HeaderCell,
   type InvoiceDocument,
   type InvoiceFields,
   type InvoiceKind,
@@ -21,10 +24,12 @@ export interface ComputeOptions {
   /** The currency's minor unit. */
   minorDigits: number;
   resolveExpenseCategory?: (tokenId: string) => string | undefined;
+  /** The template's rows, id to label: a formula naming one that is not here reads `0`. */
+  templateRows?: Readonly<Record<TokenId, string>>;
 }
 
 export type ComputeResult =
-  | { ok: true; value: ComputedDocument }
+  | { ok: true; value: ComputedDocument; warnings: DocumentWarning[] }
   | { ok: false; error: DocumentError };
 
 /** The document ids a cycle runs through, without internal nodes and repeats. */
@@ -66,6 +71,49 @@ function toDocumentError(built: BuiltDocument, error: FormulaError): DocumentErr
   };
 }
 
+/**
+ * Whether a number of a row prints blank: it is zero, something it reads in its own row was left
+ * empty, and nobody typed a zero there. So a typed `0` prints `0.00` and an unfilled line does not.
+ */
+function isUnfilled(
+  built: BuiltDocument,
+  columns: readonly Column[],
+  { row, cells }: BuiltRow,
+  nodeId: string,
+  value: string,
+): boolean {
+  if (!new D(value).isZero()) return false;
+  const columnOf = new Map(
+    columns.flatMap((column) => {
+      const node = cells.get(column.id);
+      return node === undefined ? [] : [[node, column] as const];
+    }),
+  );
+  const seen = new Set([nodeId]);
+  let empty = false;
+  for (const id of seen) {
+    const column = columnOf.get(id);
+    if (!column) continue;
+    const calculated =
+      column.formula !== null || (column.role === 'amount' && row.formula !== null);
+    if (calculated) {
+      for (const dep of built.info.get(id)?.deps ?? []) seen.add(dep);
+      continue;
+    }
+    const typed = (own(row.cells, column.id) ?? '').trim();
+    if (typed === '') empty = true;
+    else if (new D(typed).isZero()) return false;
+  }
+  return empty;
+}
+
+/** A number typed as `.5` prints as `0.5`. */
+function printedHeader(cell: HeaderCell, options: ComputeOptions): string {
+  const value = headerValue(cell, options.headerValues, options.invoiceFields);
+  const isNumber = cell.source.kind === 'input' && cell.source.type === 'number';
+  return isNumber && isDecimalLiteral(value.trim()) ? plainDecimal(value.trim()) : value;
+}
+
 /** Computes every number of an invoice. Returns the first problem as a typed error. */
 export function computeDocument(document: InvoiceDocument, options: ComputeOptions): ComputeResult {
   const built = buildGraph(document, options);
@@ -98,7 +146,8 @@ export function computeDocument(document: InvoiceDocument, options: ComputeOptio
   const sections = built.sections.map(({ section, rows, base, charges, subtotal }) => ({
     id: section.id,
     title: section.title,
-    rows: rows.map(({ row, cells }) => {
+    rows: rows.map((builtRow) => {
+      const { row, cells } = builtRow;
       serial++;
       return {
         id: row.id,
@@ -110,8 +159,8 @@ export function computeDocument(document: InvoiceDocument, options: ComputeOptio
             const raw = own(row.cells, column.id) ?? '';
             const node = cells.get(column.id);
             if (node === undefined) return [column.id, raw];
-            const blank = raw.trim() === '' && column.formula === null && column.role !== 'amount';
-            return [column.id, blank ? '' : value(node)];
+            const unfilled = isUnfilled(built, document.columns, builtRow, node, value(node));
+            return [column.id, unfilled ? '' : value(node)];
           }),
         ),
       };
@@ -127,6 +176,7 @@ export function computeDocument(document: InvoiceDocument, options: ComputeOptio
 
   return {
     ok: true,
+    warnings: built.warnings,
     value: {
       minorDigits,
       header: {
@@ -139,7 +189,7 @@ export function computeDocument(document: InvoiceDocument, options: ComputeOptio
           rowspan: cell.rowspan,
           colspan: cell.colspan,
           label: cell.label,
-          value: headerValue(cell, options.headerValues, options.invoiceFields),
+          value: printedHeader(cell, options),
         })),
       },
       columns: document.columns.map(({ id, label, type, role, align, width, totaled }) => ({
@@ -169,14 +219,15 @@ function place(location: DocumentLocation): string {
 
 /**
  * Every formula problem of a template document, each with its location. Runtime problems such as
- * division by zero depend on the values, so only `computeDocument` finds those.
+ * division by zero depend on the values, so only `computeDocument` finds those. `templateRows` is
+ * for an invoice; a template must not name a row it does not have.
  */
 export function validateDocument(
   document: InvoiceDocument,
-  { kind }: { kind: InvoiceKind },
+  { kind, templateRows }: { kind: InvoiceKind } & Pick<ComputeOptions, 'templateRows'>,
 ): DocumentError[] {
   // The currency does not affect which formulas are valid.
-  const built = buildGraph(document, { minorDigits: 2, validate: { kind } });
+  const built = buildGraph(document, { minorDigits: 2, templateRows, validate: { kind } });
   const deps = new Map([...built.info].map(([id, entry]) => [id, entry.deps]));
   const seen = new Set<string>();
   const cycles: DocumentError[] = [];
