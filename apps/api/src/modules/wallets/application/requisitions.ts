@@ -42,10 +42,11 @@ export class CreateRequisitionUseCase {
   execute(input: { decision: OfficeDecision; request: CreateRequisitionRequest }) {
     const { decision, request } = input;
     return this.deps.unitOfWork.execute(async (tx) => {
-      const wallet = await ensureOwnWallet(this.deps, decision, request.walletId, tx);
+      /* Lock order: file (if any) -> wallet, matching finances payment writes. */
       if (request.fileId) {
         await assertFileLinkValid(this.deps.files, decision.scope, { fileId: request.fileId }, tx);
       }
+      const wallet = await ensureOwnWallet(this.deps, decision, request.walletId, tx);
       const number = await takeNumber(
         this.deps,
         'requisition',

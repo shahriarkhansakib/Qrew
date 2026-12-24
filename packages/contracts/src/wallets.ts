@@ -34,6 +34,8 @@ export const WalletTransactionKindSchema = z.enum([
   'return',
   'reimbursement',
   'adjustment',
+  'collection',
+  'collection_reversal',
 ]);
 export type WalletTransactionKind = z.infer<typeof WalletTransactionKindSchema>;
 
@@ -65,6 +67,7 @@ export const WalletTransactionDtoSchema = z.object({
   balanceAfterMinor: z.number().int(),
   requisitionId: UuidV7Schema.nullable(),
   expenseId: UuidV7Schema.nullable(),
+  paymentId: UuidV7Schema.nullable(),
   reason: z.string().nullable(),
   note: z.string().nullable(),
   /** Tenant membership id of whoever made the entry. */

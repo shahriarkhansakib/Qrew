@@ -10,6 +10,7 @@ import { ConflictError, ValidationError } from '../../../shared/errors.js';
 import { addCalendarDays, getTodayDateString } from '../../../shared/timezone.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import { assertFileLinkValid, type FileLookupPort } from '../../files/index.js';
+import type { WalletCollectionPort } from '../../wallets/index.js';
 import {
   availableCredit,
   type ClientDirectoryPort,
@@ -36,6 +37,7 @@ export interface LedgerUseCaseDeps extends NumberDeps {
   readonly clients: ClientDirectoryPort;
   readonly methods: PaymentMethodRepositoryPort;
   readonly files: FileLookupPort;
+  readonly walletCollections: WalletCollectionPort;
   readonly currencies: OfficeCurrencyReaderPort;
   readonly unitOfWork: UnitOfWorkPort;
   readonly auditLog: AuditLogPort;
@@ -198,7 +200,7 @@ export class GetFinanceSummaryUseCase {
 export class RecordPaymentUseCase {
   constructor(private readonly deps: LedgerUseCaseDeps) {}
 
-  execute(input: {
+  async execute(input: {
     readonly decision: OfficeDecision;
     readonly clientId: string;
     readonly payment: RecordPaymentRequest;
@@ -206,10 +208,22 @@ export class RecordPaymentUseCase {
     const { decision, clientId, payment: request } = input;
     const { scope } = decision;
     const { deps } = this;
+    if (request.receivedBy) {
+      await deps.walletCollections.assertCanCollect(scope, request.receivedBy);
+    }
     return deps.unitOfWork.execute(async (tx) => {
       const officeCurrency = await requireOfficeCurrency(deps.currencies, scope, tx, 'lock');
       const currency = storedCurrency(request.currency, officeCurrency);
-      /* File before client, the order file and invoice writes lock in; checked below. */
+      if (request.receivedBy && currency !== null) {
+        throw new ValidationError('Request validation failed', [
+          {
+            field: 'receivedBy',
+            message: `Cash collections into a staff wallet must use the office currency (${officeCurrency})`,
+            code: 'custom',
+          },
+        ]);
+      }
+      /* Lock order: file (if any) -> client -> wallet (settlements lock wallet only, never client). */
       if (request.fileId) await deps.files.findFile(scope, request.fileId, tx);
       if (!(await deps.clients.lockClient(scope, clientId, tx))) {
         throw clientNotFound();
@@ -252,6 +266,7 @@ export class RecordPaymentUseCase {
           reference: request.reference ?? null,
           note: request.note ?? null,
           recordedBy: decision.actorMembershipId,
+          receivedBy: request.receivedBy ?? null,
         },
         tx,
       );
@@ -264,6 +279,16 @@ export class RecordPaymentUseCase {
         paymentId: payment.id,
         createdBy: decision.actorMembershipId,
       });
+      if (request.receivedBy) {
+        await deps.walletCollections.recordCollection(tx, scope, {
+          memberId: request.receivedBy,
+          paymentId: payment.id,
+          amountMinor: request.amountMinor,
+          performedBy: decision.actorMembershipId,
+          actorUserId: decision.actorUserId,
+          note: request.note ?? null,
+        });
+      }
       await auditChange(
         deps,
         decision,
@@ -278,6 +303,7 @@ export class RecordPaymentUseCase {
             amountMinor: request.amountMinor,
             currency: entry.currency,
             method: method.name,
+            ...(request.receivedBy ? { receivedBy: request.receivedBy } : {}),
           },
         },
         tx,
@@ -324,6 +350,15 @@ export class VoidPaymentUseCase {
         paymentId,
         createdBy: decision.actorMembershipId,
       });
+      if (existing.receivedBy) {
+        await deps.walletCollections.reverseCollection(tx, scope, {
+          memberId: existing.receivedBy,
+          paymentId,
+          amountMinor: existing.amountMinor,
+          performedBy: decision.actorMembershipId,
+          reason: request.reason,
+        });
+      }
       await auditChange(
         deps,
         decision,

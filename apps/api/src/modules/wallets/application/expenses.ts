@@ -185,6 +185,15 @@ export class CreateExpenseUseCase {
           { field: 'spentOn', message: 'The date cannot be in the future', code: 'date_in_future' },
         ]);
       }
+      /* Lock order: file (if any) -> wallet, matching finances payment writes. */
+      if (request.fileId) {
+        await assertFileLinkValid(
+          this.deps.files,
+          office,
+          { fileId: request.fileId, expectedClientId: request.clientId ?? null },
+          tx,
+        );
+      }
       const wallet = await ensureOwnWallet(this.deps, decision, request.walletId, tx);
       const category = await this.deps.expenses.findCategory(office, request.categoryId, tx);
       if (!category) {
@@ -197,14 +206,6 @@ export class CreateExpenseUseCase {
         throw new ValidationError('Request validation failed', [
           { field: 'clientId', message: 'Client not found', code: 'client_not_found' },
         ]);
-      }
-      if (request.fileId) {
-        await assertFileLinkValid(
-          this.deps.files,
-          office,
-          { fileId: request.fileId, expectedClientId: request.clientId ?? null },
-          tx,
-        );
       }
       const number = await takeNumber(
         this.deps,

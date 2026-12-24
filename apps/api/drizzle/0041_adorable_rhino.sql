@@ -1,0 +1,4 @@
+ALTER TABLE "payments" ADD COLUMN "received_by" uuid;--> statement-breakpoint
+ALTER TABLE "wallet_transactions" ADD COLUMN "payment_id" uuid;--> statement-breakpoint
+ALTER TABLE "wallet_transactions" ADD CONSTRAINT "wallet_transactions_payment_fk" FOREIGN KEY ("tenant_id","office_id","payment_id") REFERENCES "public"."payments"("tenant_id","office_id","id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "wallet_transactions_payment_kind_uq" ON "wallet_transactions" USING btree ("payment_id","kind") WHERE "wallet_transactions"."kind" IN ('collection', 'collection_reversal');
