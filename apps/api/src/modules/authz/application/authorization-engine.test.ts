@@ -619,6 +619,9 @@ describe('AuthorizationEngine', () => {
               queries.push('one');
               return usable;
             },
+            async listOwnMoneyOnlyOffices() {
+              return new Set();
+            },
             async listUsableModulesByTenant() {
               return new Map();
             },

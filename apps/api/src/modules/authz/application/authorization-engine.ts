@@ -1,6 +1,7 @@
 import { ForbiddenError } from '../../../shared/errors.js';
 import { cachedPerRequest } from '../../../shared/request-cache.js';
 import type { AuthenticatedIdentity, UserId } from '../../authn/index.js';
+import { withheldByOwnMoneyOnly } from '../domain/own-money-only.js';
 import { PERMISSION_CATALOG_BY_KEY } from '../domain/permission-catalog.js';
 import { moduleOfPermission } from '../domain/permission-modules.js';
 import {
@@ -189,6 +190,7 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
   private async findGrantingRole(
     roleIds: readonly string[],
     permission: Permission,
+    office?: { readonly tenantId: TenantId; readonly officeId: OfficeId },
   ): Promise<{ readonly key: string; readonly permissions: readonly string[] } | null> {
     const orderedUniqueIds = [...new Set(roleIds)];
     if (orderedUniqueIds.length === 0) {
@@ -198,11 +200,60 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
     const rolesMap = await this.authzRepo.findRolesWithPermissionsByIds(orderedUniqueIds);
     for (const roleId of orderedUniqueIds) {
       const role = rolesMap.get(roleId);
-      if (role?.permissions.includes(permission)) {
+      if (!role?.permissions.includes(permission)) {
+        continue;
+      }
+      const withheld =
+        office &&
+        withheldByOwnMoneyOnly(role.key, permission) &&
+        (await this.isOwnMoneyOnly(office));
+      if (!withheld) {
         return role;
       }
     }
     return null;
+  }
+
+  private async isOwnMoneyOnly(office: {
+    readonly tenantId: TenantId;
+    readonly officeId: OfficeId;
+  }): Promise<boolean> {
+    const lookup = this.officeModuleLookup;
+    if (!lookup) {
+      return false;
+    }
+    const offices = await cachedPerRequest(`own-money-only:${office.tenantId}`, () =>
+      lookup.listOwnMoneyOnlyOffices(office.tenantId),
+    );
+    return offices.has(office.officeId);
+  }
+
+  async holdsAnyOfficePermission(
+    decision: Parameters<AuthorizationEnginePort['holdsAnyOfficePermission']>[0],
+    permissions: readonly Permission[],
+  ): Promise<boolean> {
+    const { actorMembershipId, scope } = decision;
+    if (!actorMembershipId) {
+      return false;
+    }
+    const access = await this.membershipLookup.findActiveOfficeAccessByMembership(
+      actorMembershipId,
+      scope.tenantId,
+      scope.officeId,
+    );
+    if (!access) {
+      return false;
+    }
+    const roleIds = [
+      ...(access.officeRoleId ? [access.officeRoleId] : []),
+      ...(access.officeAdditionalRoleIds ?? []),
+    ];
+    for (const permission of permissions) {
+      if (await this.findGrantingRole(roleIds, permission, scope)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   async assertCustomerPrincipal(identity: AuthenticatedIdentity): Promise<void> {
@@ -292,7 +343,7 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
         ...(officeAccess.officeRoleId ? [officeAccess.officeRoleId] : []),
         ...(officeAccess.officeAdditionalRoleIds ?? []),
       ];
-      const matchedOfficeRole = await this.findGrantingRole(officeRoleIds, permission);
+      const matchedOfficeRole = await this.findGrantingRole(officeRoleIds, permission, scope);
       if (matchedOfficeRole) {
         await this.assertPermissionModuleUsable(scope, permission);
         return {
@@ -400,7 +451,7 @@ export class AuthorizationEngine implements AuthorizationEnginePort {
       ...(officeAccess.officeRoleId ? [officeAccess.officeRoleId] : []),
       ...(officeAccess.officeAdditionalRoleIds ?? []),
     ];
-    const matchedOfficeRole = await this.findGrantingRole(officeRoleIds, permission);
+    const matchedOfficeRole = await this.findGrantingRole(officeRoleIds, permission, scope);
     if (matchedOfficeRole) {
       await this.assertPermissionModuleUsable(scope, permission);
       return {

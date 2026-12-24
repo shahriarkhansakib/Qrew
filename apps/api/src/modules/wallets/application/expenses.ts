@@ -18,10 +18,17 @@ import {
 import type { WalletRepositoryPort } from '../domain/wallets.js';
 import type { ExpenseCategoryActor, OfficeDecision } from './decision.js';
 import { type NumberDeps, takeNumber } from './numbers.js';
+import {
+  findVisibleExpense,
+  findVisibleWallet,
+  moneyView,
+  type VisibilityDeps,
+} from './visibility.js';
 import type { WalletLedger } from './wallet-ledger.js';
 import { ensureOwnWallet } from './wallets.js';
 
 export interface ExpenseUseCaseDeps extends NumberDeps {
+  readonly access: VisibilityDeps['access'];
   readonly expenses: ExpenseRepositoryPort;
   readonly wallets: WalletRepositoryPort;
   readonly ledger: WalletLedger;
@@ -174,9 +181,12 @@ export class ArchiveExpenseCategoryUseCase {
 export class CreateExpenseUseCase {
   constructor(private readonly deps: ExpenseUseCaseDeps) {}
 
-  execute(input: { decision: OfficeDecision; request: CreateExpenseRequest }) {
+  async execute(input: { decision: OfficeDecision; request: CreateExpenseRequest }) {
     const { decision, request } = input;
     const office = decision.scope;
+    if (request.walletId) {
+      await findVisibleWallet(this.deps, decision, request.walletId);
+    }
     return this.deps.unitOfWork.execute(async (tx) => {
       const today = getTodayDateString();
       const spentOn = request.spentOn ?? today;
@@ -257,8 +267,9 @@ export class CreateExpenseUseCase {
 export class ListExpensesUseCase {
   constructor(private readonly deps: ExpenseUseCaseDeps) {}
 
-  execute(input: { decision: OfficeDecision; query: ExpenseQuery }) {
-    return this.deps.expenses.listExpenses(input.decision.scope, input.query);
+  async execute(input: { decision: OfficeDecision; query: ExpenseQuery }) {
+    const view = await moneyView(this.deps, input.decision, 'expense');
+    return this.deps.expenses.listExpenses(input.decision.scope, view, input.query);
   }
 }
 
@@ -266,9 +277,10 @@ export class ListExpensesUseCase {
 export class VoidExpenseUseCase {
   constructor(private readonly deps: ExpenseUseCaseDeps) {}
 
-  execute(input: { decision: OfficeDecision; expenseId: string; reason: string }) {
+  async execute(input: { decision: OfficeDecision; expenseId: string; reason: string }) {
     const { decision, expenseId, reason } = input;
     const office = decision.scope;
+    await findVisibleExpense(this.deps, decision, expenseId);
     return this.deps.unitOfWork.execute(async (tx) => {
       const expense = await this.deps.expenses.findExpense(office, expenseId, tx);
       if (!expense) {

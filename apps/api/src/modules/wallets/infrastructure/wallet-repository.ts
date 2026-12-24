@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
+import { type MoneyView, onlyMember } from '../domain/visibility.js';
 import type {
   NewWalletTransaction,
   OfficeRef,
@@ -82,19 +83,24 @@ export class DrizzleWalletRepository implements WalletRepositoryPort {
     return row ?? null;
   }
 
-  async listWallets(office: OfficeRef, { page, pageSize }: PageQuery) {
+  async listWallets(office: OfficeRef, view: MoneyView, { page, pageSize }: PageQuery) {
+    const owner = onlyMember(view);
+    const where = and(
+      walletScope(office),
+      owner ? eq(wallets.ownerMembershipId, owner) : undefined,
+    );
     const balance = sql<string>`coalesce(sum(${walletTransactions.amountMinor}), 0)`;
     const [rows, [total]] = await Promise.all([
       this.db
         .select({ ...walletColumns, balance })
         .from(wallets)
         .leftJoin(walletTransactions, eq(walletTransactions.walletId, wallets.id))
-        .where(walletScope(office))
+        .where(where)
         .groupBy(wallets.id)
         .orderBy(asc(wallets.id))
         .limit(pageSize)
         .offset((page - 1) * pageSize),
-      this.db.select({ value: count() }).from(wallets).where(walletScope(office)),
+      this.db.select({ value: count() }).from(wallets).where(where),
     ]);
     const items: WalletWithBalance[] = rows.map(({ balance: raw, ...wallet }) => ({
       ...wallet,
@@ -217,10 +223,13 @@ export class DrizzleWalletRepository implements WalletRepositoryPort {
 
   async listRequisitions(
     office: OfficeRef,
+    view: MoneyView,
     { page, pageSize, walletId, fileId, status }: RequisitionQuery,
   ): Promise<Page<RequisitionRecord>> {
+    const requester = onlyMember(view);
     const where = and(
       requisitionScope(office),
+      requester ? eq(requisitions.requestedBy, requester) : undefined,
       walletId ? eq(requisitions.walletId, walletId) : undefined,
       fileId ? eq(requisitions.fileId, fileId) : undefined,
       status ? eq(requisitions.status, status) : undefined,

@@ -1,6 +1,7 @@
 import { ForbiddenError } from '../../../shared/errors.js';
 import { cachedPerRequest } from '../../../shared/request-cache.js';
 import type { AuthenticatedIdentity } from '../../authn/index.js';
+import { withheldByOwnMoneyOnly } from '../domain/own-money-only.js';
 import { PERMISSION_CATALOG_VERSION } from '../domain/permission-catalog.js';
 import { moduleOfPermission } from '../domain/permission-modules.js';
 import {
@@ -143,9 +144,12 @@ export class GetAccessSnapshotUseCase {
       return [];
     }
 
-    const [offices, usableByOffice] = await Promise.all([
+    const [offices, usableByOffice, ownMoneyOnly] = await Promise.all([
       this.lookup.listOfficesByTenant(tenantId),
       this.usableModulesByTenant(tenantId),
+      cachedPerRequest(`own-money-only:${tenantId}`, () =>
+        this.officeModules.listOwnMoneyOnlyOffices(tenantId),
+      ),
     ]);
     const officeGrants = await Promise.all(
       offices.map(async ({ id: officeId }) => {
@@ -160,6 +164,7 @@ export class GetAccessSnapshotUseCase {
             ...(access.officeAdditionalRoleIds ?? []),
           ],
           new Set(usableByOffice.get(officeId) ?? []),
+          ownMoneyOnly.has(officeId),
         );
       }),
     );
@@ -181,9 +186,18 @@ export class GetAccessSnapshotUseCase {
     scope: AccessSnapshotScope,
     roleIds: readonly string[],
     usableModules: ReadonlySet<string> = new Set(),
+    ownMoneyOnly = false,
   ): Promise<AccessSnapshotGrant | null> {
     const roles = await this.authzRepo.findRolesWithPermissionsByIds(roleIds);
-    const permissions = [...new Set([...roles.values()].flatMap((role) => role.permissions))]
+    const permissions = [
+      ...new Set(
+        [...roles.values()].flatMap((role) =>
+          role.permissions.filter(
+            (permission) => !(ownMoneyOnly && withheldByOwnMoneyOnly(role.key, permission)),
+          ),
+        ),
+      ),
+    ]
       .filter((permission) => {
         if (scope.type !== 'office') {
           return true;

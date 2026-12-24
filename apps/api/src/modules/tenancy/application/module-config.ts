@@ -10,6 +10,9 @@ import {
   type TenantLabelsDto,
   type TenantLabelsMap,
   type TenantTerms,
+  type WalletsControls,
+  WalletsControlsSchema,
+  type WalletsModuleConfig,
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
 import { ForbiddenError, NotFoundError } from '../../../shared/errors.js';
@@ -124,6 +127,26 @@ export class GetOfficeModuleConfigUseCase {
   }
 }
 
+/**
+ * The money switches belong to the platform. A client's save that leaves them out keeps them, and
+ * one that would change them is refused. A missing switch counts as off.
+ */
+function keepPlatformControls(
+  next: WalletsModuleConfig,
+  stored: WalletsModuleConfig | undefined,
+): WalletsModuleConfig {
+  const { controls: requested, ...rest } = next;
+  const current = stored?.controls;
+  const switches = Object.keys(WalletsControlsSchema.shape) as (keyof WalletsControls)[];
+  if (
+    requested &&
+    switches.some((key) => (requested[key] ?? false) !== (current?.[key] ?? false))
+  ) {
+    throw new ForbiddenError('SETTING_PLATFORM_ONLY', 'Only the Qrew team can change this setting');
+  }
+  return current ? { ...rest, controls: current } : rest;
+}
+
 export class UpdateOfficeModuleConfigUseCase {
   constructor(
     private readonly modules: OfficeModuleRepositoryPort,
@@ -144,13 +167,20 @@ export class UpdateOfficeModuleConfigUseCase {
 
     return this.unitOfWork.execute(async (tx) => {
       await assertCustomerModuleConfigAccess(this.modules, scope, moduleKey, tx);
+      const config =
+        moduleKey === 'wallets'
+          ? keepPlatformControls(
+              validated,
+              (await this.configs.findModuleConfig(scope, moduleKey, tx))?.config,
+            )
+          : validated;
       const saved = await this.configs.upsertOfficeModuleConfig(
         {
           tenantId: scope.tenantId,
           officeId: scope.officeId,
           moduleKey,
           expectedVersion,
-          config: validated,
+          config,
           updatedBy: decision.actorMembershipId ?? decision.actorUserId,
         },
         tx,
