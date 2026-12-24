@@ -7,6 +7,7 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, ForbiddenError, ValidationError } from '../../../shared/errors.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type { FileLookupPort } from '../../files/index.js';
+import { type IdempotentWrites, personalRequest } from '../../idempotency/index.js';
 import {
   type PageQuery,
   settlementAmount,
@@ -14,6 +15,7 @@ import {
   walletNotFound,
 } from '../domain/wallets.js';
 import type { OfficeDecision } from './decision.js';
+import { toTransactionDto } from './dto.js';
 import type { NumberDeps } from './numbers.js';
 import { findVisibleWallet, moneyView, type VisibilityDeps } from './visibility.js';
 import type { WalletLedger } from './wallet-ledger.js';
@@ -24,6 +26,7 @@ export interface WalletUseCaseDeps extends NumberDeps {
   readonly ledger: WalletLedger;
   readonly files: FileLookupPort;
   readonly unitOfWork: UnitOfWorkPort;
+  readonly idempotentWrites: IdempotentWrites;
   readonly auditLog: AuditLogPort;
 }
 
@@ -133,10 +136,13 @@ export class SettleWalletUseCase {
     decision: OfficeDecision;
     walletId: string;
     request: SettleWalletRequest;
+    idempotencyKey?: string;
   }) {
     const { decision, walletId, request } = input;
     await findVisibleWallet(this.deps, decision, walletId);
-    return this.deps.unitOfWork.execute(async (tx) => {
+    const target = { walletId, request };
+    const once = personalRequest(decision, 'wallet_settlement', input.idempotencyKey, target);
+    return this.deps.idempotentWrites.execute(once, async (tx) => {
       const entry = await this.deps.ledger.post(tx, decision.scope, {
         walletId,
         kind: request.kind,
@@ -155,7 +161,7 @@ export class SettleWalletUseCase {
         },
         tx,
       );
-      return entry;
+      return toTransactionDto(entry);
     });
   }
 }
@@ -167,10 +173,13 @@ export class AdjustWalletUseCase {
     decision: OfficeDecision;
     walletId: string;
     request: AdjustWalletRequest;
+    idempotencyKey?: string;
   }) {
     const { decision, walletId, request } = input;
     await findVisibleWallet(this.deps, decision, walletId);
-    return this.deps.unitOfWork.execute(async (tx) => {
+    const target = { walletId, request };
+    const once = personalRequest(decision, 'wallet_adjustment', input.idempotencyKey, target);
+    return this.deps.idempotentWrites.execute(once, async (tx) => {
       const entry = await this.deps.ledger.post(tx, decision.scope, {
         walletId,
         kind: 'adjustment',
@@ -190,7 +199,7 @@ export class AdjustWalletUseCase {
         },
         tx,
       );
-      return entry;
+      return toTransactionDto(entry);
     });
   }
 }

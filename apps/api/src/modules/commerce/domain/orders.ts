@@ -90,31 +90,7 @@ export interface CustomerTotals {
   readonly totalSpentMinor: number;
 }
 
-export interface StoredResponse {
-  readonly requestHash: string;
-  readonly responseBody: unknown;
-}
-
 export interface OrderRepositoryPort {
-  /**
-   * Takes the key for this transaction and returns null, or returns what an earlier committed
-   * request stored. Waits for a request that is still running with the same key.
-   */
-  claimIdempotencyKey(
-    office: OfficeRef,
-    key: string,
-    requestHash: string,
-    tx: TransactionContext,
-  ): Promise<StoredResponse | null>;
-  /** What a committed request stored under the key, without taking it. */
-  findStoredResponse(office: OfficeRef, key: string): Promise<StoredResponse | null>;
-  saveResponse(
-    office: OfficeRef,
-    key: string,
-    status: number,
-    body: unknown,
-    tx: TransactionContext,
-  ): Promise<void>;
   /** Locks the variants in id order, so two orders cannot deadlock. */
   lockVariants(
     office: OfficeRef,

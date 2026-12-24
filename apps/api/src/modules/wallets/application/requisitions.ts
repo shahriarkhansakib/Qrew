@@ -1,6 +1,7 @@
 import type { CreateRequisitionRequest } from '@qrew/contracts';
 import { ConflictError } from '../../../shared/errors.js';
 import { assertFileLinkValid } from '../../files/index.js';
+import { personalRequest } from '../../idempotency/index.js';
 import {
   type RequisitionQuery,
   type RequisitionRecord,
@@ -8,6 +9,7 @@ import {
   requisitionStateConflict,
 } from '../domain/wallets.js';
 import type { OfficeDecision } from './decision.js';
+import { toRequisitionDto } from './dto.js';
 import { takeNumber } from './numbers.js';
 import { type FlaggedRequisition, flagRequisition, readControls } from './requisition-flags.js';
 import { findVisibleWallet, moneyView } from './visibility.js';
@@ -65,12 +67,19 @@ async function flagged(
 export class CreateRequisitionUseCase {
   constructor(private readonly deps: WalletUseCaseDeps) {}
 
-  async execute(input: { decision: OfficeDecision; request: CreateRequisitionRequest }) {
+  async execute(input: {
+    decision: OfficeDecision;
+    request: CreateRequisitionRequest;
+    idempotencyKey?: string;
+  }) {
     const { decision, request } = input;
     if (request.walletId) {
       await findVisibleWallet(this.deps, decision, request.walletId);
     }
-    return flagged(this.deps, decision, async (tx) => {
+    // Read first: the stored answer holds the flags, and a failed read must not follow the write.
+    const controls = await readControls(this.deps, decision.scope);
+    const once = personalRequest(decision, 'requisition', input.idempotencyKey, request);
+    return this.deps.idempotentWrites.execute(once, async (tx) => {
       const wallet = await ensureOwnWallet(this.deps, decision, request.walletId, tx);
       if (request.fileId) {
         await assertFileLinkValid(this.deps.files, decision.scope, { fileId: request.fileId }, tx);
@@ -107,7 +116,7 @@ export class CreateRequisitionUseCase {
         },
         tx,
       );
-      return requisition;
+      return toRequisitionDto(flagRequisition(requisition, controls));
     });
   }
 }

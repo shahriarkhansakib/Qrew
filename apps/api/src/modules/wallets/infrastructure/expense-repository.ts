@@ -117,9 +117,13 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
     }
   }
 
-  async clientExists(office: OfficeRef, clientId: string): Promise<boolean> {
+  async clientExists(
+    office: OfficeRef,
+    clientId: string,
+    tx: TransactionContext,
+  ): Promise<boolean> {
     // `customers` belongs to modules/commerce; a module may not import its tables.
-    const result = await this.db.execute(
+    const result = await resolveDbExecutor(this.db, tx).execute(
       sql`select 1 from customers
         where tenant_id = ${office.tenantId} and office_id = ${office.officeId}
           and id = ${clientId} limit 1`,
