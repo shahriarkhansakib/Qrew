@@ -1,6 +1,7 @@
 import type { RequisitionStatus, SettlementKind, WalletTransactionKind } from '@qrew/contracts';
 import { ConflictError, NotFoundError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
+import type { MoneyView } from './visibility.js';
 
 export interface OfficeRef {
   readonly tenantId: string;
@@ -122,7 +123,11 @@ export interface WalletRepositoryPort {
     membershipId: string,
     tx?: TransactionContext,
   ): Promise<WalletRecord | null>;
-  listWallets(office: OfficeRef, query: PageQuery): Promise<Page<WalletWithBalance>>;
+  listWallets(
+    office: OfficeRef,
+    view: MoneyView,
+    query: PageQuery,
+  ): Promise<Page<WalletWithBalance>>;
   getBalance(office: OfficeRef, walletId: string, tx?: TransactionContext): Promise<number>;
   insertTransaction(
     office: OfficeRef,
@@ -160,7 +165,11 @@ export interface WalletRepositoryPort {
     id: string,
     tx?: TransactionContext,
   ): Promise<RequisitionRecord | null>;
-  listRequisitions(office: OfficeRef, query: RequisitionQuery): Promise<Page<RequisitionRecord>>;
+  listRequisitions(
+    office: OfficeRef,
+    view: MoneyView,
+    query: RequisitionQuery,
+  ): Promise<Page<RequisitionRecord>>;
   recordDecision(
     office: OfficeRef,
     requisitionId: string,

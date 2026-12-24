@@ -25,15 +25,18 @@ const OTHER_FILE_ID = '01900000-0000-7000-8000-0000000000f2';
 
 const ALL_PERMISSIONS = [
   'office.wallet.read',
+  'office.wallet.read_all',
   'office.wallet.create',
   'office.wallet.settle',
   'office.wallet.adjust',
   'office.requisition.read',
+  'office.requisition.read_all',
   'office.requisition.create',
   'office.requisition.approve',
   'office.requisition.reject',
   'office.requisition.disburse',
   'office.expense.read',
+  'office.expense.read_all',
   'office.expense.create',
   'office.expense.void',
   'office.expense_category.read',
@@ -704,14 +707,14 @@ describe('Wallets and expenses', () => {
         amountMinor: 100,
         purpose: 'Sneaky',
       });
-      await expectError(requisition, 403, 'NOT_WALLET_OWNER');
+      await expectError(requisition, 404, 'WALLET_NOT_FOUND');
       const expense = await s.spend(s.staff, {
         walletId: adminWallet.id,
         categoryId: fuel.id,
         amountMinor: 100,
         description: 'Sneaky',
       });
-      await expectError(expense, 403, 'NOT_WALLET_OWNER');
+      await expectError(expense, 404, 'WALLET_NOT_FOUND');
     });
 
     it('rejects a second wallet for one member, a non-member owner and unknown ids', async () => {
