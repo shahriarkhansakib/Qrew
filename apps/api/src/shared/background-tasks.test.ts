@@ -3,7 +3,8 @@ import { BackgroundTasks, describeFailure } from './background-tasks.js';
 
 function setup() {
   const logger = { error: vi.fn() };
-  return { logger, tasks: new BackgroundTasks(logger) };
+  const tracker = { captureException: vi.fn() };
+  return { logger, tracker, tasks: new BackgroundTasks(logger, tracker) };
 }
 
 describe('BackgroundTasks', () => {
@@ -43,8 +44,8 @@ describe('BackgroundTasks', () => {
       clearTimeout(keepAlive);
     });
 
-    it('logs a failure by type and code, never with its message', async () => {
-      const { logger, tasks } = setup();
+    it('logs and tracks a failure by type and code, never with its message', async () => {
+      const { logger, tracker, tasks } = setup();
       const refused = Object.assign(new Error('550 <someone@example.test> refused'), {
         code: 'EENVELOPE',
       });
@@ -53,9 +54,14 @@ describe('BackgroundTasks', () => {
       });
       await tasks.idle();
       expect(logger.error).toHaveBeenCalledWith(
-        { task: 'mail', failure: 'Error EENVELOPE' },
+        expect.objectContaining({ task: 'mail', failure: 'Error EENVELOPE' }),
         'background_task_failed',
       );
+      expect(tracker.captureException).toHaveBeenCalledWith(
+        new Error('mail failed: Error EENVELOPE'),
+        { requestId: 'background', route: 'mail' },
+      );
+      expect(JSON.stringify(logger.error.mock.calls)).not.toContain('someone@example.test');
     });
 
     it('names the cause, and ignores a code that is not a plain word', () => {

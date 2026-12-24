@@ -24,7 +24,7 @@ Tenants, offices, memberships, invitations, client addresses with brands, and th
 
 ## Why
 
-- A reset mail that fails is only logged: telling the visitor would tell a stranger which emails have an account. The person asks again. An inviter is signed in and named the address, so they do get the error.
+- A reset mail that fails is only logged and sent to the error tracker: telling the visitor would tell a stranger which emails have an account. The person asks again. An inviter is signed in and named the address, so they do get the error.
 - A failed invitation is revoked, not deleted: a mail that arrives after a timeout must not open a second way in.
 - Ownership is a column because a partial index cannot test the role: system role ids are generated at runtime.
 - At launch Qrew provisions every shop, so strangers cannot fill the database. Self-service returns with plans and billing.

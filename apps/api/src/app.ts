@@ -163,14 +163,15 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
   app.use('*', (_c, next) => runWithRequestCache(next));
   app.use('*', async (c, next) => {
     await next();
-    if (c.res.status !== 500) return;
-    const err = c.error ?? c.get('caughtError') ?? new Error('HTTP 500 response');
+    // 502: a service we depend on failed, such as the mail server. 503 is only the health check.
+    if (c.res.status !== 500 && c.res.status !== 502) return;
+    const err = c.error ?? c.get('caughtError') ?? new Error(`HTTP ${c.res.status} response`);
     const { tenantId, officeId } = resolveTenantAndOffice(c);
     container.errorTracker.captureException(err, {
       requestId: resolveRequestId(c.get('requestId')),
       route: resolveRouteTemplate(c),
       method: c.req.method,
-      statusCode: 500,
+      statusCode: c.res.status,
       ...(tenantId ? { tenantId } : {}),
       ...(officeId ? { officeId } : {}),
     });

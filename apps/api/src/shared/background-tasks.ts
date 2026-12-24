@@ -1,4 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import type { ErrorTracker } from './error-tracker.js';
+import { safeParts } from './log-serializers.js';
 import type { AppLogger } from './logger.js';
 
 const CODE = /^[A-Z0-9_]+$/;
@@ -25,14 +27,22 @@ export function describeFailure(error: unknown, depth = 0): string {
 export class BackgroundTasks {
   private readonly running = new Set<Promise<void>>();
 
-  constructor(private readonly logger: Pick<AppLogger, 'error'>) {}
+  constructor(
+    private readonly logger: Pick<AppLogger, 'error'>,
+    private readonly errorTracker: Pick<ErrorTracker, 'captureException'>,
+  ) {}
 
-  /** Starts `work` once the current request is answered. A failure is logged, never thrown. */
+  /** Starts `work` once the current request is answered. A failure is logged and tracked, never thrown. */
   run(task: string, work: () => Promise<void>): void {
     const started = new Promise<void>((resolve) => setImmediate(resolve))
       .then(work)
       .catch((error: unknown) => {
-        this.logger.error({ task, failure: describeFailure(error) }, 'background_task_failed');
+        const failure = describeFailure(error);
+        this.logger.error({ task, failure, details: safeParts(error) }, 'background_task_failed');
+        this.errorTracker.captureException(new Error(`${task} failed: ${failure}`), {
+          requestId: 'background',
+          route: task,
+        });
       })
       .finally(() => this.running.delete(started));
     this.running.add(started);

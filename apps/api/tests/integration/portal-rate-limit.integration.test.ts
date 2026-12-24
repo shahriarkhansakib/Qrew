@@ -21,6 +21,7 @@ describe('Tenant portal auth rate limiting (#118)', () => {
   }, 60_000);
 
   beforeEach(async () => {
+    await harness.container.backgroundTasks.idle();
     await harness.resetDatabase();
     nowMs += 2 * 60 * 60_000;
   });

@@ -239,13 +239,20 @@ export class CreateInvitationUseCase {
         html: `<p>You have been invited to join <strong>${tenant.name}</strong>${officeText} as <strong>${roleLabel}</strong>.</p><p><a href="${acceptUrl}">Create Account &amp; Accept Invitation</a></p>`,
       });
     } catch (error) {
-      await this.withdraw(input.decision, invitation);
+      let failure = describeFailure(error);
+      let nextStep = 'Please try again.';
+      try {
+        await this.withdraw(input.decision, invitation);
+      } catch (withdrawError) {
+        failure += `; not withdrawn: ${describeFailure(withdrawError)}`;
+        nextStep = 'Revoke the pending invitation, then send it again.';
+      }
       throw new AppError({
         code: 'INVITATION_EMAIL_FAILED',
-        message: 'The invitation email could not be sent. Please try again.',
+        message: `The invitation email could not be sent. ${nextStep}`,
         statusCode: 502,
         exposeMessage: true,
-        cause: new Error(describeFailure(error)),
+        cause: new Error(failure),
       });
     }
 

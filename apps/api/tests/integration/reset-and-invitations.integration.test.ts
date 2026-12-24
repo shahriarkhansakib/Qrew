@@ -250,6 +250,35 @@ describe('Password reset and invitations (#190)', () => {
   });
 
   describe('error cases', () => {
+    it('tells the inviter to revoke first when the invitation could not be withdrawn', async () => {
+      vi.spyOn(harness.emailSpy, 'sendEmail').mockRejectedValueOnce(mailRefused(GUEST));
+      vi.spyOn(harness.container.tenancyRepo, 'markInvitationRevoked').mockRejectedValueOnce(
+        new Error('connection lost'),
+      );
+      const failed = await invite();
+      expect(failed.status).toBe(502);
+      expect(await failed.json()).toMatchObject({
+        error: {
+          code: 'INVITATION_EMAIL_FAILED',
+          message: expect.stringContaining('Revoke the pending invitation'),
+        },
+      });
+    });
+
+    it('reports both kinds of mail failure to the error tracker', async () => {
+      const tracked = vi.spyOn(harness.container.errorTracker, 'captureException');
+      vi.spyOn(harness.emailSpy, 'sendEmail').mockImplementation(async ({ to }) =>
+        Promise.reject(mailRefused(to)),
+      );
+
+      await forgot(LOCAL);
+      await harness.container.backgroundTasks.idle();
+      await invite();
+
+      expect(tracked.mock.calls.map(([, context]) => context.statusCode)).toEqual([undefined, 502]);
+      expect(tracked.mock.calls.map(([error]) => String(error)).join()).not.toContain('@');
+    });
+
     it('answers the same for a known and an unknown email when the mail server is down', async () => {
       const send = vi
         .spyOn(harness.emailSpy, 'sendEmail')

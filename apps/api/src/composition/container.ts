@@ -517,18 +517,18 @@ export interface AppContainer {
   close(): Promise<void>;
 }
 
-/** Enough for one mail: an SMTP send gives up after 10 seconds. */
+/** Enough for a normal send; a mail server that stalls longer loses that one mail. */
 const SHUTDOWN_DRAIN_MS = 10_000;
 
 export function createContainer(env: AppEnv, overrides: ContainerOverrides = {}): AppContainer {
   const logger = createLogger(env);
   const errorTracker = overrides.errorTracker ?? createNoopErrorTracker();
+  const backgroundTasks = new BackgroundTasks(logger, errorTracker);
   const { pool, db } = createDatabase(env.DATABASE_URL, (error) => {
     // Code and type only: pg can attach the whole client, connection settings included.
     const { code } = error as { code?: string };
     logger.error({ type: error.name, code }, 'database_idle_connection_lost');
   });
-  const backgroundTasks = new BackgroundTasks(logger);
   const unitOfWork = new DrizzleUnitOfWork(db);
   const auditLog = new DrizzleAuditRepository(db);
 
@@ -1297,6 +1297,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     auditLog,
   );
 
+  let closing: Promise<void> | undefined;
   return {
     env,
     enableRateLimit: overrides.enableRateLimit ?? true,
@@ -1474,13 +1475,17 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     expenses: expenseUseCases,
     receipts: receiptUseCases,
     backgroundTasks,
-    close: async () => {
-      try {
-        await backgroundTasks.drain(SHUTDOWN_DRAIN_MS);
-        await errorTracker.close();
-      } finally {
-        await pool.end();
-      }
+    // A second signal during the drain gets the same shutdown, not another one.
+    close: () => {
+      closing ??= (async () => {
+        try {
+          await backgroundTasks.drain(SHUTDOWN_DRAIN_MS);
+          await errorTracker.close();
+        } finally {
+          await pool.end();
+        }
+      })();
+      return closing;
     },
   };
 }
