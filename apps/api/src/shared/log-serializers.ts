@@ -38,7 +38,8 @@ function errorCode(error: Error): string | undefined {
   return typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? code : undefined;
 }
 
-function safeParts(error: unknown, depth = 0): Record<string, unknown> | undefined {
+/** Everything about an error that is safe to log: types, codes, schema names and stack, no message. */
+export function safeParts(error: unknown, depth = 0): Record<string, unknown> | undefined {
   if (!(error instanceof Error) || depth > MAX_DEPTH) return undefined;
   const { severity, schema, table, column, constraint, routine } =
     error instanceof DatabaseError ? error : ({} as Partial<DatabaseError>);

@@ -493,7 +493,7 @@ export function createTenantPortalRouter(
       body.email,
       PORTAL_AUTH_RATE_LIMITS.forgotPassword.perTenantEmail,
     );
-    const res = await deps.requestMemberPasswordReset.execute({
+    const res = deps.requestMemberPasswordReset.execute({
       tenantSlug: params.tenantSlug,
       email: body.email,
     });

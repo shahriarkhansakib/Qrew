@@ -97,6 +97,7 @@ describe('BrevoEmailAdapter', () => {
         MESSAGE,
       );
       await expect(send).rejects.toThrow('Brevo email send failed: HTTP 401 (unauthorized)');
+      await expect(send).rejects.toMatchObject({ code: 'HTTP_401_UNAUTHORIZED' });
       const error = await send.catch((e: Error) => e);
       expect(String(error)).not.toContain('xkeysib-test');
       expect(String(error)).not.toContain('owner@shop.test');

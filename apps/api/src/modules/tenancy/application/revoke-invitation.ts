@@ -41,6 +41,12 @@ export class RevokeInvitationUseCase {
         { tenantId, invitationId: invitation.id },
         tx,
       );
+      if (!revoked) {
+        throw new ConflictError(
+          'INVITATION_NOT_PENDING',
+          'This invitation was just accepted or revoked',
+        );
+      }
 
       await this.auditLog.record(
         {
