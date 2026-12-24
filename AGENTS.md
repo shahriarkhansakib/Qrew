@@ -3,7 +3,7 @@
 ## 1. Scope & Architecture
 Qrew is a multi-tenant B2B office-management SaaS built as a **pnpm + Turborepo modular monolith**:
 - `apps/web` — Next.js 16 frontend + same-origin `/api/[...path]` proxy (and `/t/[tenantSlug]/*` tenant portals).
-- `apps/api` — Hono + Node.js on PostgreSQL 18 + Drizzle ORM. Modules: `authn`, `authz`, `tenancy`, `platform-admin`, `commerce`, `files`, `finances`, `invoices`, `numbering`, `wallets`; see [its guide](apps/api/AGENTS.md).
+- `apps/api` — Hono + Node.js on PostgreSQL 18 + Drizzle ORM. Modules: `authn`, `authz`, `tenancy`, `platform-admin`, `commerce`, `files`, `finances`, `invoices`, `numbering`, `idempotency`, `wallets`; see [its guide](apps/api/AGENTS.md).
 - `packages/contracts` — Pure Zod v4 transport schemas; `packages/config` — shared TS + ESLint boundary rules.
 - `packages/formula` — Pure, dependency-light invoice formula engine (exact decimals, token DAG) shared with wiring; see its `AGENTS.md`.
 - **Current vs. Planned:** `Platform -> Tenant -> Office`, invitations, roles, auditing and module entitlements (what a tenant and an office may use, ADR-0008 and ADR-0011) are built. Subscription plans can be edited but enforce nothing yet. `Department` and billing are planned—do not invent unrequested tables or business workflows.
