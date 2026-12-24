@@ -158,7 +158,7 @@ Create a Blueprint from this repository and fill in:
 | `WEB_PUBLIC_ORIGIN` | `https://<client app domain>` |
 | `BETTER_AUTH_URL` | `https://<client app domain>/api/auth` |
 | `API_INTERNAL_URL` | the service's own URL, `https://<name>.onrender.com` |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional: leave both empty to run without Google sign-in, and show no Google button in the client app. Otherwise a Google OAuth client with redirect URI `<BETTER_AUTH_URL>/callback/google` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional: leave both empty to run without Google sign-in, and show no Google button in the client app. Otherwise a Google OAuth client with redirect URI `<BETTER_AUTH_URL>/callback/google`. An account with two-factor on still gives its code: Google returns it to `/login?twoFactor=required`, so a client app with a Google button must show the code form there |
 | `PUBLIC_SIGN_UP_ENABLED`, `SELF_SERVICE_TENANTS_ENABLED` | `false` (set by `render.yaml`; see [Accounts and shops](#accounts-and-shops)) |
 | `EMAIL_TRANSPORT` | `brevo` (set by `render.yaml`): **Render Free blocks outbound SMTP on ports 25, 465 and 587**, so email goes over Brevo's HTTPS API |
 | `BREVO_API_KEY` | Brevo → SMTP & API → API keys. The sender address (`SMTP_FROM`) must be a verified sender in Brevo |

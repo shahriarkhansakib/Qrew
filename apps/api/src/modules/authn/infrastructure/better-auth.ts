@@ -3,7 +3,6 @@ import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
-import { twoFactor } from 'better-auth/plugins';
 import type { AppDatabase } from '../../../db/client.js';
 import type { EmailMessage, EmailOutboundPort } from '../../../shared/email-port.js';
 import type { AppEnv } from '../../../shared/env.js';
@@ -25,6 +24,7 @@ import {
   authUsers,
   authVerifications,
 } from './schema.js';
+import { twoFactorOnEverySignIn } from './two-factor-gate.js';
 
 export type ResetPasswordEmailFormatter = (input: {
   readonly email: string;
@@ -287,7 +287,7 @@ export function createBetterAuth(deps: CreateBetterAuthDeps) {
       },
     },
     plugins: [
-      twoFactor({
+      twoFactorOnEverySignIn({
         issuer: 'Qrew',
         allowPasswordless: true,
         accountLockout: {
