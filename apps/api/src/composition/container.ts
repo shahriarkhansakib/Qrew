@@ -273,6 +273,7 @@ import { DrizzleExpenseRepository } from '../modules/wallets/infrastructure/expe
 import { DrizzleReceiptRepository } from '../modules/wallets/infrastructure/receipt-repository.js';
 import { DrizzleWalletRepository } from '../modules/wallets/infrastructure/wallet-repository.js';
 import { BackgroundTasks } from '../shared/background-tasks.js';
+import { RemoveOldRecords } from '../shared/data-retention.js';
 import { createEmailPort, type EmailOutboundPort } from '../shared/email-port.js';
 import type { AppEnv } from '../shared/env.js';
 import { createNoopErrorTracker, type ErrorTracker } from '../shared/error-tracker.js';
@@ -284,6 +285,7 @@ import {
   type PrivateObjectStoragePort,
 } from '../shared/object-storage-port.js';
 import { DrizzleOfficeCurrencyRelabelAdapter } from './office-currency-relabel-adapter.js';
+import { DrizzleOldRecordsAdapter } from './old-records-adapter.js';
 
 export interface ContainerOverrides {
   readonly emailPort?: EmailOutboundPort;
@@ -426,6 +428,7 @@ export interface AppContainer {
   readonly updateOrderStatus: UpdateOrderStatusUseCase;
   readonly cancelOrder: CancelOrderUseCase;
   readonly releaseExpiredCodHolds: ReleaseExpiredCodHoldsUseCase;
+  readonly removeOldRecords: RemoveOldRecords;
   readonly ledgerService: LedgerService;
   readonly getClientLedger: GetClientLedgerUseCase;
   readonly recordPayment: RecordPaymentUseCase;
@@ -934,6 +937,8 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     logger,
   });
 
+  const removeOldRecords = new RemoveOldRecords(new DrizzleOldRecordsAdapter(db), logger);
+
   const customerDeps = {
     customers: customerRepo,
     orders: orderRepo,
@@ -1418,6 +1423,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     updateOrderStatus,
     cancelOrder,
     releaseExpiredCodHolds,
+    removeOldRecords,
     ledgerService: ledgerDeps.ledgerService,
     getClientLedger,
     recordPayment,
