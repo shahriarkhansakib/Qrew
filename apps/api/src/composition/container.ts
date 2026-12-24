@@ -139,6 +139,7 @@ import {
   ReorderPaymentMethodsUseCase,
   VoidPaymentUseCase,
 } from '../modules/finances/index.js';
+import { DrizzleIdempotencyRepository, IdempotentWrites } from '../modules/idempotency/index.js';
 import {
   ApplyTemplateUpgradeUseCase,
   CreateInvoiceRevisionUseCase,
@@ -772,12 +773,14 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const updateProductImage = new UpdateProductImageUseCase(imageDeps);
   const deleteProductImage = new DeleteProductImageUseCase(imageDeps);
 
+  const idempotentWrites = new IdempotentWrites(unitOfWork, new DrizzleIdempotencyRepository(db));
   const numberingService = new NumberingService(new DrizzleNumberingCounterRepository(db));
   const filesRepo = new DrizzleFilesRepository(db);
   const walletRepo = new DrizzleWalletRepository(db);
   const expenseRepo = new DrizzleExpenseRepository(db);
   const walletLedger = new WalletLedger(walletRepo);
   const walletDeps = {
+    idempotentWrites,
     access: authorizationEngine,
     wallets: walletRepo,
     ledger: walletLedger,
@@ -882,6 +885,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   };
   const paymentMethodRepo = new DrizzlePaymentMethodRepository(db);
   const ledgerDeps = {
+    idempotentWrites,
     ledger: ledgerRepo,
     ledgerService,
     clients: clientDirectory,
@@ -907,6 +911,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const reorderPaymentMethods = new ReorderPaymentMethodsUseCase(methodDeps);
   const adjustLedger = new AdjustLedgerUseCase(ledgerDeps);
   const orderDeps = {
+    idempotentWrites,
     orders: orderRepo,
     customers: customerRepo,
     stock: stockService,

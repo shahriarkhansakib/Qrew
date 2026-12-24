@@ -15,6 +15,7 @@ import {
 import { openApiDefaultHook } from '../../../shared/openapi.js';
 import { type AuthzEnvVariables, PERMISSIONS } from '../../authz/index.js';
 import type { OfficeDecision } from '../application/decision.js';
+import { toExpenseDto } from '../application/dto.js';
 import type {
   ArchiveExpenseCategoryUseCase,
   CreateExpenseCategoryUseCase,
@@ -25,13 +26,14 @@ import type {
   UpdateExpenseCategoryUseCase,
   VoidExpenseUseCase,
 } from '../application/expenses.js';
-import type { ExpenseCategoryRecord, ExpenseRecord } from '../domain/expenses.js';
+import type { ExpenseCategoryRecord } from '../domain/expenses.js';
 import {
   body,
   CategoryParamsSchema,
   createModuleGuard,
   ExpenseParamsSchema,
   errors,
+  IdempotencyHeadersSchema,
   json,
   OfficeParamsSchema,
   PREFIX,
@@ -80,7 +82,11 @@ const createExpenseRoute = createRoute({
   path: `${PREFIX}/expenses`,
   tags: ['Expenses'],
   summary: 'Record an expense paid from your wallet',
-  request: { params: OfficeParamsSchema, body: body(CreateExpenseRequestSchema) },
+  request: {
+    params: OfficeParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: body(CreateExpenseRequestSchema),
+  },
   responses: { 201: json(ExpenseDtoSchema, 'Expense recorded'), ...errors },
 });
 
@@ -115,14 +121,6 @@ const iso = (date: Date) => date.toISOString();
 
 function toCategoryDto(category: ExpenseCategoryRecord) {
   return { ...category, createdAt: iso(category.createdAt) };
-}
-
-function toExpenseDto(expense: ExpenseRecord) {
-  return {
-    ...expense,
-    voidedAt: expense.voidedAt ? iso(expense.voidedAt) : null,
-    createdAt: iso(expense.createdAt),
-  };
 }
 
 export function createExpenseRouter(
@@ -186,8 +184,12 @@ export function createExpenseRouter(
 
   router.openapi(createExpenseRoute, async (c) => {
     const decision = c.get('authzDecision') as OfficeDecision;
-    const expense = await deps.createExpense.execute({ decision, request: c.req.valid('json') });
-    return c.json(toExpenseDto(expense), 201);
+    const expense = await deps.createExpense.execute({
+      decision,
+      request: c.req.valid('json'),
+      idempotencyKey: c.req.valid('header')['idempotency-key'],
+    });
+    return c.json(expense, 201);
   });
 
   router.openapi(listExpensesRoute, async (c) => {

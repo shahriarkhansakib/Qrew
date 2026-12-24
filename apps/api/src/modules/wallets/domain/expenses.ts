@@ -98,7 +98,7 @@ export interface ExpenseRepositoryPort extends ExpenseTotalsPort {
     },
     tx: TransactionContext,
   ): Promise<ExpenseCategoryRecord | null>;
-  clientExists(office: OfficeRef, clientId: string): Promise<boolean>;
+  clientExists(office: OfficeRef, clientId: string, tx: TransactionContext): Promise<boolean>;
   /** Whether an expense of this office already has the number. */
   isExpenseNumberUsed(office: OfficeRef, number: string, tx: TransactionContext): Promise<boolean>;
   insertExpense(

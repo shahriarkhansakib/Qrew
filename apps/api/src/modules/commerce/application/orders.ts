@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   type CreateOrderRequest,
   formatModuleNumber,
@@ -11,6 +10,7 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError } from '../../../shared/errors.js';
 import { generateId } from '../../../shared/id.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
+import { hashRequest, type IdempotentWrites } from '../../idempotency/index.js';
 import type { NumberingService } from '../../numbering/index.js';
 import type { OfficeModuleConfigReaderPort } from '../../tenancy/index.js';
 import type { OfficeRef, OfficeSettingsRepositoryPort } from '../domain/commerce.js';
@@ -27,7 +27,6 @@ import {
   orderNotFound,
   orderTotals,
   type SaleVariant,
-  type StoredResponse,
 } from '../domain/orders.js';
 import { variantNotFound } from '../domain/products.js';
 import type { OfficeDecision } from './office-modules.js';
@@ -42,6 +41,7 @@ export interface OrderUseCaseDeps {
   readonly moduleConfig: OfficeModuleConfigReaderPort;
   readonly numbering: NumberingService;
   readonly unitOfWork: UnitOfWorkPort;
+  readonly idempotentWrites: IdempotentWrites;
   readonly auditLog: AuditLogPort;
 }
 
@@ -172,23 +172,11 @@ async function lockLines(
   return lines;
 }
 
-function hashRequest(request: unknown): string {
-  return createHash('sha256').update(JSON.stringify(request)).digest('hex');
-}
+/** A response stored before orders had a source or displayNumber was a staff order. */
+type StoredOrder = Omit<OrderDetailDto, 'source' | 'storefrontChannelId' | 'displayNumber'> &
+  Partial<Pick<OrderDetailDto, 'source' | 'storefrontChannelId' | 'displayNumber'>>;
 
-function replayed(earlier: StoredResponse, requestHash: string): OrderDetailDto {
-  if (earlier.requestHash !== requestHash) {
-    throw new ConflictError(
-      'IDEMPOTENCY_KEY_REUSED',
-      'This Idempotency-Key was already used for a different request',
-    );
-  }
-  // A response stored before orders had a source or displayNumber was a staff order.
-  const stored = earlier.responseBody as Omit<
-    OrderDetailDto,
-    'source' | 'storefrontChannelId' | 'displayNumber'
-  > &
-    Partial<Pick<OrderDetailDto, 'source' | 'storefrontChannelId' | 'displayNumber'>>;
+function fromStored(stored: StoredOrder): OrderDetailDto {
   return {
     ...stored,
     displayNumber: stored.displayNumber ?? `#${stored.number}`,
@@ -206,7 +194,6 @@ export class CreateOrderUseCase {
     readonly request: CreateOrderRequest;
   }): Promise<OrderDetailDto> {
     const { decision, idempotencyKey, request } = input;
-    // The parsed body has its keys in schema order, so equal bodies hash equally.
     return this.createOnce(decision, idempotencyKey, hashRequest(request), async () => ({
       request,
     }));
@@ -231,37 +218,25 @@ export class CreateOrderUseCase {
     idempotencyKey: string,
     requestHash: string,
   ): Promise<OrderDetailDto | null> {
-    const earlier = await this.deps.orders.findStoredResponse(office, idempotencyKey);
-    return earlier ? replayed(earlier, requestHash) : null;
+    const stored = await this.deps.idempotentWrites.findReplay<StoredOrder>({
+      office,
+      key: idempotencyKey,
+      requestHash,
+    });
+    return stored && fromStored(stored);
   }
 
-  /**
-   * The key is taken first, inside the same transaction as the order. A retry gets the stored
-   * response; a create that fails rolls the key back, so it can be tried again.
-   */
-  private createOnce(
+  private async createOnce(
     actor: OrderActor,
     idempotencyKey: string,
     requestHash: string,
     prepare: (tx: TransactionContext) => Promise<PreparedOrder>,
   ): Promise<OrderDetailDto> {
-    const { orders } = this.deps;
-
-    return this.deps.unitOfWork.execute(async (tx) => {
-      const earlier = await orders.claimIdempotencyKey(
-        actor.scope,
-        idempotencyKey,
-        requestHash,
-        tx,
-      );
-      if (earlier) {
-        return replayed(earlier, requestHash);
-      }
-
-      const response = toOrderDetailDto(await this.place(actor, await prepare(tx), tx));
-      await orders.saveResponse(actor.scope, idempotencyKey, 201, response, tx);
-      return response;
-    });
+    const stored = await this.deps.idempotentWrites.execute<StoredOrder>(
+      { office: actor.scope, key: idempotencyKey, requestHash },
+      async (tx) => toOrderDetailDto(await this.place(actor, await prepare(tx), tx)),
+    );
+    return fromStored(stored);
   }
 
   private async place(

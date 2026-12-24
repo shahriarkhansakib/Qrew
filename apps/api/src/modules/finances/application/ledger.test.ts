@@ -6,6 +6,7 @@ import {
   AdjustLedgerUseCase,
   GetFinanceSummaryUseCase,
   type LedgerUseCaseDeps,
+  RecordPaymentUseCase,
   VoidPaymentUseCase,
 } from './ledger.js';
 
@@ -27,6 +28,7 @@ function setup(now: Date) {
         amountMinor: 100,
         status: 'recorded',
       }),
+      insertPayment: async (_office: unknown, payment: object) => ({ createdAt: now, ...payment }),
       markPaymentVoided: async () => ({ id: 'p' }),
       summary: async (_office: unknown, month: { from: string; before: string }) => {
         summaryMonth = month;
@@ -36,7 +38,7 @@ function setup(now: Date) {
     ledgerService: {
       post: async (_tx: unknown, _office: unknown, entry: NewLedgerEntry) => {
         posted.push(entry);
-        return { id: 'e', ...entry };
+        return { id: 'e', createdAt: now, ...entry };
       },
     },
     currencies: {
@@ -44,7 +46,14 @@ function setup(now: Date) {
       lockCurrencyForRead: async () => 'BDT',
     },
     clients: { lockClient: async () => ({ id: 'c' }) },
+    methods: { find: async () => ({ id: 'm', name: 'Cash', status: 'active' }) },
+    moduleConfig: { findModuleConfig: async () => null },
+    numbering: { take: async () => ({ number: 'MR-0001' }) },
     unitOfWork: { execute: <T>(fn: (tx: TransactionContext) => Promise<T>) => fn({} as never) },
+    idempotentWrites: {
+      execute: <T>(_once: unknown, write: (tx: TransactionContext) => Promise<T>) =>
+        write({} as never),
+    },
     auditLog: { record: async () => undefined },
     now: () => now,
   } as unknown as LedgerUseCaseDeps;
@@ -88,6 +97,16 @@ describe('server-dated ledger entries use Dhaka office time', () => {
       expect(posted[0]?.occurredOn).toBe('2026-03-10');
     });
 
+    it('accepts a payment dated today in Dhaka just after midnight', async () => {
+      const { deps, posted } = setup(JUST_AFTER_DHAKA_MIDNIGHT);
+      await new RecordPaymentUseCase(deps).execute({
+        decision,
+        clientId: 'c',
+        payment: { amountMinor: 5, methodId: 'm', paidOn: '2026-03-10' },
+      });
+      expect(posted[0]).toMatchObject({ kind: 'payment', occurredOn: '2026-03-10' });
+    });
+
     it('takes "this month" from Dhaka time at a month boundary', async () => {
       // 20:00 UTC on 31 January is already 1 February in Dhaka.
       const { deps, month } = setup(new Date('2026-01-31T20:00:00Z'));
@@ -103,6 +122,18 @@ describe('server-dated ledger entries use Dhaka office time', () => {
   });
 
   describe('error cases', () => {
+    it('rejects a payment dated after today in Dhaka', async () => {
+      const { deps, posted } = setup(JUST_AFTER_DHAKA_MIDNIGHT);
+      await expect(
+        new RecordPaymentUseCase(deps).execute({
+          decision,
+          clientId: 'c',
+          payment: { amountMinor: 5, methodId: 'm', paidOn: '2026-03-11' },
+        }),
+      ).rejects.toMatchObject({ statusCode: 422 });
+      expect(posted).toHaveLength(0);
+    });
+
     it('rejects an adjustment dated after today in Dhaka', async () => {
       const { deps, posted } = setup(JUST_AFTER_DHAKA_MIDNIGHT);
       await expect(

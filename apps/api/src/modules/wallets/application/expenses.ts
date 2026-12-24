@@ -8,6 +8,7 @@ import { ConflictError, ValidationError } from '../../../shared/errors.js';
 import { getTodayDateString } from '../../../shared/timezone.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import { assertFileLinkValid, type FileLookupPort } from '../../files/index.js';
+import { type IdempotentWrites, personalRequest } from '../../idempotency/index.js';
 import {
   categoryNotFound,
   categoryTokenTaken,
@@ -17,6 +18,7 @@ import {
 } from '../domain/expenses.js';
 import type { WalletRepositoryPort } from '../domain/wallets.js';
 import type { ExpenseCategoryActor, OfficeDecision } from './decision.js';
+import { toExpenseDto } from './dto.js';
 import { type NumberDeps, takeNumber } from './numbers.js';
 import {
   findVisibleExpense,
@@ -34,6 +36,7 @@ export interface ExpenseUseCaseDeps extends NumberDeps {
   readonly ledger: WalletLedger;
   readonly files: FileLookupPort;
   readonly unitOfWork: UnitOfWorkPort;
+  readonly idempotentWrites: IdempotentWrites;
   readonly auditLog: AuditLogPort;
 }
 
@@ -181,13 +184,18 @@ export class ArchiveExpenseCategoryUseCase {
 export class CreateExpenseUseCase {
   constructor(private readonly deps: ExpenseUseCaseDeps) {}
 
-  async execute(input: { decision: OfficeDecision; request: CreateExpenseRequest }) {
+  async execute(input: {
+    decision: OfficeDecision;
+    request: CreateExpenseRequest;
+    idempotencyKey?: string;
+  }) {
     const { decision, request } = input;
     const office = decision.scope;
     if (request.walletId) {
       await findVisibleWallet(this.deps, decision, request.walletId);
     }
-    return this.deps.unitOfWork.execute(async (tx) => {
+    const once = personalRequest(decision, 'expense', input.idempotencyKey, request);
+    return this.deps.idempotentWrites.execute(once, async (tx) => {
       const today = getTodayDateString();
       const spentOn = request.spentOn ?? today;
       if (spentOn > today) {
@@ -203,7 +211,10 @@ export class CreateExpenseUseCase {
       if (category.status === 'archived') {
         throw new ConflictError('CATEGORY_ARCHIVED', 'An archived category cannot take expenses');
       }
-      if (request.clientId && !(await this.deps.expenses.clientExists(office, request.clientId))) {
+      if (
+        request.clientId &&
+        !(await this.deps.expenses.clientExists(office, request.clientId, tx))
+      ) {
         throw new ValidationError('Request validation failed', [
           { field: 'clientId', message: 'Client not found', code: 'client_not_found' },
         ]);
@@ -259,7 +270,7 @@ export class CreateExpenseUseCase {
         },
         tx,
       );
-      return expense;
+      return toExpenseDto(expense);
     });
   }
 }
