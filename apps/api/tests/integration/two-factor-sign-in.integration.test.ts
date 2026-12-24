@@ -1,3 +1,4 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -5,7 +6,10 @@ import {
   authSessions,
   authUsers,
 } from '../../src/modules/authn/infrastructure/schema.js';
-import { TWO_FACTOR_RETURN_PATH } from '../../src/modules/authn/infrastructure/two-factor-gate.js';
+import {
+  needsTwoFactorStep,
+  TWO_FACTOR_RETURN_PATH,
+} from '../../src/modules/authn/infrastructure/two-factor-gate.js';
 import { generateId } from '../../src/shared/id.js';
 import {
   createTestHarness,
@@ -16,6 +20,56 @@ import {
 import { generateTotpCodeFromUri } from '../helpers/totp.js';
 
 const PASSWORD = 'StrongPassword#2026!';
+
+/**
+ * Every route of the installed auth library: what it does about a session. A route missing here
+ * fails the test below, so a library update that adds a way in gets looked at.
+ */
+const AUTH_ROUTES = {
+  opensSession: ['/callback/:id', '/sign-in/email', '/sign-in/social', '/verify-email'],
+  /** Opens one only after a session or a code was already given. */
+  opensSessionAfterProof: [
+    '/change-password',
+    '/two-factor/disable',
+    '/two-factor/enable',
+    '/two-factor/verify-backup-code',
+    '/two-factor/verify-otp',
+    '/two-factor/verify-totp',
+  ],
+  /** Opens none here: an account must verify its email first. */
+  opensNone: [
+    '/account-info',
+    '/change-email',
+    '/delete-user',
+    '/delete-user/callback',
+    '/error',
+    '/get-access-token',
+    '/get-session',
+    '/link-social',
+    '/list-accounts',
+    '/list-sessions',
+    '/ok',
+    '/refresh-token',
+    '/request-password-reset',
+    '/reset-password',
+    '/reset-password/:token',
+    '/revoke-other-sessions',
+    '/revoke-session',
+    '/revoke-sessions',
+    '/send-verification-email',
+    '/sign-out',
+    '/sign-up/email',
+    '/two-factor/generate-backup-codes',
+    '/two-factor/get-totp-uri',
+    '/two-factor/send-otp',
+    '/unlink-account',
+    '/update-session',
+    '/update-user',
+    '/verify-password',
+  ],
+} as const;
+
+const googleKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
 interface Account {
   readonly id: string;
@@ -100,6 +154,7 @@ describe('Two-factor on every sign-in method', () => {
 
   function idTokenFor(email: string): string {
     const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const now = Math.floor(Date.now() / 1000);
     const claims = {
       sub: `google-${email}`,
       email,
@@ -107,9 +162,12 @@ describe('Two-factor on every sign-in method', () => {
       name: 'Two Factor',
       aud: harness.env.GOOGLE_CLIENT_ID,
       iss: 'https://accounts.google.com',
-      exp: Math.floor(Date.now() / 1000) + 3600,
+      iat: now,
+      exp: now + 3600,
     };
-    return `${part({ alg: 'none' })}.${part(claims)}.signature`;
+    const unsigned = `${part({ alg: 'RS256', kid: 'test' })}.${part(claims)}`;
+    const signature = sign('sha256', Buffer.from(unsigned), googleKey.privateKey);
+    return `${unsigned}.${signature.toString('base64url')}`;
   }
 
   /** Runs the whole Google redirect against a stubbed token endpoint. */
@@ -134,6 +192,24 @@ describe('Two-factor on every sign-in method', () => {
     const res = await request(jar, `/api/auth/callback/google?code=code&state=${state}`);
     vi.unstubAllGlobals();
     return { jar, status: res.status, location: res.headers.get('location') };
+  }
+
+  /** Signs in with an id token the app already has, checked against stubbed Google keys. */
+  async function signInWithGoogleIdToken(email: string) {
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.startsWith('https://www.googleapis.com/oauth2/v3/certs')) {
+        throw new Error(`Unexpected request to ${url}`);
+      }
+      const jwk = googleKey.publicKey.export({ format: 'jwk' });
+      return Response.json({ keys: [{ ...jwk, kid: 'test', alg: 'RS256', use: 'sig' }] });
+    });
+    const jar = new TestCookieJar();
+    const res = await request(jar, '/api/auth/sign-in/social', {
+      body: { provider: 'google', idToken: { token: idTokenFor(email) } },
+    });
+    vi.unstubAllGlobals();
+    return { jar, status: res.status, body: (await res.json()) as Record<string, unknown> };
   }
 
   async function sessionsOf(account: Account): Promise<number> {
@@ -204,6 +280,47 @@ describe('Two-factor on every sign-in method', () => {
         body: { code: generateTotpCodeFromUri(totpURI) },
       });
       expect((await request(jar, '/api/v1/platform/summary')).status).toBe(200);
+    });
+
+    it('asks a tenant owner for the code before any tenant route answers', async () => {
+      const account = await createAccount('tenant-owner@qrew.test');
+      const { authzRepo, tenancyRepo } = harness.container;
+      const roles = await authzRepo.ensureSystemRolesSeeded();
+      const tenant = await tenancyRepo.insertTenant({ name: 'Owned', slug: 'owned' });
+      await tenancyRepo.insertMembership({
+        tenantId: tenant.id,
+        userId: account.id as never,
+        email: account.email,
+        name: 'Tenant Owner',
+        roleId: roles.tenant_owner,
+        status: 'active',
+      });
+      const { totpURI } = await enableTwoFactor(account, { password: PASSWORD });
+      const summary = `/api/v1/tenants/${tenant.id}/summary`;
+
+      const { jar } = await signInWithGoogle(account.email);
+      await expectNoAccess(account, jar);
+      expect((await request(jar, summary)).status).toBe(401);
+      await request(jar, '/api/auth/two-factor/verify-totp', {
+        body: { code: generateTotpCodeFromUri(totpURI) },
+      });
+      expect((await request(jar, summary)).status).toBe(200);
+    });
+
+    it('asks for the code after a Google id token', async () => {
+      const account = await createAccount('id-token@qrew.test');
+      const plain = await signInWithGoogleIdToken(account.email);
+      expect(plain.status).toBe(200);
+      expect((await request(plain.jar, '/api/v1/me')).status).toBe(200);
+
+      const { totpURI } = await enableTwoFactor(account, { password: PASSWORD });
+      const { jar, body } = await signInWithGoogleIdToken(account.email);
+      expect(body.twoFactorRedirect).toBe(true);
+      await expectNoAccess(account, jar);
+      await request(jar, '/api/auth/two-factor/verify-totp', {
+        body: { code: generateTotpCodeFromUri(totpURI) },
+      });
+      expect((await request(jar, '/api/v1/me')).status).toBe(200);
     });
 
     it('asks for the code after an email verification link', async () => {
@@ -287,6 +404,36 @@ describe('Two-factor on every sign-in method', () => {
       });
       expect(res.status).toBe(401);
       await expectNoAccess(account, jar);
+    });
+
+    it('gives no session for an expired code', async () => {
+      const account = await createAccount('expired@qrew.test');
+      const { totpURI } = await enableTwoFactor(account, { password: PASSWORD });
+      const { jar } = await signInWithGoogle(account.email);
+      const res = await request(jar, '/api/auth/two-factor/verify-totp', {
+        body: { code: generateTotpCodeFromUri(totpURI, Date.now() - 10 * 60 * 1000) },
+      });
+      expect(res.status).toBe(401);
+      await expectNoAccess(account, jar);
+    });
+
+    it('knows every route of the auth library, and asks on each that opens a session', () => {
+      const routes = Object.values(harness.container.auth.api)
+        .map((endpoint) => (endpoint as { path?: string }).path)
+        .filter((path) => path !== undefined);
+      expect(routes.sort()).toEqual(Object.values(AUTH_ROUTES).flat().sort());
+
+      const session = { token: 'just-opened' };
+      const asked = routes.filter((path) =>
+        needsTwoFactorStep({
+          path,
+          context: { newSession: { session, user: { twoFactorEnabled: true } } },
+        }),
+      );
+      expect(asked).toEqual(expect.arrayContaining([...AUTH_ROUTES.opensSession]));
+      for (const path of AUTH_ROUTES.opensNone.filter((p) => !p.startsWith('/two-factor/'))) {
+        expect(asked, path).toContain(path);
+      }
     });
 
     it('gives no session when the challenge cookie is missing', async () => {

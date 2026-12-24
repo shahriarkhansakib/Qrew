@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 
-/** The code an authenticator app shows now for the `totpURI` that enabling two-factor returns. */
-export function generateTotpCodeFromUri(totpUri: string): string {
+/** The code an authenticator app shows at `at` for the `totpURI` that enabling two-factor returns. */
+export function generateTotpCodeFromUri(totpUri: string, at = Date.now()): string {
   const url = new URL(totpUri);
   const secretBase32 = url.searchParams.get('secret');
   if (!secretBase32) {
@@ -18,7 +18,7 @@ export function generateTotpCodeFromUri(totpUri: string): string {
     bytes.push(Number.parseInt(bits.slice(i, i + 8), 2));
   }
   const key = Buffer.from(bytes);
-  const counter = Math.floor(Date.now() / 1000 / 30);
+  const counter = Math.floor(at / 1000 / 30);
   const msg = Buffer.alloc(8);
   msg.writeBigUInt64BE(BigInt(counter));
   const hmac = createHmac('sha1', key).update(msg).digest();
