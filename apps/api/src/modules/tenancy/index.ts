@@ -45,13 +45,17 @@ export {
   VerifyMemberTwoFactorUseCase,
 } from './application/member-auth.js';
 export {
+  GetClientOfficeConfigSectionsUseCase,
   GetEffectiveOfficeLabelsUseCase,
   GetOfficeModuleConfigUseCase,
   GetPlatformOfficeModuleConfigUseCase,
+  GetPlatformOfficeModuleSectionSwitchesUseCase,
   GetTenantInterfaceLabelsUseCase,
   GetTenantLabelsUseCase,
+  OfficeSectionAccessService,
   UpdateOfficeModuleConfigUseCase,
   UpdatePlatformOfficeModuleConfigUseCase,
+  UpdatePlatformOfficeModuleSectionSwitchesUseCase,
   UpdateTenantLabelsUseCase,
 } from './application/module-config.js';
 export {
@@ -81,6 +85,8 @@ export type {
   ModuleConfigRepositoryPort,
   OfficeModuleConfigEntry,
   OfficeModuleConfigReaderPort,
+  OfficeModuleSectionSwitchEntry,
+  OfficeSectionAccessPort,
   TenantLabelsRecord,
 } from './domain/module-config.js';
 export { validateModuleTransition } from './domain/module-dependencies.js';

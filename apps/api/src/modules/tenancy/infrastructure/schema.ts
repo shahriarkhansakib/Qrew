@@ -419,6 +419,36 @@ export const officeModuleConfigs = pgTable(
   ],
 );
 
+/** Per-office, per-module "client can change this" section switches. No row means all off. */
+export const officeModuleSectionSwitches = pgTable(
+  'office_module_section_switches',
+  {
+    tenantId: uuid('tenant_id').notNull(),
+    officeId: uuid('office_id').notNull(),
+    moduleKey: text('module_key').notNull(),
+    sections: jsonb('sections').$type<Record<string, boolean>>().notNull().default({}),
+    version: integer('version').notNull().default(1),
+    /** Platform user id; no FK so switch history survives user deletion. */
+    updatedBy: uuid('updated_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'office_module_section_switches_pk', columns: [t.officeId, t.moduleKey] }),
+    foreignKey({
+      name: 'office_module_section_switches_grant_fk',
+      columns: [t.tenantId, t.officeId, t.moduleKey],
+      foreignColumns: [
+        officeModuleGrants.tenantId,
+        officeModuleGrants.officeId,
+        officeModuleGrants.moduleKey,
+      ],
+    }).onDelete('cascade'),
+    index('office_module_section_switches_tenant_office_idx').on(t.tenantId, t.officeId),
+    check('office_module_section_switches_version_check', sql`${t.version} >= 1`),
+  ],
+);
+
 export const tenantLabels = pgTable(
   'tenant_labels',
   {

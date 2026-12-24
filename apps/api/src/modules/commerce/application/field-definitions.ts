@@ -8,7 +8,7 @@ import type { AuditLogPort } from '../../../shared/audit.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors.js';
 import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type { AuthorizationEnginePort } from '../../authz/index.js';
-import type { OfficeModuleRepositoryPort } from '../../tenancy/index.js';
+import type { OfficeModuleRepositoryPort, OfficeSectionAccessPort } from '../../tenancy/index.js';
 import type {
   FieldDefinitionRecord,
   FieldDefinitionRepositoryPort,
@@ -60,14 +60,17 @@ async function assertPlatformOfficeExists(
 
 type ModuleAccess = Pick<AuthorizationEnginePort, 'assertModuleUsable'>;
 
-/** One permission covers every entity, so the entity's module is checked here, for office actors. */
+/** One permission covers every entity, so the entity's module and section are checked here, for office actors. */
 async function assertEntityModuleUsable(
   actor: FieldDefinitionActor,
   access: ModuleAccess,
   entity: CustomFieldEntity,
+  sectionAccess?: OfficeSectionAccessPort,
 ): Promise<void> {
   if (actorScopeType(actor) === 'office') {
-    await access.assertModuleUsable(actor.scope, CUSTOM_FIELD_ENTITY_MODULES[entity]);
+    const moduleKey = CUSTOM_FIELD_ENTITY_MODULES[entity];
+    await access.assertModuleUsable(actor.scope, moduleKey);
+    await sectionAccess?.assertSectionEditable(actor.scope, moduleKey, 'custom_fields');
   }
 }
 
@@ -126,6 +129,7 @@ export class CreateFieldDefinitionUseCase {
     private readonly auditLog: AuditLogPort,
     private readonly access: ModuleAccess,
     private readonly modules?: Pick<OfficeModuleRepositoryPort, 'findOfficeModuleConfig'>,
+    private readonly sectionAccess?: OfficeSectionAccessPort,
   ) {}
 
   async execute(input: {
@@ -136,7 +140,7 @@ export class CreateFieldDefinitionUseCase {
     const options = definition.options ?? [];
     assertOptionsMatchType(definition.type, options);
 
-    await assertEntityModuleUsable(decision, this.access, definition.entity);
+    await assertEntityModuleUsable(decision, this.access, definition.entity, this.sectionAccess);
 
     return this.unitOfWork.execute(async (tx) => {
       await assertPlatformOfficeExists(decision, this.modules, tx);
@@ -161,10 +165,11 @@ async function assertFieldModuleUsable(
   access: ModuleAccess,
   fields: FieldDefinitionRepositoryPort,
   fieldId: string,
+  sectionAccess?: OfficeSectionAccessPort,
 ): Promise<void> {
   const field = await fields.findById(decision.scope, fieldId);
   if (field) {
-    await assertEntityModuleUsable(decision, access, field.entity);
+    await assertEntityModuleUsable(decision, access, field.entity, sectionAccess);
   }
 }
 
@@ -175,6 +180,7 @@ export class UpdateFieldDefinitionUseCase {
     private readonly auditLog: AuditLogPort,
     private readonly access: ModuleAccess,
     private readonly modules?: Pick<OfficeModuleRepositoryPort, 'findOfficeModuleConfig'>,
+    private readonly sectionAccess?: OfficeSectionAccessPort,
   ) {}
 
   /** Never rewrites stored record values: new rules apply to new writes only. */
@@ -185,7 +191,7 @@ export class UpdateFieldDefinitionUseCase {
   }): Promise<FieldDefinitionRecord> {
     const { decision, fieldId, changes } = input;
 
-    await assertFieldModuleUsable(decision, this.access, this.fields, fieldId);
+    await assertFieldModuleUsable(decision, this.access, this.fields, fieldId, this.sectionAccess);
 
     return this.unitOfWork.execute(async (tx) => {
       await assertPlatformOfficeExists(decision, this.modules, tx);
@@ -214,6 +220,7 @@ export class RetireFieldDefinitionUseCase {
     private readonly auditLog: AuditLogPort,
     private readonly access: ModuleAccess,
     private readonly modules?: Pick<OfficeModuleRepositoryPort, 'findOfficeModuleConfig'>,
+    private readonly sectionAccess?: OfficeSectionAccessPort,
   ) {}
 
   /** Idempotent. The row and any stored record values are kept. */
@@ -223,7 +230,7 @@ export class RetireFieldDefinitionUseCase {
   }): Promise<FieldDefinitionRecord> {
     const { decision, fieldId } = input;
 
-    await assertFieldModuleUsable(decision, this.access, this.fields, fieldId);
+    await assertFieldModuleUsable(decision, this.access, this.fields, fieldId, this.sectionAccess);
 
     return this.unitOfWork.execute(async (tx) => {
       await assertPlatformOfficeExists(decision, this.modules, tx);

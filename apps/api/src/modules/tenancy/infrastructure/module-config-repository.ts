@@ -1,4 +1,4 @@
-import type { OfficeModuleKey } from '@qrew/contracts';
+import type { ModuleSectionKey, OfficeModuleKey } from '@qrew/contracts';
 import { and, asc, eq } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import { ConflictError } from '../../../shared/errors.js';
@@ -7,10 +7,11 @@ import { asOfficeId, asTenantId, type TenantId } from '../../authz/index.js';
 import type {
   ModuleConfigRepositoryPort,
   OfficeModuleConfigEntry,
+  OfficeModuleSectionSwitchEntry,
   TenantLabelsRecord,
 } from '../domain/module-config.js';
 import type { OfficeModuleRef } from '../domain/office-modules.js';
-import { officeModuleConfigs, tenantLabels } from './schema.js';
+import { officeModuleConfigs, officeModuleSectionSwitches, tenantLabels } from './schema.js';
 
 function toConfigEntry(row: typeof officeModuleConfigs.$inferSelect): OfficeModuleConfigEntry {
   return {
@@ -18,6 +19,20 @@ function toConfigEntry(row: typeof officeModuleConfigs.$inferSelect): OfficeModu
     officeId: asOfficeId(row.officeId),
     moduleKey: row.moduleKey as OfficeModuleKey,
     config: row.config,
+    version: row.version,
+    updatedAt: row.updatedAt,
+    updatedBy: row.updatedBy,
+  };
+}
+
+function toSectionSwitchEntry(
+  row: typeof officeModuleSectionSwitches.$inferSelect,
+): OfficeModuleSectionSwitchEntry {
+  return {
+    tenantId: asTenantId(row.tenantId),
+    officeId: asOfficeId(row.officeId),
+    moduleKey: row.moduleKey as OfficeModuleKey,
+    sections: row.sections as Partial<Record<ModuleSectionKey, boolean>>,
     version: row.version,
     updatedAt: row.updatedAt,
     updatedBy: row.updatedBy,
@@ -140,6 +155,101 @@ export class DrizzleModuleConfigRepository implements ModuleConfigRepositoryPort
       throw versionConflict(existing?.version ?? 0);
     }
     return toConfigEntry(updated);
+  }
+
+  async findSectionSwitches(
+    office: OfficeModuleRef,
+    moduleKey: OfficeModuleKey,
+    tx?: TransactionContext,
+  ): Promise<OfficeModuleSectionSwitchEntry | null> {
+    const [row] = await resolveDbExecutor(this.db, tx)
+      .select()
+      .from(officeModuleSectionSwitches)
+      .where(
+        and(
+          eq(officeModuleSectionSwitches.tenantId, office.tenantId),
+          eq(officeModuleSectionSwitches.officeId, office.officeId),
+          eq(officeModuleSectionSwitches.moduleKey, moduleKey),
+        ),
+      )
+      .limit(1);
+    return row ? toSectionSwitchEntry(row) : null;
+  }
+
+  async listSectionSwitches(
+    office: OfficeModuleRef,
+    tx?: TransactionContext,
+  ): Promise<readonly OfficeModuleSectionSwitchEntry[]> {
+    const rows = await resolveDbExecutor(this.db, tx)
+      .select()
+      .from(officeModuleSectionSwitches)
+      .where(
+        and(
+          eq(officeModuleSectionSwitches.tenantId, office.tenantId),
+          eq(officeModuleSectionSwitches.officeId, office.officeId),
+        ),
+      )
+      .orderBy(asc(officeModuleSectionSwitches.moduleKey));
+    return rows.map(toSectionSwitchEntry);
+  }
+
+  async upsertSectionSwitches(
+    input: OfficeModuleRef & {
+      readonly moduleKey: OfficeModuleKey;
+      readonly expectedVersion: number;
+      readonly sections: Partial<Record<ModuleSectionKey, boolean>>;
+      readonly updatedBy: string | null;
+    },
+    tx: TransactionContext,
+  ): Promise<OfficeModuleSectionSwitchEntry> {
+    const executor = resolveDbExecutor(this.db, tx);
+    const now = new Date();
+
+    if (input.expectedVersion === 0) {
+      const [inserted] = await executor
+        .insert(officeModuleSectionSwitches)
+        .values({
+          tenantId: input.tenantId,
+          officeId: input.officeId,
+          moduleKey: input.moduleKey,
+          sections: input.sections,
+          version: 1,
+          updatedBy: input.updatedBy,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (inserted) {
+        return toSectionSwitchEntry(inserted);
+      }
+      const existing = await this.findSectionSwitches(input, input.moduleKey, tx);
+      throw versionConflict(existing?.version ?? 1);
+    }
+
+    const [updated] = await executor
+      .update(officeModuleSectionSwitches)
+      .set({
+        sections: input.sections,
+        version: input.expectedVersion + 1,
+        updatedBy: input.updatedBy,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(officeModuleSectionSwitches.tenantId, input.tenantId),
+          eq(officeModuleSectionSwitches.officeId, input.officeId),
+          eq(officeModuleSectionSwitches.moduleKey, input.moduleKey),
+          eq(officeModuleSectionSwitches.version, input.expectedVersion),
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      const existing = await this.findSectionSwitches(input, input.moduleKey, tx);
+      throw versionConflict(existing?.version ?? 0);
+    }
+    return toSectionSwitchEntry(updated);
   }
 
   async findTenantLabels(

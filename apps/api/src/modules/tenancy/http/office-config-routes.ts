@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import {
   ApiErrorSchema,
+  ClientOfficeConfigSectionsDtoSchema,
   EffectiveOfficeLabelsDtoSchema,
   OfficeModuleConfigDtoSchema,
   OfficeModuleKeySchema,
@@ -21,6 +22,7 @@ import {
   PERMISSIONS,
 } from '../../authz/index.js';
 import type {
+  GetClientOfficeConfigSectionsUseCase,
   GetEffectiveOfficeLabelsUseCase,
   GetOfficeModuleConfigUseCase,
   GetTenantInterfaceLabelsUseCase,
@@ -116,6 +118,25 @@ const updateOfficeModuleConfigRoute = createRoute({
   },
 });
 
+const getClientOfficeConfigSectionsRoute = createRoute({
+  method: 'get',
+  path: '/api/v1/tenants/{tenantId}/offices/{officeId}/config/sections',
+  tags: ['Office Config'],
+  summary: 'Read which setup sections the client may edit in this office',
+  request: { params: OfficeParamsSchema },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: ClientOfficeConfigSectionsDtoSchema } },
+      description: 'Client-editable setup sections per enabled module',
+    },
+    401: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'Unauthorized',
+    },
+    403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
+  },
+});
+
 const getEffectiveOfficeLabelsRoute = createRoute({
   method: 'get',
   path: '/api/v1/tenants/{tenantId}/offices/{officeId}/labels',
@@ -143,6 +164,7 @@ export interface OfficeConfigRouterDeps {
   readonly updateOfficeModuleConfig: UpdateOfficeModuleConfigUseCase;
   readonly getEffectiveOfficeLabels: GetEffectiveOfficeLabelsUseCase;
   readonly getTenantInterfaceLabels: GetTenantInterfaceLabelsUseCase;
+  readonly getClientOfficeConfigSections: GetClientOfficeConfigSectionsUseCase;
 }
 
 export function createOfficeConfigRouter(
@@ -175,6 +197,13 @@ export function createOfficeConfigRouter(
     '/api/v1/tenants/:tenantId/offices/:officeId/modules/:moduleKey/config',
     guardOfficeSettings,
   );
+  router.use('/api/v1/tenants/:tenantId/offices/:officeId/config/sections', async (c, next) => {
+    const parsed = OfficeParamsSchema.safeParse(c.req.param());
+    if (!parsed.success) return next();
+    return createRequireActorForTenantMiddleware(deps.actorSessionResolver, () =>
+      asTenantId(parsed.data.tenantId),
+    )(c, next);
+  });
   router.use('/api/v1/tenants/:tenantId/offices/:officeId/labels', async (c, next) => {
     const parsed = OfficeParamsSchema.safeParse(c.req.param());
     if (!parsed.success) return next();
@@ -207,6 +236,19 @@ export function createOfficeConfigRouter(
         moduleKey,
         expectedVersion: body.expectedVersion,
         config: body.config,
+      }),
+      200,
+    );
+  });
+
+  router.openapi(getClientOfficeConfigSectionsRoute, async (c) => {
+    const actor = c.get('actor');
+    const { tenantId, officeId } = c.req.valid('param');
+    return c.json(
+      await deps.getClientOfficeConfigSections.execute({
+        actor,
+        tenantId: asTenantId(tenantId),
+        officeId: asOfficeId(officeId),
       }),
       200,
     );

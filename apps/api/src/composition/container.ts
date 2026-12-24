@@ -198,10 +198,12 @@ import {
   DetachMemberCustomRoleUseCase,
   DetachOfficeMemberCustomRoleUseCase,
   type DomainProbePort,
+  GetClientOfficeConfigSectionsUseCase,
   GetEffectiveOfficeLabelsUseCase,
   GetOfficeDetailUseCase,
   GetOfficeModuleConfigUseCase,
   GetPlatformOfficeModuleConfigUseCase,
+  GetPlatformOfficeModuleSectionSwitchesUseCase,
   GetPlatformOfficeModulesUseCase,
   GetPlatformTenantModulesUseCase,
   GetTenantInterfaceLabelsUseCase,
@@ -217,6 +219,8 @@ import {
   ListUserTenantsUseCase,
   MemberLoginUseCase,
   MemberLogoutUseCase,
+  type OfficeSectionAccessPort,
+  OfficeSectionAccessService,
   PreviewTenantInvitationUseCase,
   RequestMemberPasswordResetUseCase,
   ResetMemberPasswordUseCase,
@@ -231,6 +235,7 @@ import {
   UpdateOfficeModuleConfigUseCase,
   UpdateOfficeUseCase,
   UpdatePlatformOfficeModuleConfigUseCase,
+  UpdatePlatformOfficeModuleSectionSwitchesUseCase,
   UpdatePlatformOfficeModulesUseCase,
   UpdatePlatformTenantModulesUseCase,
   UpdateTenantLabelsUseCase,
@@ -291,6 +296,8 @@ export interface ContainerOverrides {
   /** `null` runs without private storage, as an unset `R2_PRIVATE_BUCKET` does. */
   readonly privateStorage?: PrivateObjectStoragePort | null;
   readonly enableRateLimit?: boolean;
+  /** Tests only: defaults to true in production; test-harness disables unless testing section switches. */
+  readonly enforceSectionSwitches?: boolean;
   /** Tests only: injectable clock for in-memory rate limiters. */
   readonly rateLimitNow?: () => number;
   readonly defaultRequirePlatformMfa?: boolean;
@@ -389,6 +396,7 @@ export interface AppContainer {
   readonly detachOfficeCustomRole: DetachOfficeMemberCustomRoleUseCase;
   readonly officeModuleRepo: DrizzleOfficeModuleRepository;
   readonly moduleConfigRepo: DrizzleModuleConfigRepository;
+  readonly sectionAccess: OfficeSectionAccessPort;
   readonly numbering: NumberingService;
   readonly getPlatformTenantModules: GetPlatformTenantModulesUseCase;
   readonly updatePlatformTenantModules: UpdatePlatformTenantModulesUseCase;
@@ -398,6 +406,9 @@ export interface AppContainer {
   readonly updateOfficeModuleConfig: UpdateOfficeModuleConfigUseCase;
   readonly getPlatformOfficeModuleConfig: GetPlatformOfficeModuleConfigUseCase;
   readonly updatePlatformOfficeModuleConfig: UpdatePlatformOfficeModuleConfigUseCase;
+  readonly getPlatformOfficeModuleSectionSwitches: GetPlatformOfficeModuleSectionSwitchesUseCase;
+  readonly updatePlatformOfficeModuleSectionSwitches: UpdatePlatformOfficeModuleSectionSwitchesUseCase;
+  readonly getClientOfficeConfigSections: GetClientOfficeConfigSectionsUseCase;
   readonly getTenantLabels: GetTenantLabelsUseCase;
   readonly updateTenantLabels: UpdateTenantLabelsUseCase;
   readonly getEffectiveOfficeLabels: GetEffectiveOfficeLabelsUseCase;
@@ -664,6 +675,11 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     auditLog,
   );
+  const sectionAccess = new OfficeSectionAccessService(
+    officeModuleRepo,
+    moduleConfigRepo,
+    overrides.enforceSectionSwitches ?? true,
+  );
   const getOfficeModuleConfig = new GetOfficeModuleConfigUseCase(
     officeModuleRepo,
     moduleConfigRepo,
@@ -671,6 +687,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const updateOfficeModuleConfig = new UpdateOfficeModuleConfigUseCase(
     officeModuleRepo,
     moduleConfigRepo,
+    sectionAccess,
     unitOfWork,
     auditLog,
   );
@@ -683,6 +700,23 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     moduleConfigRepo,
     unitOfWork,
     auditLog,
+  );
+  const getPlatformOfficeModuleSectionSwitches = new GetPlatformOfficeModuleSectionSwitchesUseCase(
+    officeModuleRepo,
+    moduleConfigRepo,
+  );
+  const updatePlatformOfficeModuleSectionSwitches =
+    new UpdatePlatformOfficeModuleSectionSwitchesUseCase(
+      officeModuleRepo,
+      moduleConfigRepo,
+      unitOfWork,
+      auditLog,
+    );
+  const getClientOfficeConfigSections = new GetClientOfficeConfigSectionsUseCase(
+    officeModuleRepo,
+    moduleConfigRepo,
+    tenancyRepo,
+    authorizationEngine,
   );
   const getTenantLabels = new GetTenantLabelsUseCase(officeModuleRepo, moduleConfigRepo);
   const updateTenantLabels = new UpdateTenantLabelsUseCase(
@@ -720,6 +754,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     auditLog,
     authorizationEngine,
     officeModuleRepo,
+    sectionAccess,
   );
   const updateFieldDefinition = new UpdateFieldDefinitionUseCase(
     fieldDefinitionRepo,
@@ -727,6 +762,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     auditLog,
     authorizationEngine,
     officeModuleRepo,
+    sectionAccess,
   );
   const retireFieldDefinition = new RetireFieldDefinitionUseCase(
     fieldDefinitionRepo,
@@ -734,6 +770,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     auditLog,
     authorizationEngine,
     officeModuleRepo,
+    sectionAccess,
   );
 
   const productRepo = new DrizzleProductRepository(db);
@@ -1373,6 +1410,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     detachOfficeCustomRole,
     officeModuleRepo,
     moduleConfigRepo,
+    sectionAccess,
     numbering: numberingService,
     getPlatformTenantModules,
     updatePlatformTenantModules,
@@ -1382,6 +1420,9 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     updateOfficeModuleConfig,
     getPlatformOfficeModuleConfig,
     updatePlatformOfficeModuleConfig,
+    getPlatformOfficeModuleSectionSwitches,
+    updatePlatformOfficeModuleSectionSwitches,
+    getClientOfficeConfigSections,
     getTenantLabels,
     updateTenantLabels,
     getEffectiveOfficeLabels,

@@ -14,6 +14,7 @@ import {
 } from '@qrew/contracts';
 import { openApiDefaultHook } from '../../../shared/openapi.js';
 import { type AuthzEnvVariables, PERMISSIONS } from '../../authz/index.js';
+import type { OfficeSectionAccessPort } from '../../tenancy/index.js';
 import type { OfficeDecision } from '../application/decision.js';
 import type {
   ArchiveExpenseCategoryUseCase,
@@ -127,6 +128,7 @@ function toExpenseDto(expense: ExpenseRecord) {
 
 export function createExpenseRouter(
   deps: WalletGuardDeps & {
+    readonly sectionAccess: OfficeSectionAccessPort;
     readonly createCategory: CreateExpenseCategoryUseCase;
     readonly listCategories: ListExpenseCategoriesUseCase;
     readonly updateCategory: UpdateExpenseCategoryUseCase;
@@ -142,14 +144,27 @@ export function createExpenseRouter(
   });
   const guard = createModuleGuard(router, deps);
 
+  const guardCategorySection = (method: 'POST' | 'PATCH', path: string) => {
+    router.on(method, `/api/v1/tenants/:tenantId/offices/:officeId${path}`, async (c, next) => {
+      const decision = c.get('authzDecision') as OfficeDecision | undefined;
+      if (decision) {
+        await deps.sectionAccess.assertSectionEditable(decision.scope, 'expenses', 'categories');
+      }
+      return next();
+    });
+  };
+
   guard('POST', '/expense-categories', PERMISSIONS.OFFICE_EXPENSE_CATEGORY_MANAGE);
+  guardCategorySection('POST', '/expense-categories');
   guard('GET', '/expense-categories', PERMISSIONS.OFFICE_EXPENSE_CATEGORY_READ);
   guard('PATCH', '/expense-categories/:categoryId', PERMISSIONS.OFFICE_EXPENSE_CATEGORY_MANAGE);
+  guardCategorySection('PATCH', '/expense-categories/:categoryId');
   guard(
     'POST',
     '/expense-categories/:categoryId/archive',
     PERMISSIONS.OFFICE_EXPENSE_CATEGORY_MANAGE,
   );
+  guardCategorySection('POST', '/expense-categories/:categoryId/archive');
   guard('POST', '/expenses', PERMISSIONS.OFFICE_EXPENSE_CREATE);
   guard('GET', '/expenses', PERMISSIONS.OFFICE_EXPENSE_READ);
   guard('GET', '/expenses/totals', PERMISSIONS.OFFICE_EXPENSE_READ);
