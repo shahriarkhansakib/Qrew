@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { AuditLogPort } from '../../../shared/audit.js';
+import { describeFailure } from '../../../shared/background-tasks.js';
 import type { EmailOutboundPort } from '../../../shared/email-port.js';
-import { ConflictError, ForbiddenError, NotFoundError } from '../../../shared/errors.js';
+import { AppError, ConflictError, ForbiddenError, NotFoundError } from '../../../shared/errors.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type {
   AuthorizationDecision,
@@ -11,7 +12,11 @@ import type {
   TenantId,
   TenantScopeMembershipLookupPort,
 } from '../../authz/index.js';
-import type { TenancyRepositoryPort, TenantInvitationEntity } from '../domain/tenancy.js';
+import {
+  invitationAlreadyPending,
+  type TenancyRepositoryPort,
+  type TenantInvitationEntity,
+} from '../domain/tenancy.js';
 import {
   assertActorCanDelegateOfficeRole,
   assertActorCanDelegateTenantRole,
@@ -175,10 +180,7 @@ export class CreateInvitationUseCase {
         tx,
       );
       if (pending && pending.expiresAt.getTime() > Date.now()) {
-        throw new ConflictError(
-          'INVITATION_ALREADY_PENDING',
-          `A pending invitation already exists for ${normalizedEmail}`,
-        );
+        throw invitationAlreadyPending();
       }
 
       if (pending && pending.expiresAt.getTime() <= Date.now()) {
@@ -229,12 +231,23 @@ export class CreateInvitationUseCase {
     const acceptUrl = `${this.webPublicOrigin}/t/${encodeURIComponent(tenant.slug)}/invitations/accept?token=${encodeURIComponent(rawToken)}`;
     const officeText = officeName ? ` and the ${officeName} office` : '';
     const roleLabel = tenantRole?.name ?? officeRole?.name ?? 'Member';
-    await this.emailPort.sendEmail({
-      to: normalizedEmail,
-      subject: `You're invited to join ${tenant.name} on Qrew`,
-      text: `You have been invited to join ${tenant.name}${officeText} as ${roleLabel}. Create your workspace account using this link: ${acceptUrl}`,
-      html: `<p>You have been invited to join <strong>${tenant.name}</strong>${officeText} as <strong>${roleLabel}</strong>.</p><p><a href="${acceptUrl}">Create Account &amp; Accept Invitation</a></p>`,
-    });
+    try {
+      await this.emailPort.sendEmail({
+        to: normalizedEmail,
+        subject: `You're invited to join ${tenant.name} on Qrew`,
+        text: `You have been invited to join ${tenant.name}${officeText} as ${roleLabel}. Create your workspace account using this link: ${acceptUrl}`,
+        html: `<p>You have been invited to join <strong>${tenant.name}</strong>${officeText} as <strong>${roleLabel}</strong>.</p><p><a href="${acceptUrl}">Create Account &amp; Accept Invitation</a></p>`,
+      });
+    } catch (error) {
+      await this.withdraw(input.decision, invitation);
+      throw new AppError({
+        code: 'INVITATION_EMAIL_FAILED',
+        message: 'The invitation email could not be sent. Please try again.',
+        statusCode: 502,
+        exposeMessage: true,
+        cause: new Error(describeFailure(error)),
+      });
+    }
 
     return {
       id: invitation.id,
@@ -253,5 +266,45 @@ export class CreateInvitationUseCase {
       revokedAt: invitation.revokedAt,
       createdAt: invitation.createdAt,
     };
+  }
+
+  /**
+   * Takes back an invitation whose mail failed, so the inviter can send it again. It is kept as
+   * revoked: a mail that arrives after a timeout must not open a second way in.
+   */
+  private async withdraw(
+    decision: AuthorizationDecision<{ readonly kind: 'tenant'; readonly tenantId: TenantId }>,
+    invitation: TenantInvitationEntity,
+  ): Promise<void> {
+    const { tenantId } = invitation;
+    await this.unitOfWork.execute(async (tx) => {
+      const revoked = await this.tenancyRepo.markInvitationRevoked(
+        { tenantId, invitationId: invitation.id },
+        tx,
+      );
+      if (!revoked) {
+        return;
+      }
+      await this.auditLog.record(
+        {
+          actorUserId: decision.actorUserId,
+          tenantId,
+          officeId: invitation.officeId,
+          scopeType: 'tenant',
+          action: 'invitation.revoked',
+          targetType: 'tenant_invitation',
+          targetId: invitation.id,
+          metadata: {
+            actorKind: decision.actorKind,
+            actorMembershipId: decision.actorMembershipId,
+            actorEmail: decision.actorEmail,
+            actorName: decision.actorName,
+            email: invitation.email,
+            reason: 'email_failed',
+          },
+        },
+        tx,
+      );
+    });
   }
 }

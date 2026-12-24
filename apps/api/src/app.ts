@@ -270,7 +270,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
             requestId: reqId,
           },
         },
-        err.statusCode as 400 | 401 | 403 | 404 | 409 | 413 | 422 | 429 | 500,
+        err.statusCode as 400 | 401 | 403 | 404 | 409 | 413 | 422 | 429 | 500 | 502,
       );
     }
 

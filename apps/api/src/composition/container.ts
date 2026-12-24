@@ -272,6 +272,7 @@ import {
 import { DrizzleExpenseRepository } from '../modules/wallets/infrastructure/expense-repository.js';
 import { DrizzleReceiptRepository } from '../modules/wallets/infrastructure/receipt-repository.js';
 import { DrizzleWalletRepository } from '../modules/wallets/infrastructure/wallet-repository.js';
+import { BackgroundTasks } from '../shared/background-tasks.js';
 import { createEmailPort, type EmailOutboundPort } from '../shared/email-port.js';
 import type { AppEnv } from '../shared/env.js';
 import { createNoopErrorTracker, type ErrorTracker } from '../shared/error-tracker.js';
@@ -511,8 +512,13 @@ export interface AppContainer {
   readonly getStorefrontProduct: GetStorefrontProductUseCase;
   readonly storefrontCheckout: StorefrontCheckoutUseCase;
   readonly manageStorefrontChannels: ManageStorefrontChannelsUseCase;
+  /** Work still running after its request was answered; `close` waits for it, up to 10 seconds. */
+  readonly backgroundTasks: BackgroundTasks;
   close(): Promise<void>;
 }
+
+/** Enough for one mail: an SMTP send gives up after 10 seconds. */
+const SHUTDOWN_DRAIN_MS = 10_000;
 
 export function createContainer(env: AppEnv, overrides: ContainerOverrides = {}): AppContainer {
   const logger = createLogger(env);
@@ -522,6 +528,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     const { code } = error as { code?: string };
     logger.error({ type: error.name, code }, 'database_idle_connection_lost');
   });
+  const backgroundTasks = new BackgroundTasks(logger);
   const unitOfWork = new DrizzleUnitOfWork(db);
   const auditLog = new DrizzleAuditRepository(db);
 
@@ -1207,6 +1214,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     unitOfWork,
     emailPort,
     env.WEB_PUBLIC_ORIGIN,
+    backgroundTasks,
   );
   const resetMemberPassword = new ResetMemberPasswordUseCase(
     tenancyRepo,
@@ -1465,8 +1473,10 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     wallets: walletUseCases,
     expenses: expenseUseCases,
     receipts: receiptUseCases,
+    backgroundTasks,
     close: async () => {
       try {
+        await backgroundTasks.drain(SHUTDOWN_DRAIN_MS);
         await errorTracker.close();
       } finally {
         await pool.end();

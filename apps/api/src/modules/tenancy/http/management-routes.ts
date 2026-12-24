@@ -134,6 +134,10 @@ const createInvitationRoute = createRoute({
     403: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Forbidden' },
     404: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Not found' },
     409: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Conflict' },
+    502: {
+      content: { 'application/json': { schema: ApiErrorSchema } },
+      description: 'The email could not be sent; the invitation was withdrawn, so send it again',
+    },
   },
 });
 

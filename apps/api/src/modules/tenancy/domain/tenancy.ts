@@ -1,3 +1,4 @@
+import { ConflictError } from '../../../shared/errors.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type { UserId } from '../../authn/index.js';
 import type { OfficeId, TenantId } from '../../authz/index.js';
@@ -211,6 +212,13 @@ export interface TenancyPaginatedResult<T> {
   };
 }
 
+export function invitationAlreadyPending(): ConflictError {
+  return new ConflictError(
+    'INVITATION_ALREADY_PENDING',
+    'A pending invitation already exists for this email address',
+  );
+}
+
 export interface TenancyRepositoryPort {
   findTenantBySlug(slug: string, tx?: TransactionContext): Promise<TenantEntity | null>;
   findTenantById(tenantId: TenantId, tx?: TransactionContext): Promise<TenantEntity | null>;
@@ -333,6 +341,11 @@ export interface TenancyRepositoryPort {
   ): Promise<TenantMemberPasswordResetRecord | null>;
   /** `false` when the link was already used. */
   markMemberPasswordResetUsed(resetId: string, tx?: TransactionContext): Promise<boolean>;
+  /** Spends every unused reset link of one membership. */
+  expireMemberPasswordResetsForMembership(
+    input: { readonly tenantId: TenantId; readonly membershipId: string },
+    tx?: TransactionContext,
+  ): Promise<void>;
   /** Spends every unused reset link of a universal account, in every tenant. */
   expireMemberPasswordResetsForUser(userId: UserId, tx?: TransactionContext): Promise<void>;
   listTenantMembershipsForUser(userId: UserId): Promise<readonly TenantMembershipRow[]>;
@@ -469,6 +482,7 @@ export interface TenancyRepositoryPort {
     email: string,
     tx?: TransactionContext,
   ): Promise<TenantInvitationEntity | null>;
+  /** Inside a transaction this locks the invitation, so it is accepted or revoked once. */
   findInvitationByTokenHash(
     tokenHash: string,
     tx?: TransactionContext,
@@ -479,6 +493,7 @@ export interface TenancyRepositoryPort {
     tx?: TransactionContext,
   ): Promise<TenantInvitationEntity | null>;
   listInvitationsByTenant(tenantId: TenantId): Promise<readonly TenantInvitationEntity[]>;
+  /** `409 INVITATION_ALREADY_PENDING` when another request just invited the same email. */
   insertInvitation(
     input: {
       readonly tenantId: TenantId;
@@ -501,10 +516,11 @@ export interface TenancyRepositoryPort {
     },
     tx?: TransactionContext,
   ): Promise<TenantInvitationEntity>;
+  /** `null` when it is no longer pending. */
   markInvitationRevoked(
     input: { readonly tenantId: TenantId; readonly invitationId: string },
     tx?: TransactionContext,
-  ): Promise<TenantInvitationEntity>;
+  ): Promise<TenantInvitationEntity | null>;
   countAllTenants(): Promise<number>;
   getPlatformSummary(): Promise<PlatformSummaryStatsRecord>;
   countActiveOfficesByTenant(tenantId: TenantId): Promise<number>;
