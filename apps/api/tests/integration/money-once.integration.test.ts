@@ -192,7 +192,7 @@ describe('Money requests count once', () => {
       const { path, body } = requests[operation];
       return send(cookie, `${base}${path}`, { ...body, ...change }, key);
     };
-    return { base, ann, ben, clientId, post, id };
+    return { tenant, base, ann, ben, clientId, post, id };
   }
 
   describe('happy paths', () => {
@@ -221,7 +221,9 @@ describe('Money requests count once', () => {
       await created(await post(operation, 'form-2'));
       const twice = await written();
       for (const [name, count] of Object.entries(once)) {
-        if (name === 'wallets' || name === 'audit_logs') continue; // the first use opens a wallet
+        // The first expense or requisition also opens a wallet, and audits it.
+        const opensWallet = operation === 'expense' || operation === 'requisition';
+        if (opensWallet && (name === 'wallets' || name === 'audit_logs')) continue;
         expect(count - (before[name] ?? 0), name).toBe((twice[name] ?? 0) - count);
       }
     });
@@ -252,6 +254,37 @@ describe('Money requests count once', () => {
       expect(LedgerEntryDtoSchema.parse(fix).currency).toBe('USD');
     });
 
+    it('keeps the same key apart between two offices of one person', async () => {
+      const { tenant, base, ann } = await seed();
+      const { authzRepo, tenancyRepo, officeModuleRepo } = harness.container;
+      const roles = await authzRepo.ensureSystemRolesSeeded();
+      const south = await tenancyRepo.insertOffice({
+        tenantId: tenant.id,
+        name: 'South',
+        slug: 'south',
+      });
+      await officeModuleRepo.enableModule({
+        tenantId: asTenantId(tenant.id),
+        officeId: asOfficeId(south.id),
+        moduleKey: 'wallets',
+        enabledBy: null,
+      });
+      await tenancyRepo.insertOfficeAssignment({
+        tenantId: tenant.id,
+        officeId: south.id,
+        membershipId: ann.id,
+        roleId: roles.office_owner,
+      });
+      const body = { amountMinor: 500, purpose: 'Trip' };
+      const ids = new Set<unknown>();
+      for (const office of [base, `/api/v1/tenants/${tenant.id}/offices/${south.id}`]) {
+        ids.add(
+          (await created(await send(ann.cookie, `${office}/requisitions`, body, 'form-1'))).id,
+        );
+      }
+      expect(ids.size).toBe(2);
+    });
+
     it('keeps the same key apart between operations', async () => {
       const { post } = await seed();
       const before = await written();
@@ -271,6 +304,52 @@ describe('Money requests count once', () => {
   });
 
   describe('error cases', () => {
+    it('gives no stored answer to someone who lost access', async () => {
+      const { tenant, post, ben } = await seed();
+      const { authzRepo, tenancyRepo } = harness.container;
+      const operations = ['wallet settlement', 'wallet adjustment'] as const;
+      for (const operation of operations) {
+        await created(await post(operation, 'form-1', {}, ben.cookie));
+      }
+      const [office] = await tenancyRepo.listOfficesByTenant(tenant.id);
+      if (!office) throw new Error('no office');
+      const giveRole = async (key: string, permissions: string[]) => {
+        const role = await authzRepo.insertCustomRole({
+          tenantId: asTenantId(tenant.id),
+          officeId: asOfficeId(office.id),
+          scopeType: 'office',
+          key,
+          name: key,
+          permissions,
+        });
+        await tenancyRepo.insertOfficeAssignment({
+          tenantId: tenant.id,
+          officeId: office.id,
+          membershipId: ben.id,
+          roleId: role.id,
+        });
+      };
+
+      await giveRole('own-only', ['office.wallet.settle', 'office.wallet.adjust']);
+      for (const operation of operations) {
+        const answer = await errorOf(await post(operation, 'form-1', {}, ben.cookie));
+        expect(answer).toMatchObject({ status: 404, code: 'WALLET_NOT_FOUND' });
+      }
+      await giveRole('nothing', []);
+      for (const operation of operations) {
+        expect((await post(operation, 'form-1', {}, ben.cookie)).status).toBe(403);
+      }
+    });
+
+    it('refuses a key reused for another wallet', async () => {
+      const { post, id, base, ann, ben } = await seed();
+      await created(await post('wallet adjustment', 'form-1'));
+      const other = await id('/wallets', { ownerMembershipId: ben.id, name: 'Ben' });
+      const body = { amountMinor: 500, reason: 'Fix' };
+      const res = await send(ann.cookie, `${base}/wallets/${other}/adjustments`, body, 'form-1');
+      expect(await errorOf(res)).toMatchObject({ status: 409, code: 'IDEMPOTENCY_KEY_REUSED' });
+    });
+
     it.each(OPERATIONS)('refuses a %s that reuses a key with another amount', async (operation) => {
       const { post } = await seed();
       await created(await post(operation, 'form-1'));
