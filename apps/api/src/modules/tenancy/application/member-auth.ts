@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { AuditLogPort } from '../../../shared/audit.js';
+import type { BackgroundTasks } from '../../../shared/background-tasks.js';
 import type { EmailOutboundPort } from '../../../shared/email-port.js';
 import {
   ConflictError,
@@ -400,6 +401,10 @@ export class MemberLogoutUseCase {
   }
 }
 
+/**
+ * Answers before it looks anything up. Everything that depends on the account, the mail included,
+ * runs afterwards, so the answer can't tell whether the email belongs to someone.
+ */
 export class RequestMemberPasswordResetUseCase {
   constructor(
     private readonly tenancyRepo: TenancyRepositoryPort,
@@ -408,21 +413,28 @@ export class RequestMemberPasswordResetUseCase {
     private readonly unitOfWork: UnitOfWorkPort,
     private readonly emailPort: EmailOutboundPort,
     private readonly webPublicOrigin: string,
+    private readonly backgroundTasks: BackgroundTasks,
   ) {}
 
-  async execute(input: {
-    readonly tenantSlug: string;
-    readonly email: string;
-  }): Promise<{ readonly accepted: true; readonly message: string }> {
-    const genericResponse = {
-      accepted: true as const,
+  execute(input: { readonly tenantSlug: string; readonly email: string }): {
+    readonly accepted: true;
+    readonly message: string;
+  } {
+    this.backgroundTasks.run('member_password_reset_email', () => this.sendLink(input));
+    return {
+      accepted: true,
       message:
         'If an eligible member account exists in this workspace, a password reset link has been sent.',
     };
+  }
 
+  private async sendLink(input: {
+    readonly tenantSlug: string;
+    readonly email: string;
+  }): Promise<void> {
     const tenant = await this.tenancyRepo.findTenantBySlug(input.tenantSlug.trim().toLowerCase());
     if (tenant?.status !== 'active') {
-      return genericResponse;
+      return;
     }
 
     const membership = await this.tenancyRepo.findMembershipByTenantAndEmail(
@@ -430,7 +442,7 @@ export class RequestMemberPasswordResetUseCase {
       input.email.trim().toLowerCase(),
     );
     if (membership?.status !== 'active') {
-      return genericResponse;
+      return;
     }
 
     // A linked account gets the link at its own address, never at a membership's copy of it.
@@ -438,11 +450,11 @@ export class RequestMemberPasswordResetUseCase {
     if (membership.userId !== null) {
       const account = await this.accounts.findCredentials(membership.userId);
       if (!account || (await this.authzRepo.findActivePlatformAssignment(membership.userId))) {
-        return genericResponse;
+        return;
       }
       recipient = account.email;
     } else if (!membership.passwordHash) {
-      return genericResponse;
+      return;
     }
 
     const rawToken = randomBytes(32).toString('base64url');
@@ -468,8 +480,6 @@ export class RequestMemberPasswordResetUseCase {
       text: `Reset your password for ${tenant.name} using this link: ${resetUrl}`,
       html: `<p>Reset your password for <strong>${tenant.name}</strong>:</p><p><a href="${resetUrl}">Reset Password</a></p>`,
     });
-
-    return genericResponse;
   }
 }
 
@@ -527,24 +537,34 @@ export class ResetMemberPasswordUseCase {
         );
       }
 
-      if (!(await this.tenancyRepo.markMemberPasswordResetUsed(resetRecord.id, tx))) {
-        throw new ConflictError(
-          'RESET_TOKEN_USED',
-          'This password reset link has already been used',
-        );
-      }
+      // Changing the password first locks its row, so two links used at once take turns here.
       if (membership.userId !== null) {
         // One shared password: every session that was opened with the old one ends.
         await assertNotPlatformAdmin(this.authzRepo, membership.userId, tx);
         await this.accounts.setPassword(membership.userId, newPasswordHash, tx);
         await this.tenancyRepo.deleteMemberSessionsForUser(membership.userId, tx);
-        await this.tenancyRepo.expireMemberPasswordResetsForUser(membership.userId, tx);
       } else {
         await this.tenancyRepo.updateMembershipPasswordHash(
           { tenantId: tenant.id, membershipId: membership.id, passwordHash: newPasswordHash },
           tx,
         );
         await this.tenancyRepo.deleteMemberSessionsForMembership(
+          { tenantId: tenant.id, membershipId: membership.id },
+          tx,
+        );
+      }
+
+      if (!(await this.tenancyRepo.markMemberPasswordResetUsed(resetRecord.id, tx))) {
+        throw new ConflictError(
+          'RESET_TOKEN_USED',
+          'This password reset link has already been used',
+        );
+      }
+      // Every other link that is still open ends with this one.
+      if (membership.userId !== null) {
+        await this.tenancyRepo.expireMemberPasswordResetsForUser(membership.userId, tx);
+      } else {
+        await this.tenancyRepo.expireMemberPasswordResetsForMembership(
           { tenantId: tenant.id, membershipId: membership.id },
           tx,
         );

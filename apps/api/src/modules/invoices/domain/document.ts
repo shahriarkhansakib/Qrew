@@ -29,3 +29,19 @@ export function pickCells(
 ): Record<string, string> {
   return Object.fromEntries(Object.entries(cells).filter(([id]) => columnIds.has(id)));
 }
+
+/** What a person calls a row: its description, else its first filled cell; may be blank. */
+function rowLabel(row: InvoiceRow, columns: InvoiceDocument['columns']): string {
+  const description = columns.find((column) => column.role === 'description');
+  const text = description ? cellOf(row.cells, description.id).trim() : '';
+  if (text !== '') return text;
+  const filled = columns.find((column) => cellOf(row.cells, column.id).trim() !== '');
+  return filled ? cellOf(row.cells, filled.id).trim() : '';
+}
+
+/** The section rows of a template, id to label; the reserved catalog is not included. */
+export function rowLabels(document: InvoiceDocument): Record<string, string> {
+  return Object.fromEntries(
+    [...rowsById(document)].map(([id, { row }]) => [id, rowLabel(row, document.columns)]),
+  );
+}

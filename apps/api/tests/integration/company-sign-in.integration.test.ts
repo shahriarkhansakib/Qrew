@@ -195,6 +195,7 @@ describe('Company sign-in page for linked universal accounts (#147)', () => {
       harness.emailSpy.clear();
 
       await post(`/api/v1/t/${alpha.slug}/auth/forgot-password`, { email: OWNER });
+      await harness.container.backgroundTasks.idle();
       expect(harness.emailSpy.sent.map((m) => m.to)).toEqual([OWNER]);
       const token = new URL(extractFirstUrl(harness.emailSpy.sent[0]?.text ?? '')).searchParams.get(
         'token',
@@ -274,6 +275,7 @@ describe('Company sign-in page for linked universal accounts (#147)', () => {
       };
       harness.emailSpy.clear();
       await post(`/api/v1/t/${alpha.slug}/auth/forgot-password`, { email: OWNER });
+      await harness.container.backgroundTasks.idle();
       const companyToken = tokenFromLastEmail();
       await post('/api/auth/request-password-reset', { email: OWNER });
 
@@ -453,6 +455,7 @@ describe('Company sign-in page for linked universal accounts (#147)', () => {
 
       harness.emailSpy.clear();
       await post(`/api/v1/t/${alpha.slug}/auth/forgot-password`, { email: OWNER });
+      await harness.container.backgroundTasks.idle();
       expect(harness.emailSpy.sent).toHaveLength(0);
     });
   });

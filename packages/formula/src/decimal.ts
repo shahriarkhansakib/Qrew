@@ -14,10 +14,16 @@ export const D = Decimal.clone({
 
 export type Dec = InstanceType<typeof D>;
 
-const DECIMAL_LITERAL = /^-?\d+(\.\d+)?$/;
+/** A plain decimal; `.5` and `12.` count too. */
+const DECIMAL_LITERAL = /^-?(\d+(\.\d*)?|\.\d+)$/;
 
 export function isDecimalLiteral(value: string): boolean {
   return DECIMAL_LITERAL.test(value);
+}
+
+/** `.5` as `0.5` and `12.` as `12`; every other digit stays as typed. */
+export function plainDecimal(value: string): string {
+  return value.replace(/^(-?)\./, (_, sign: string) => `${sign}0.`).replace(/\.$/, '');
 }
 
 /** Canonical string for a decimal: no exponent, no `-0`. */

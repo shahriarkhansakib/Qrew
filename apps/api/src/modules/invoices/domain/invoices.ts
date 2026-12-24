@@ -214,4 +214,9 @@ export interface PublishedTemplateReaderPort {
     templateId: string,
     tx?: TransactionContext,
   ): Promise<PublishedVersionRecord | null>;
+  findVersionById(
+    office: InvoiceOfficeRef,
+    versionId: string,
+    tx?: TransactionContext,
+  ): Promise<PublishedVersionRecord | null>;
 }

@@ -196,7 +196,8 @@ export function LoginForm({ showDemoCredentials }: LoginFormProps) {
   const [demoScopeFilter, setDemoScopeFilter] = useState<SigningLayer>('auto');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [mfaStep, setMfaStep] = useState(false);
+  // Google and email-link sign-ins come back here when the account has two-factor on.
+  const [mfaStep, setMfaStep] = useState(searchParams.get('twoFactor') === 'required');
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -496,6 +497,20 @@ export function LoginForm({ showDemoCredentials }: LoginFormProps) {
               }}
             >
               {useBackupCode ? 'Use authenticator code instead' : 'Use a backup recovery code'}
+            </button>
+
+            <button
+              type="button"
+              className="qrew-btn-secondary w-full"
+              onClick={() => {
+                setErrorMessage(null);
+                setMfaCode('');
+                setUseBackupCode(false);
+                setMfaStep(false);
+                router.replace('/login');
+              }}
+            >
+              Start again
             </button>
           </div>
         </form>

@@ -556,6 +556,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
       body: JSON.stringify({ email: 'alice@alpha.test' }),
     });
     expect(forgotRes.status).toBe(200);
+    await harness.container.backgroundTasks.idle();
     expect(harness.emailSpy.sent).toHaveLength(1);
     const resetToken = extractTokenFromInviteEmail(harness.emailSpy.sent[0]!.text);
 

@@ -9,6 +9,7 @@ import {
   type Column,
   type DocumentError,
   type DocumentLocation,
+  type DocumentWarning,
   EXCHANGE_RATE_TOKEN,
   type HeaderCell,
   type InvoiceDocument,
@@ -39,6 +40,11 @@ export interface BuildOptions {
   headerValues?: Readonly<Record<string, string>>;
   invoiceFields?: InvoiceFields;
   /**
+   * Rows of the template that may be missing from this document, id to label. A formula that names
+   * a missing one reads `0` and gives a warning; any other unknown id is an error.
+   */
+  templateRows?: Readonly<Record<TokenId, string>>;
+  /**
    * Set when validating a template: the kind decides whether expense tokens are allowed, empty
    * sections get a stand-in row and the exchange rate need not be known.
    */
@@ -55,6 +61,7 @@ export interface BuiltDocument {
   nodes: TokenNode[];
   info: Map<string, NodeInfo>;
   errors: DocumentError[];
+  warnings: DocumentWarning[];
   sections: {
     section: Section;
     rows: BuiltRow[];
@@ -106,6 +113,7 @@ export function buildGraph(document: InvoiceDocument, options: BuildOptions): Bu
   const nodes: TokenNode[] = [];
   const info = new Map<string, NodeInfo>();
   const errors: DocumentError[] = [];
+  const warnings = new Map<string, DocumentWarning>();
   const seenErrors = new Set<string>();
   const tokens = new Map<TokenId, Token>();
   const parsed = new Map<string, Result<Expr>>();
@@ -269,6 +277,23 @@ export function buildGraph(document: InvoiceDocument, options: BuildOptions): Bu
   const grandTotal = newId();
   define(document.grandTotal.id, { node: grandTotal }, { kind: 'grandTotal' });
 
+  /** The zero that a formula reads for a template row that is not here. */
+  let zero: string | undefined;
+  const readMissingRow = (id: TokenId, label: string, location: DocumentLocation): string => {
+    const name = label.trim() === '' ? 'A line of the template' : `'${label.trim()}'`;
+    warnings.set(JSON.stringify([location, id]), {
+      code: 'ROW_NOT_ON_INVOICE',
+      message: `${name} is not on this invoice, so it counts as 0`,
+      tokenId: id,
+      location,
+    });
+    if (zero === undefined) {
+      zero = newId();
+      add(zero, 'constant', { value: '0' }, { kind: 'document' }, null);
+    }
+    return zero;
+  };
+
   /**
    * Checks a formula and rewrites its token refs to node ids. `rowCells` is set for row and
    * column formulas. On any problem it reports and returns a zero leaf.
@@ -314,6 +339,11 @@ export function buildGraph(document: InvoiceDocument, options: BuildOptions): Bu
       const token: Token | undefined = column
         ? { notNumeric: `column '${column.label}' is not a number column` }
         : tokens.get(tokenId);
+      const missing = token ? undefined : own(options.templateRows, tokenId);
+      if (missing !== undefined) {
+        targets.set(tokenId, readMissingRow(tokenId, missing, location));
+        continue;
+      }
       if (!token) {
         reject({ code: 'UNKNOWN_TOKEN', message: `Unknown token '${tokenId}'`, tokenId });
         continue;
@@ -431,5 +461,13 @@ export function buildGraph(document: InvoiceDocument, options: BuildOptions): Bu
     columnTotals.set(column.id, id);
   }
 
-  return { nodes, info, errors, sections, columnTotals, grandTotal };
+  return {
+    nodes,
+    info,
+    errors,
+    warnings: [...warnings.values()],
+    sections,
+    columnTotals,
+    grandTotal,
+  };
 }

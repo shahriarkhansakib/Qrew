@@ -25,6 +25,7 @@ import {
   type RequirePermission,
   readClient,
   readInvoice,
+  readTemplateRows,
   recordAudit,
   toDto,
 } from './invoices.js';
@@ -127,7 +128,8 @@ export class IssueInvoiceUseCase {
       const client = await readClient(deps, decision, invoice.clientId, { choosing: false, tx });
       const dated = { ...invoice, issueDate, dueDate };
       /* Refuse before a number is taken; it is taken last. */
-      requireComputed(compute(dated, client, file?.values));
+      const templateRows = await readTemplateRows(deps, decision, invoice, tx);
+      requireComputed(compute(dated, client, templateRows, file?.values));
 
       let issuedNumber = typed;
       if (issuedNumber === undefined) {
@@ -146,7 +148,8 @@ export class IssueInvoiceUseCase {
         const holder = await deps.invoices.findByIssuedNumber(decision.scope, issuedNumber, tx);
         if (holder) throw numberTaken(issuedNumber, holder);
       }
-      const computed = requireComputed(compute({ ...dated, issuedNumber }, client, file?.values));
+      const result = compute({ ...dated, issuedNumber }, client, templateRows, file?.values);
+      const computed = requireComputed(result);
       requireTotalNotNegative(computed.totalMinor);
 
       const saved = await deps.invoices.updateInvoice(
@@ -190,7 +193,11 @@ export class IssueInvoiceUseCase {
       const audit = { issuedNumber, issueDate, ...(typed ? { numberTyped: true } : {}) };
       await recordAudit(deps, decision, 'issue', saved, audit, tx);
       const dto = await toDto(deps, decision, saved, client, tx);
-      return { ...dto, warnings: issueWarnings(saved, computed) };
+      return {
+        ...dto,
+        formulaWarnings: result.formulaWarnings,
+        warnings: issueWarnings(saved, computed),
+      };
     });
   }
 }
@@ -236,7 +243,9 @@ export class VoidInvoiceUseCase {
       const client = await readClient(deps, decision, invoice.clientId, { choosing: false, tx });
 
       /* A draft gets its snapshot now, so what its VOID copy prints is frozen too. */
-      const computed = invoice.computedSnapshot ?? compute(invoice, client, file?.values).computed;
+      const templateRows = await readTemplateRows(deps, decision, invoice, tx);
+      const computed =
+        invoice.computedSnapshot ?? compute(invoice, client, templateRows, file?.values).computed;
       const saved = await deps.invoices.updateInvoice(
         decision.scope,
         invoiceId,
