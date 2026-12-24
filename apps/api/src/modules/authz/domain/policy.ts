@@ -160,15 +160,18 @@ export const PERMISSIONS = {
   OFFICE_WORKSPACE_TASK_UPDATE: 'office.workspace.task.update',
   OFFICE_WORKSPACE_ACTIVITY_READ: 'office.workspace.activity.read',
   OFFICE_WALLET_READ: 'office.wallet.read',
+  OFFICE_WALLET_READ_ALL: 'office.wallet.read_all',
   OFFICE_WALLET_CREATE: 'office.wallet.create',
   OFFICE_WALLET_SETTLE: 'office.wallet.settle',
   OFFICE_WALLET_ADJUST: 'office.wallet.adjust',
   OFFICE_REQUISITION_READ: 'office.requisition.read',
+  OFFICE_REQUISITION_READ_ALL: 'office.requisition.read_all',
   OFFICE_REQUISITION_CREATE: 'office.requisition.create',
   OFFICE_REQUISITION_APPROVE: 'office.requisition.approve',
   OFFICE_REQUISITION_REJECT: 'office.requisition.reject',
   OFFICE_REQUISITION_DISBURSE: 'office.requisition.disburse',
   OFFICE_EXPENSE_READ: 'office.expense.read',
+  OFFICE_EXPENSE_READ_ALL: 'office.expense.read_all',
   OFFICE_EXPENSE_CREATE: 'office.expense.create',
   OFFICE_EXPENSE_VOID: 'office.expense.void',
   OFFICE_EXPENSE_RECEIPT_UPLOAD: 'office.expense.receipt.upload',
@@ -343,6 +346,14 @@ export interface AuthorizationEnginePort {
     moduleKey: string,
   ): Promise<void>;
   assertCustomerPrincipal(identity: AuthenticatedIdentity): Promise<void>;
+  /** Whether the actor of an office decision also holds any of `permissions` in that office. */
+  holdsAnyOfficePermission(
+    decision: Pick<
+      AuthorizationDecision<Extract<ResourceScope, { readonly kind: 'office' }>>,
+      'actorMembershipId' | 'scope'
+    >,
+    permissions: readonly Permission[],
+  ): Promise<boolean>;
 }
 
 export interface ActiveTenantMembershipRecord {
@@ -414,6 +425,8 @@ export interface OfficeModuleLookupPort {
     readonly officeId: OfficeId;
   }): Promise<readonly string[]>;
   listUsableModulesByTenant(tenantId: TenantId): Promise<ReadonlyMap<OfficeId, readonly string[]>>;
+  /** Offices with the Wallets switch `ownMoneyOnly` on (see `own-money-only.ts`). */
+  listOwnMoneyOnlyOffices(tenantId: TenantId): Promise<ReadonlySet<OfficeId>>;
 }
 
 /** The switch for the client's office configuration area; no other module depends on it. */

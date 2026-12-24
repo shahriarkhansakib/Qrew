@@ -18,6 +18,7 @@ import {
 import { openApiDefaultHook } from '../../../shared/openapi.js';
 import { type AuthzEnvVariables, PERMISSIONS } from '../../authz/index.js';
 import type { OfficeDecision } from '../application/decision.js';
+import type { FlaggedRequisition } from '../application/requisition-flags.js';
 import type {
   ApproveRequisitionUseCase,
   CreateRequisitionUseCase,
@@ -33,11 +34,7 @@ import type {
   ListWalletsUseCase,
   SettleWalletUseCase,
 } from '../application/wallets.js';
-import type {
-  RequisitionRecord,
-  WalletRecord,
-  WalletTransactionRecord,
-} from '../domain/wallets.js';
+import type { WalletRecord, WalletTransactionRecord } from '../domain/wallets.js';
 import {
   body,
   createModuleGuard,
@@ -160,7 +157,7 @@ function toTransactionDto(entry: WalletTransactionRecord) {
   return { ...entry, createdAt: iso(entry.createdAt) };
 }
 
-function toRequisitionDto(requisition: RequisitionRecord) {
+function toRequisitionDto(requisition: FlaggedRequisition) {
   return {
     ...requisition,
     disbursedAt: requisition.disbursedAt ? iso(requisition.disbursedAt) : null,

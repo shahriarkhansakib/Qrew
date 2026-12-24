@@ -1,5 +1,5 @@
 import type { OfficeModuleKey } from '@qrew/contracts';
-import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import {
@@ -17,6 +17,7 @@ import type {
   TenantModuleConfigRecord,
 } from '../domain/office-modules.js';
 import {
+  officeModuleConfigs,
   officeModuleGrants,
   officeModules,
   offices,
@@ -81,6 +82,20 @@ export class DrizzleOfficeModuleRepository
   async listUsableModules(office: OfficeModuleRef): Promise<readonly string[]> {
     const rows = await this.selectUsableModules(moduleScope(office));
     return rows.map((row) => row.moduleKey);
+  }
+
+  async listOwnMoneyOnlyOffices(tenantId: TenantId): Promise<ReadonlySet<OfficeId>> {
+    const rows = await this.db
+      .select({ officeId: officeModuleConfigs.officeId })
+      .from(officeModuleConfigs)
+      .where(
+        and(
+          eq(officeModuleConfigs.tenantId, tenantId),
+          eq(officeModuleConfigs.moduleKey, 'wallets'),
+          sql`${officeModuleConfigs.config} -> 'controls' -> 'ownMoneyOnly' = 'true'::jsonb`,
+        ),
+      );
+    return new Set(rows.map((row) => asOfficeId(row.officeId)));
   }
 
   async listUsableModulesByTenant(

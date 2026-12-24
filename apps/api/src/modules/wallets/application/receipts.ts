@@ -27,8 +27,9 @@ import {
   uploadKey,
 } from '../domain/receipts.js';
 import type { OfficeDecision } from './decision.js';
+import { findVisibleExpense, type VisibilityDeps } from './visibility.js';
 
-export interface ReceiptUseCaseDeps {
+export interface ReceiptUseCaseDeps extends VisibilityDeps {
   readonly expenses: ExpenseRepositoryPort;
   readonly receipts: ReceiptRepositoryPort;
   readonly storage: PrivateObjectStoragePort | null;
@@ -51,25 +52,21 @@ function requireStorage({ storage }: ReceiptUseCaseDeps): PrivateObjectStoragePo
   return storage;
 }
 
-async function findExpense(
+/**
+ * A voided expense keeps its receipts as they were. Without `tx` this also checks that the actor
+ * may see the expense; with it, it only locks the row, so check once before the transaction.
+ */
+async function assertOpenExpense(
   deps: ReceiptUseCaseDeps,
   { decision, expenseId }: ExpenseInput,
   tx?: TransactionContext,
-) {
-  const expense = await deps.expenses.findExpense(decision.scope, expenseId, tx);
+): Promise<void> {
+  const expense = tx
+    ? await deps.expenses.findExpense(decision.scope, expenseId, tx)
+    : await findVisibleExpense(deps, decision, expenseId);
   if (!expense) {
     throw expenseNotFound();
   }
-  return expense;
-}
-
-/** A voided expense keeps its receipts as they were. Inside a transaction this locks its row. */
-async function assertOpenExpense(
-  deps: ReceiptUseCaseDeps,
-  input: ExpenseInput,
-  tx?: TransactionContext,
-): Promise<void> {
-  const expense = await findExpense(deps, input, tx);
   if (expense.status === 'voided') {
     throw new ConflictError('EXPENSE_VOIDED', 'The receipts of a voided expense cannot be changed');
   }
@@ -291,7 +288,7 @@ export class ListReceiptsUseCase {
 
   async execute(input: ExpenseInput): Promise<readonly ReceiptRecord[]> {
     requireStorage(this.deps);
-    await findExpense(this.deps, input);
+    await findVisibleExpense(this.deps, input.decision, input.expenseId);
     return this.deps.receipts.listByExpense(input.decision.scope, input.expenseId);
   }
 }
@@ -301,6 +298,7 @@ export class GetReceiptLinkUseCase {
 
   async execute({ decision, expenseId, receiptId }: ExpenseInput & { readonly receiptId: string }) {
     const storage = requireStorage(this.deps);
+    await findVisibleExpense(this.deps, decision, expenseId);
     const receipt = await this.deps.receipts.find(decision.scope, expenseId, receiptId);
     if (!receipt) {
       throw receiptNotFound();
@@ -321,6 +319,7 @@ export class DeleteReceiptUseCase {
   async execute(input: ExpenseInput & { readonly receiptId: string }): Promise<void> {
     const storage = requireStorage(this.deps);
     const { decision, expenseId, receiptId } = input;
+    await findVisibleExpense(this.deps, decision, expenseId);
     const storageKey = await this.deps.unitOfWork.execute(async (tx) => {
       await assertOpenExpense(this.deps, input, tx);
       const receipt = await this.deps.receipts.find(decision.scope, expenseId, receiptId, tx);

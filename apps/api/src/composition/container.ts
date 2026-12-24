@@ -785,6 +785,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const expenseRepo = new DrizzleExpenseRepository(db);
   const walletLedger = new WalletLedger(walletRepo);
   const walletDeps = {
+    access: authorizationEngine,
     wallets: walletRepo,
     ledger: walletLedger,
     files: filesRepo,
@@ -818,6 +819,8 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     getExpenseTotals: new GetExpenseTotalsUseCase(expenseDeps),
   };
   const receiptDeps = {
+    access: authorizationEngine,
+    wallets: walletRepo,
     expenses: expenseRepo,
     receipts: new DrizzleReceiptRepository(db),
     storage:

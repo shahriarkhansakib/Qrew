@@ -11,7 +11,7 @@ export interface PermissionCatalogEntry {
 }
 
 /** Bump when a key is added (minor), removed or renamed (major). */
-export const PERMISSION_CATALOG_VERSION = '5.1.0';
+export const PERMISSION_CATALOG_VERSION = '5.2.0';
 
 type RawCatalogTuple = readonly [
   catalogCode: string,
@@ -2016,7 +2016,7 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'office.wallet.read',
     'office',
     'Wallets',
-    'View wallets, balances and statements.',
+    'View your own wallet, its balance and statement.',
   ],
   [
     'PER_000335',
@@ -2039,7 +2039,7 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'Wallets',
     'Post a manual correction to a wallet, with a reason.',
   ],
-  ['PER_000338', 'office.requisition.read', 'office', 'Wallets', 'View requisitions.'],
+  ['PER_000338', 'office.requisition.read', 'office', 'Wallets', 'View your own requisitions.'],
   [
     'PER_000339',
     'office.requisition.create',
@@ -2062,7 +2062,13 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'Wallets',
     'Pay out an approved requisition into its wallet.',
   ],
-  ['PER_000343', 'office.expense.read', 'office', 'Expenses', 'View expenses and expense totals.'],
+  [
+    'PER_000343',
+    'office.expense.read',
+    'office',
+    'Expenses',
+    'View your own expenses and the expense totals of a file.',
+  ],
   [
     'PER_000344',
     'office.expense.create',
@@ -2371,6 +2377,27 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'office',
     'Invoices',
     'Type the number of an invoice on issue.',
+  ],
+  [
+    'PER_000393',
+    'office.wallet.read_all',
+    'office',
+    'Wallets',
+    "View and act on every member's wallet, not only your own.",
+  ],
+  [
+    'PER_000394',
+    'office.requisition.read_all',
+    'office',
+    'Wallets',
+    "View every member's requisitions, not only your own.",
+  ],
+  [
+    'PER_000395',
+    'office.expense.read_all',
+    'office',
+    'Expenses',
+    "View and act on every member's expenses and receipts, not only your own.",
   ],
 ];
 
