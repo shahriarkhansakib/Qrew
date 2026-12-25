@@ -29,3 +29,4 @@ Review only the diff (`git diff origin/main...HEAD -- . ':!pnpm-lock.yaml'`). Re
 
 ## 6. Docs
 - The module's `AGENTS.md` explains what, how and why; `pnpm agents:sync` output is committed.
+- Living docs (root `AGENTS.md`, section 2) that the change makes untrue are updated in the same PR.

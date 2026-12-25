@@ -1,5 +1,7 @@
 # Qrew Developer Onboarding Guide
 
+> **May be out of date.** This is not one of the living docs; where it differs, the `AGENTS.md` files and the code are right.
+
 Welcome to Qrew. Follow these exact steps to get the full modular monolith (PostgreSQL 18, Mailpit, Hono API, and Next.js frontend) running and verified locally.
 
 > New team members should also read [Developer Ownership & Collaboration](developer-ownership.md), [Domain Glossary](domain-glossary.md), and the [ADRs](adr/README.md).
@@ -227,10 +229,11 @@ Qrew is **trunk-based**: `main` is the only long-lived branch. The former `devel
 5. If `main` moved, bring it in by merging `main` into your branch; never rebase or force-push a pushed branch.
 6. The project owner squash-merges after CI passes.
 
-**No server-side branch protection.** The repository is private on GitHub Free, where branch protection and rulesets are not available. These rules are therefore enforced by people, not by GitHub:
+**No server-side branch protection.** The repository is public, and branch protection is off by the owner's choice. These rules are therefore kept by people, not by GitHub:
 - Never push directly to `main`, never force-push, never delete `main`.
 - Agents never merge, approve or mark PRs ready; only the owner merges.
 - A red CI run blocks the merge even though GitHub would allow it.
+- Anyone can read issues, pull requests and commits: no client details, and no weakness that is still open.
 
 **Renamed repository.** The repository was renamed from `qrew1` to `Qrew`, and the name `Qrew1` is now used by the old v1 repository, so GitHub cannot redirect old URLs. Update an existing clone once:
 
