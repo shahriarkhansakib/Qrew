@@ -9,6 +9,7 @@ Small pieces that every module of the API uses. Nothing here knows a business ru
 - **Requests:** [request-cache.ts](request-cache.ts) (load once per request), [rate-limiter.ts](rate-limiter.ts) (fixed window, in memory), [reject-nul-characters.ts](reject-nul-characters.ts), [openapi.ts](openapi.ts) (turns a Zod failure into `422 VALIDATION_ERROR`).
 - **Outside services:** [email-port.ts](email-port.ts) (SMTP or Brevo, and a spy for tests) and [object-storage-port.ts](object-storage-port.ts) (the browser uploads straight to the bucket).
 - **After the answer:** [background-tasks.ts](background-tasks.ts) runs work whose result the caller must not learn; `idle()` waits for it in tests.
+- **Retention:** [data-retention.ts](data-retention.ts) removes records that were kept long enough, once a day. The periods are constants there.
 - **Values:** [env.ts](env.ts) (the API reads its settings here, never from `process.env` elsewhere), [id.ts](id.ts) (UUIDv7), [timezone.ts](timezone.ts).
 
 ## How

@@ -6,6 +6,7 @@ The composition root: the one place that knows which class implements which port
 
 - [container.ts](container.ts): `createContainer(env, overrides)` builds every repository, adapter and use case and returns them as `AppContainer`. `close()` waits for background work, then closes the error tracker and the pool.
 - [office-currency-relabel-adapter.ts](office-currency-relabel-adapter.ts): reads and updates money tables of several modules at once, which no single module may do.
+- [old-records-adapter.ts](old-records-adapter.ts): deletes old audit entries, sessions, reset links and idempotency keys. Never add a table that holds money history.
 
 ## How
 
