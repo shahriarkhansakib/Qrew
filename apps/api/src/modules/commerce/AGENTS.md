@@ -37,7 +37,7 @@ Office-level commerce: which modules an office has, which custom fields its reco
   - `POST /customers` (`create`), `PATCH /customers/{customerId}` (`update`), `POST /customers/{customerId}/archive` (`archive`)
 - [domain/orders.ts](domain/orders.ts), [application/orders.ts](application/orders.ts): orders, their item snapshots and status flow.
 - [http/order-routes.ts](http/order-routes.ts), under `.../commerce`:
-  - `GET /orders?status&customerId&from&to&search&page&pageSize`, `GET /orders/{orderId}` (`office.commerce.order.read`)
+  - `GET /orders?status&source&customerId&from&to&search&page&pageSize`, `GET /orders/{orderId}` (`office.commerce.order.read`)
   - `POST /orders` with an `Idempotency-Key` header (`order.create`)
   - `POST /orders/{orderId}/status` `{ status }` (`order.update`), `POST /orders/{orderId}/cancel` `{ reason }` (`order.cancel`)
 - [domain/storefront.ts](domain/storefront.ts), [application/storefront.ts](application/storefront.ts): the public catalogue and guest checkout. [application/storefront-channels.ts](application/storefront-channels.ts): `storefront_channels` (one office and its website origins), managed by [the CLI](../../cli/AGENTS.md) only. Both creating a channel and the public API need the office's `channels` module (which depends on `products`, `inventory`, `clients` and `orders`).
