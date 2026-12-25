@@ -257,6 +257,10 @@ export async function addFullOffice(
   if (!invitation.ok)
     throw new Error(`Test office: invitation gave ${invitation.status} ${await invitation.text()}`);
   const invitationId = ((await invitation.json()) as { id: string }).id;
+  const officeInvitationId = await make('/invitations', {
+    email: `${name}-office-guest@alpha.test`,
+    roleId: role.id,
+  });
 
   await call('PUT', '/modules/clients/config', {
     expectedVersion: 0,
@@ -395,6 +399,7 @@ export async function addFullOffice(
       tenantId: tenant.id,
       tenantRoleId: tenant.tenantRoleId,
       invitationId,
+      officeInvitationId,
       officeId,
       membershipId: colleague.membershipId,
       assignmentId: assignment.id,

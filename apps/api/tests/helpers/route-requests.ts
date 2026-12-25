@@ -116,6 +116,12 @@ const REQUESTS: Readonly<Record<string, RouteRequest>> = {
     body: (ids) => ({ membershipId: ids.membershipId, roleId: ids.roleId }),
     sameTenantAllowed: anyMember,
   },
+  [`POST ${OFFICE}/invitations`]: {
+    body: (ids) => ({ email: 'someone-else@alpha.test', roleId: ids.roleId }),
+  },
+  [`DELETE ${OFFICE}/invitations/{invitationId}`]: {
+    params: { invitationId: 'officeInvitationId' },
+  },
   [`PATCH ${OFFICE}/members/{assignmentId}`]: { body: (ids) => ({ roleId: ids.roleId }) },
   [`POST ${OFFICE}/members/{assignmentId}/custom-roles`]: {
     body: (ids) => ({ roleId: ids.roleId }),
