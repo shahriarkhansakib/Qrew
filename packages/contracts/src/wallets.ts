@@ -1,5 +1,11 @@
 import { z } from 'zod';
 import { createPaginatedResponseSchema, PaginationQuerySchema, UuidV7Schema } from './common.js';
+import {
+  checkFilterRanges,
+  MoneyListFilterShape,
+  SortOrderSchema,
+  WalletListFilterShape,
+} from './money-lists.js';
 
 /** Largest single amount, in minor units: keeps every balance far inside the safe integer range. */
 export const MAX_MONEY_MINOR = 1_000_000_000_000;
@@ -52,6 +58,13 @@ export const WalletDtoSchema = z.object({
   createdAt: IsoTimestampSchema,
 });
 export type WalletDto = z.infer<typeof WalletDtoSchema>;
+
+export const ListWalletsQuerySchema = PaginationQuerySchema.extend({
+  ...WalletListFilterShape,
+  sort: z.enum(['created', 'name', 'balance']).default('created'),
+  order: SortOrderSchema.default('asc'),
+}).superRefine(checkFilterRanges);
+export type ListWalletsQuery = z.infer<typeof ListWalletsQuerySchema>;
 
 export const WalletListDtoSchema = createPaginatedResponseSchema(WalletDtoSchema);
 export type WalletListDto = z.infer<typeof WalletListDtoSchema>;
@@ -121,12 +134,30 @@ export const ApproveRequisitionRequestSchema = z.strictObject({
 });
 export type ApproveRequisitionRequest = z.infer<typeof ApproveRequisitionRequestSchema>;
 
-export const ListRequisitionsQuerySchema = PaginationQuerySchema.extend({
+/** `search` matches the number, the purpose and the wallet name; amounts are the requested ones. */
+const RequisitionFilterShape = {
   walletId: UuidV7Schema.optional(),
   fileId: UuidV7Schema.optional(),
   status: RequisitionStatusSchema.optional(),
-});
+  ...MoneyListFilterShape,
+};
+
+export const ListRequisitionsQuerySchema = PaginationQuerySchema.extend({
+  ...RequisitionFilterShape,
+  sort: z.enum(['created', 'number', 'amount', 'status']).default('created'),
+  order: SortOrderSchema.default('desc'),
+}).superRefine(checkFilterRanges);
 export type ListRequisitionsQuery = z.infer<typeof ListRequisitionsQuerySchema>;
+
+/** `month` is the month it was created, office time. */
+export const RequisitionGroupBySchema = z.enum(['month', 'status', 'file', 'wallet']);
+export type RequisitionGroupBy = z.infer<typeof RequisitionGroupBySchema>;
+
+export const RequisitionGroupTotalsQuerySchema = PaginationQuerySchema.extend({
+  ...RequisitionFilterShape,
+  groupBy: RequisitionGroupBySchema,
+}).superRefine(checkFilterRanges);
+export type RequisitionGroupTotalsQuery = z.infer<typeof RequisitionGroupTotalsQuerySchema>;
 
 export const RequisitionDecisionDtoSchema = z.object({
   step: z.number().int(),
@@ -217,7 +248,8 @@ export type CreateExpenseRequest = z.infer<typeof CreateExpenseRequestSchema>;
 export const VoidExpenseRequestSchema = z.strictObject({ reason: TextSchema });
 export type VoidExpenseRequest = z.infer<typeof VoidExpenseRequestSchema>;
 
-export const ListExpensesQuerySchema = PaginationQuerySchema.extend({
+/** `search` matches the number, the description, the client name and the wallet name. */
+const ExpenseFilterShape = {
   walletId: UuidV7Schema.optional(),
   fileId: UuidV7Schema.optional(),
   clientId: UuidV7Schema.optional(),
@@ -226,8 +258,37 @@ export const ListExpensesQuerySchema = PaginationQuerySchema.extend({
   /** Inclusive range on `spentOn`. */
   from: CalendarDateSchema.optional(),
   to: CalendarDateSchema.optional(),
-}).refine(dateRangeOk, DATE_RANGE_MESSAGE);
+  ...MoneyListFilterShape,
+};
+
+export const ListExpensesQuerySchema = PaginationQuerySchema.extend({
+  ...ExpenseFilterShape,
+  /** `category` sorts by the category's name. */
+  sort: z.enum(['created', 'number', 'spentOn', 'amount', 'category', 'status']).default('created'),
+  order: SortOrderSchema.default('desc'),
+})
+  .refine(dateRangeOk, DATE_RANGE_MESSAGE)
+  .superRefine(checkFilterRanges);
 export type ListExpensesQuery = z.infer<typeof ListExpensesQuerySchema>;
+
+/** `month` is the month of `spentOn`. */
+export const ExpenseGroupBySchema = z.enum([
+  'month',
+  'status',
+  'client',
+  'file',
+  'category',
+  'wallet',
+]);
+export type ExpenseGroupBy = z.infer<typeof ExpenseGroupBySchema>;
+
+export const ExpenseGroupTotalsQuerySchema = PaginationQuerySchema.extend({
+  ...ExpenseFilterShape,
+  groupBy: ExpenseGroupBySchema,
+})
+  .refine(dateRangeOk, DATE_RANGE_MESSAGE)
+  .superRefine(checkFilterRanges);
+export type ExpenseGroupTotalsQuery = z.infer<typeof ExpenseGroupTotalsQuerySchema>;
 
 export const ExpenseDtoSchema = z.object({
   id: UuidV7Schema,

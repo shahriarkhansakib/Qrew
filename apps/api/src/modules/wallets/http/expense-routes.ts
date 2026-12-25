@@ -5,9 +5,11 @@ import {
   ExpenseCategoryDtoSchema,
   ExpenseCategoryListDtoSchema,
   ExpenseDtoSchema,
+  ExpenseGroupTotalsQuerySchema,
   ExpenseListDtoSchema,
   ExpenseTotalsDtoSchema,
   ExpenseTotalsQuerySchema,
+  GroupTotalListDtoSchema,
   ListExpensesQuerySchema,
   UpdateExpenseCategoryRequestSchema,
   VoidExpenseRequestSchema,
@@ -20,6 +22,7 @@ import type {
   ArchiveExpenseCategoryUseCase,
   CreateExpenseCategoryUseCase,
   CreateExpenseUseCase,
+  GetExpenseGroupTotalsUseCase,
   GetExpenseTotalsUseCase,
   ListExpenseCategoriesUseCase,
   ListExpensesUseCase,
@@ -37,6 +40,7 @@ import {
   json,
   OfficeParamsSchema,
   PREFIX,
+  pageMeta,
   toPage,
   type WalletGuardDeps,
 } from './route-helpers.js';
@@ -94,9 +98,22 @@ const listExpensesRoute = createRoute({
   method: 'get',
   path: `${PREFIX}/expenses`,
   tags: ['Expenses'],
-  summary: 'List expenses by wallet, file, client or category, newest first',
+  summary: 'List expenses, newest first unless `sort` says otherwise',
+  description:
+    "Search, filters and sorting cover the whole list, not one page. Shows your own expenses, or everyone's with `office.expense.read_all`.",
   request: { params: OfficeParamsSchema, query: ListExpensesQuerySchema },
   responses: { 200: json(ExpenseListDtoSchema, 'A page of expenses'), ...errors },
+});
+
+const groupTotalsRoute = createRoute({
+  method: 'get',
+  path: `${PREFIX}/expenses/group-totals`,
+  tags: ['Expenses'],
+  summary: 'Count and sum expenses per month, status, client, file, category or wallet',
+  description:
+    'Takes the filters of the expense list and covers exactly the rows that list shows you. Voided expenses are counted but not summed, as in the other totals.',
+  request: { params: OfficeParamsSchema, query: ExpenseGroupTotalsQuerySchema },
+  responses: { 200: json(GroupTotalListDtoSchema, 'A page of groups'), ...errors },
 });
 
 const totalsRoute = createRoute({
@@ -133,6 +150,7 @@ export function createExpenseRouter(
     readonly listExpenses: ListExpensesUseCase;
     readonly voidExpense: VoidExpenseUseCase;
     readonly getExpenseTotals: GetExpenseTotalsUseCase;
+    readonly getExpenseGroupTotals: GetExpenseGroupTotalsUseCase;
   },
 ): OpenAPIHono<{ Variables: AuthzEnvVariables }> {
   const router = new OpenAPIHono<{ Variables: AuthzEnvVariables }>({
@@ -151,6 +169,7 @@ export function createExpenseRouter(
   guard('POST', '/expenses', PERMISSIONS.OFFICE_EXPENSE_CREATE);
   guard('GET', '/expenses', PERMISSIONS.OFFICE_EXPENSE_READ);
   guard('GET', '/expenses/totals', PERMISSIONS.OFFICE_EXPENSE_READ);
+  guard('GET', '/expenses/group-totals', PERMISSIONS.OFFICE_EXPENSE_READ);
   guard('POST', '/expenses/:expenseId/void', PERMISSIONS.OFFICE_EXPENSE_VOID);
 
   router.openapi(createCategoryRoute, async (c) => {
@@ -197,6 +216,13 @@ export function createExpenseRouter(
     const query = c.req.valid('query');
     const page = await deps.listExpenses.execute({ decision, query });
     return c.json(toPage(page, query, toExpenseDto), 200);
+  });
+
+  router.openapi(groupTotalsRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeDecision;
+    const query = c.req.valid('query');
+    const { items, totalItems } = await deps.getExpenseGroupTotals.execute({ decision, query });
+    return c.json({ items, meta: pageMeta(query, totalItems) }, 200);
   });
 
   router.openapi(totalsRoute, async (c) => {

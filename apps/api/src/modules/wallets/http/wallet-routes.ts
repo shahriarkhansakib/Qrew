@@ -4,10 +4,13 @@ import {
   ApproveRequisitionRequestSchema,
   CreateRequisitionRequestSchema,
   CreateWalletRequestSchema,
+  GroupTotalListDtoSchema,
   ListRequisitionsQuerySchema,
+  ListWalletsQuerySchema,
   PaginationQuerySchema,
   RejectRequisitionRequestSchema,
   RequisitionDtoSchema,
+  RequisitionGroupTotalsQuerySchema,
   RequisitionListDtoSchema,
   SettleWalletRequestSchema,
   WalletDtoSchema,
@@ -23,6 +26,7 @@ import type {
   ApproveRequisitionUseCase,
   CreateRequisitionUseCase,
   DisburseRequisitionUseCase,
+  GetRequisitionGroupTotalsUseCase,
   ListRequisitionsUseCase,
   RejectRequisitionUseCase,
 } from '../application/requisitions.js';
@@ -42,6 +46,7 @@ import {
   json,
   OfficeParamsSchema,
   PREFIX,
+  pageMeta,
   RequisitionParamsSchema,
   toPage,
   type WalletGuardDeps,
@@ -61,8 +66,8 @@ const listWalletsRoute = createRoute({
   method: 'get',
   path: `${PREFIX}/wallets`,
   tags: ['Wallets'],
-  summary: 'List wallets with their balances',
-  request: { params: OfficeParamsSchema, query: PaginationQuerySchema },
+  summary: 'List wallets with their balances, oldest first unless `sort` says otherwise',
+  request: { params: OfficeParamsSchema, query: ListWalletsQuerySchema },
   responses: { 200: json(WalletListDtoSchema, 'A page of wallets'), ...errors },
 });
 
@@ -127,9 +132,22 @@ const listRequisitionsRoute = createRoute({
   method: 'get',
   path: `${PREFIX}/requisitions`,
   tags: ['Requisitions'],
-  summary: 'List requisitions, newest first',
+  summary: 'List requisitions, newest first unless `sort` says otherwise',
+  description:
+    "Search, filters and sorting cover the whole list, not one page. Shows your own requests, or everyone's to those who decide on them. `amount` is the requested amount.",
   request: { params: OfficeParamsSchema, query: ListRequisitionsQuerySchema },
   responses: { 200: json(RequisitionListDtoSchema, 'A page of requisitions'), ...errors },
+});
+
+const requisitionGroupTotalsRoute = createRoute({
+  method: 'get',
+  path: `${PREFIX}/requisitions/group-totals`,
+  tags: ['Requisitions'],
+  summary: 'Count and sum requisitions per month, status, file or wallet',
+  description:
+    'Takes the filters of the requisition list and covers exactly the rows that list shows you. Sums the requested amounts of every status, rejected ones too; filter or group by `status` to separate them.',
+  request: { params: OfficeParamsSchema, query: RequisitionGroupTotalsQuerySchema },
+  responses: { 200: json(GroupTotalListDtoSchema, 'A page of groups'), ...errors },
 });
 
 const approveRoute = createRoute({
@@ -169,6 +187,7 @@ export function createWalletRouter(
     readonly adjustWallet: AdjustWalletUseCase;
     readonly createRequisition: CreateRequisitionUseCase;
     readonly listRequisitions: ListRequisitionsUseCase;
+    readonly getRequisitionGroupTotals: GetRequisitionGroupTotalsUseCase;
     readonly approveRequisition: ApproveRequisitionUseCase;
     readonly rejectRequisition: RejectRequisitionUseCase;
     readonly disburseRequisition: DisburseRequisitionUseCase;
@@ -187,6 +206,7 @@ export function createWalletRouter(
   guard('POST', '/wallets/:walletId/adjustments', PERMISSIONS.OFFICE_WALLET_ADJUST);
   guard('POST', '/requisitions', PERMISSIONS.OFFICE_REQUISITION_CREATE);
   guard('GET', '/requisitions', PERMISSIONS.OFFICE_REQUISITION_READ);
+  guard('GET', '/requisitions/group-totals', PERMISSIONS.OFFICE_REQUISITION_READ);
   guard('POST', '/requisitions/:requisitionId/approve', PERMISSIONS.OFFICE_REQUISITION_APPROVE);
   guard('POST', '/requisitions/:requisitionId/reject', PERMISSIONS.OFFICE_REQUISITION_REJECT);
   guard('POST', '/requisitions/:requisitionId/disburse', PERMISSIONS.OFFICE_REQUISITION_DISBURSE);
@@ -260,6 +280,16 @@ export function createWalletRouter(
     const query = c.req.valid('query');
     const page = await deps.listRequisitions.execute({ decision, query });
     return c.json(toPage(page, query, toRequisitionDto), 200);
+  });
+
+  router.openapi(requisitionGroupTotalsRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeDecision;
+    const query = c.req.valid('query');
+    const { items, totalItems } = await deps.getRequisitionGroupTotals.execute({
+      decision,
+      query,
+    });
+    return c.json({ items, meta: pageMeta(query, totalItems) }, 200);
   });
 
   router.openapi(approveRoute, async (c) => {

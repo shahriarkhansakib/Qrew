@@ -18,6 +18,9 @@ import { customers } from '../../commerce/infrastructure/schema.js';
 import { opsFiles } from '../../files/infrastructure/schema.js';
 import { offices } from '../../tenancy/infrastructure/schema.js';
 
+/** Tables of other modules, so the lists can search and show names without importing a module. */
+export { customers as clientRows, opsFiles as fileRows };
+
 /** One wallet per office member. The balance is never stored: it is the sum of the ledger. */
 export const wallets = pgTable(
   'wallets',

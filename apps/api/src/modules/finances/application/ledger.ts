@@ -3,6 +3,7 @@ import type {
   LedgerEntryDto,
   ListBalancesQuery,
   ListPaymentsQuery,
+  PaymentGroupTotalsQuery,
   PaymentResultDto,
   RecordPaymentRequest,
   VoidPaymentRequest,
@@ -175,6 +176,20 @@ export class ListPaymentsUseCase {
       totalMinor: totals.find((total) => total.currency === shown)?.totalMinor ?? 0,
       totals: [...totals],
     };
+  }
+}
+
+/** Totals per group over the rows `ListPaymentsUseCase` shows. */
+export class GetPaymentGroupTotalsUseCase {
+  constructor(private readonly deps: LedgerUseCaseDeps) {}
+
+  async execute(input: {
+    readonly decision: OfficeDecision;
+    readonly query: PaymentGroupTotalsQuery;
+  }) {
+    const { scope } = input.decision;
+    const officeCurrency = await requireOfficeCurrency(this.deps.currencies, scope);
+    return this.deps.ledger.paymentGroupTotals(scope, { ...input.query, officeCurrency });
   }
 }
 
