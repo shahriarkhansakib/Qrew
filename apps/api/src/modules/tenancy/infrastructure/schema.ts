@@ -310,9 +310,12 @@ export const tenantInvitations = pgTable(
       foreignColumns: [offices.tenantId, offices.id],
     }).onDelete('cascade'),
     uniqueIndex('tenant_invitations_token_hash_uq').on(t.tokenHash),
-    uniqueIndex('tenant_invitations_pending_email_uq')
+    uniqueIndex('tenant_invitations_pending_tenant_email_uq')
       .on(t.tenantId, t.email)
-      .where(sql`${t.status} = 'pending'`),
+      .where(sql`${t.status} = 'pending' AND (${t.officeId} IS NULL OR ${t.roleId} IS NOT NULL)`),
+    uniqueIndex('tenant_invitations_pending_office_email_uq')
+      .on(t.tenantId, t.officeId, t.email)
+      .where(sql`${t.status} = 'pending' AND ${t.officeId} IS NOT NULL AND ${t.roleId} IS NULL`),
     index('tenant_invitations_tenant_id_idx').on(t.tenantId),
     index('tenant_invitations_email_idx').on(t.email),
     index('tenant_invitations_role_id_idx').on(t.roleId),
