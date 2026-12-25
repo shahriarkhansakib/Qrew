@@ -179,7 +179,8 @@ export type OfficeDetailDto = z.infer<typeof OfficeDetailDtoSchema>;
 export const CreateInvitationRequestSchema = z
   .object({
     email: z.string().trim().email(),
-    roleId: UuidV7Schema.nullable().optional(),
+    /** Required: only an office's own invitation comes without a tenant role. */
+    roleId: UuidV7Schema,
     officeId: UuidV7Schema.optional(),
     officeRoleId: UuidV7Schema.nullable().optional(),
   })

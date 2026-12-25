@@ -55,7 +55,9 @@ export class AcceptTenantInvitationUseCase {
     const expiresAt = new Date(Date.now() + MEMBER_SESSION_TTL_MS);
 
     return this.unitOfWork.execute(async (tx) => {
-      const tenant = await this.tenancyRepo.findTenantBySlug(normalizedSlug, tx);
+      const found = await this.tenancyRepo.findTenantBySlug(normalizedSlug, tx);
+      // Accepting can give an office assignment a new role, so it waits for ownership changes.
+      const tenant = found && (await this.tenancyRepo.lockTenantForUpdate(found.id, tx));
       if (!tenant) {
         throw new NotFoundError('TENANT_NOT_FOUND', 'Workspace not found');
       }
@@ -108,7 +110,9 @@ export class AcceptTenantInvitationUseCase {
       );
 
       if (existingMembership) {
-        if (!invitation.officeId) {
+        // Only an office's own invitation adds an office to someone who is already here. A tenant
+        // invitation carries a tenant role, which would be dropped without a word.
+        if (!invitation.officeId || invitation.roleId) {
           throw new ConflictError(
             'MEMBER_ALREADY_EXISTS',
             'An account with this email already exists in this tenant',
