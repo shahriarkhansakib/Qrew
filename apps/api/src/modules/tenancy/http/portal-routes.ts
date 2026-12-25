@@ -409,14 +409,16 @@ export function createTenantPortalRouter(
       name: body.name,
       password: body.password,
     });
-    c.header(
-      'set-cookie',
-      buildMemberSessionCookie({
-        rawToken: accepted.sessionToken,
-        expiresAt: accepted.expiresAt,
-        secure: deps.isProduction,
-      }),
-    );
+    if (accepted.sessionToken && accepted.expiresAt) {
+      c.header(
+        'set-cookie',
+        buildMemberSessionCookie({
+          rawToken: accepted.sessionToken,
+          expiresAt: accepted.expiresAt,
+          secure: deps.isProduction,
+        }),
+      );
+    }
     return c.json(accepted.result, 200);
   });
 

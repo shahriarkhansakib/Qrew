@@ -288,6 +288,13 @@
       "when": 1797933845237,
       "tag": "0040_slim_the_leader",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798156964000,
+      "tag": "0041_lucky_darwin",
+      "breakpoints": true
     }
   ]
 }

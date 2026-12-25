@@ -1,0 +1,3 @@
+DROP INDEX "tenant_invitations_pending_email_uq";--> statement-breakpoint
+CREATE UNIQUE INDEX "tenant_invitations_pending_tenant_email_uq" ON "tenant_invitations" USING btree ("tenant_id","email") WHERE "tenant_invitations"."status" = 'pending' AND ("tenant_invitations"."office_id" IS NULL OR "tenant_invitations"."role_id" IS NOT NULL);--> statement-breakpoint
+CREATE UNIQUE INDEX "tenant_invitations_pending_office_email_uq" ON "tenant_invitations" USING btree ("tenant_id","office_id","email") WHERE "tenant_invitations"."status" = 'pending' AND "tenant_invitations"."office_id" IS NOT NULL AND "tenant_invitations"."role_id" IS NULL;
