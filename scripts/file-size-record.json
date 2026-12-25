@@ -7,7 +7,7 @@
   "files": {
     "apps/api/src/modules/authz/http/role-routes.ts": 692,
     "apps/api/src/modules/authz/infrastructure/authz-repository.ts": 712,
-    "apps/api/src/modules/files/infrastructure/files-repository.ts": 676,
+    "apps/api/src/modules/files/infrastructure/files-repository.ts": 674,
     "apps/api/src/modules/invoices/application/invoices.ts": 937,
     "apps/api/src/modules/invoices/application/templates.ts": 716,
     "apps/api/src/modules/platform-admin/http/routes.ts": 925,
