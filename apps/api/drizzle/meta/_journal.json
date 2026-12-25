@@ -295,6 +295,13 @@
       "when": 1798156964000,
       "tag": "0041_lucky_darwin",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798193685767,
+      "tag": "0042_permission_text_without_key",
+      "breakpoints": true
     }
   ]
 }

@@ -6,11 +6,11 @@ import {
   ProductDetailDtoSchema,
   StockMovementListDtoSchema,
 } from '@qrew/contracts';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { asUserId } from '../../src/modules/authn/index.js';
 import { asOfficeId, asTenantId } from '../../src/modules/authz/index.js';
-import { officeSettings } from '../../src/modules/commerce/infrastructure/schema.js';
+import { officeSettings, orders } from '../../src/modules/commerce/infrastructure/schema.js';
 import { hashMemberToken } from '../../src/modules/tenancy/infrastructure/member-session.js';
 import { setOfficeModule } from '../helpers/office-modules.js';
 import { createTestHarness, TestCookieJar, type TestHarness } from '../helpers/test-harness.js';
@@ -358,6 +358,14 @@ describe('Orders', () => {
       expect(await numbers('')).toEqual([1002, 1001]);
       expect(await numbers('?status=confirmed')).toEqual([1002]);
       expect(await numbers(`?customerId=${s.customerId}`)).toEqual([1001]);
+      expect(await numbers('?source=admin')).toEqual([1002, 1001]);
+      expect(await numbers('?source=web')).toEqual([]);
+      await harness.container.db
+        .update(orders)
+        .set({ source: 'web' })
+        .where(eq(orders.id, second.id));
+      expect(await numbers('?source=web')).toEqual([1002]);
+      expect(await numbers('?source=web&status=pending')).toEqual([]);
       expect(await numbers('?search=%231002')).toEqual([1002]);
       expect(await numbers('?search=1001')).toEqual([1001]);
       expect(await numbers('?search=kari')).toEqual([1002]);
