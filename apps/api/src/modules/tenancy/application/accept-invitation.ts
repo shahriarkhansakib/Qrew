@@ -1,6 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { AuditLogPort } from '../../../shared/audit.js';
-import { ConflictError, ForbiddenError, NotFoundError } from '../../../shared/errors.js';
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from '../../../shared/errors.js';
 import type { UnitOfWorkPort } from '../../../shared/unit-of-work.js';
 import type { PasswordHasherPort } from '../../authn/index.js';
 import type { AuthzRepositoryPort, OfficeId, TenantId } from '../../authz/index.js';
@@ -34,22 +39,22 @@ export class AcceptTenantInvitationUseCase {
   async execute(input: {
     readonly tenantSlug: string;
     readonly token: string;
-    readonly name: string;
-    readonly password: string;
+    readonly name?: string;
+    readonly password?: string;
   }): Promise<{
     readonly result: AcceptInvitationResult;
-    readonly sessionToken: string;
-    readonly expiresAt: Date;
+    readonly sessionToken: string | null;
+    readonly expiresAt: Date | null;
   }> {
     const normalizedSlug = input.tenantSlug.trim().toLowerCase();
-    const trimmedName = input.name.trim();
+    const trimmedName = input.name?.trim() ?? '';
     const tokenHash = createHash('sha256').update(input.token.trim()).digest('hex');
-    const passwordHash = await this.passwordHasher.hash(input.password);
+    const passwordHash = input.password ? await this.passwordHasher.hash(input.password) : null;
     const rawSessionToken = randomBytes(32).toString('base64url');
     const sessionTokenHash = createHash('sha256').update(rawSessionToken).digest('hex');
     const expiresAt = new Date(Date.now() + MEMBER_SESSION_TTL_MS);
 
-    const result = await this.unitOfWork.execute(async (tx) => {
+    return this.unitOfWork.execute(async (tx) => {
       const tenant = await this.tenancyRepo.findTenantBySlug(normalizedSlug, tx);
       if (!tenant) {
         throw new NotFoundError('TENANT_NOT_FOUND', 'Workspace not found');
@@ -101,11 +106,127 @@ export class AcceptTenantInvitationUseCase {
         invitation.email,
         tx,
       );
+
       if (existingMembership) {
-        throw new ConflictError(
-          'MEMBER_ALREADY_EXISTS',
-          'An account with this email already exists in this tenant',
+        if (!invitation.officeId) {
+          throw new ConflictError(
+            'MEMBER_ALREADY_EXISTS',
+            'An account with this email already exists in this tenant',
+          );
+        }
+        if (existingMembership.status !== 'active') {
+          throw new ForbiddenError(
+            'TENANT_MEMBERSHIP_INACTIVE',
+            'Your tenant membership is not active',
+          );
+        }
+
+        const office = await this.tenancyRepo.findOfficeById(tenant.id, invitation.officeId, tx);
+        if (office?.status !== 'active') {
+          throw new NotFoundError('OFFICE_NOT_FOUND', 'Target office is no longer active');
+        }
+
+        const previousAssignment = await this.tenancyRepo.findOfficeAssignmentByOfficeAndMembership(
+          tenant.id,
+          office.id,
+          existingMembership.id,
+          tx,
         );
+        if (previousAssignment?.status === 'active') {
+          throw new ConflictError(
+            'OFFICE_MEMBER_ALREADY_EXISTS',
+            'You are already a member of this office',
+          );
+        }
+        if (previousAssignment) {
+          const attached = await this.tenancyRepo.listAdditionalRolesForOfficeAssignments(
+            tenant.id,
+            [previousAssignment.id],
+            tx,
+          );
+          const staleRoleIds = attached.get(previousAssignment.id) ?? [];
+          for (const staleRoleId of staleRoleIds) {
+            await this.tenancyRepo.detachOfficeAssignmentCustomRole(
+              {
+                tenantId: tenant.id,
+                officeId: office.id,
+                assignmentId: previousAssignment.id,
+                roleId: staleRoleId,
+              },
+              tx,
+            );
+          }
+        }
+
+        const assignment = await this.tenancyRepo.insertOfficeAssignment(
+          {
+            tenantId: tenant.id,
+            officeId: office.id,
+            membershipId: existingMembership.id,
+            roleId: invitation.officeRoleId ?? null,
+          },
+          tx,
+        );
+
+        await this.tenancyRepo.markInvitationAccepted(
+          {
+            invitationId: invitation.id,
+            acceptedByUserId: existingMembership.userId,
+            acceptedByMembershipId: existingMembership.id,
+          },
+          tx,
+        );
+
+        const existingRole = existingMembership.roleId
+          ? await this.authzRepo.findRoleById(existingMembership.roleId, tx)
+          : null;
+
+        await this.auditLog.record(
+          {
+            actorUserId: existingMembership.userId,
+            tenantId: tenant.id,
+            officeId: office.id,
+            scopeType: 'office',
+            action: 'invitation.accepted',
+            targetType: 'tenant_invitation',
+            targetId: invitation.id,
+            metadata: {
+              actorKind: 'tenant_member',
+              actorMembershipId: existingMembership.id,
+              actorEmail: existingMembership.email,
+              actorName: existingMembership.name,
+              membershipId: existingMembership.id,
+              roleKey: existingRole?.key ?? null,
+              officeId: office.id,
+              officeAssignmentId: assignment.id,
+              reusedMembership: true,
+            },
+          },
+          tx,
+        );
+
+        return {
+          result: {
+            invitationId: invitation.id,
+            tenantId: tenant.id,
+            tenantName: tenant.name,
+            tenantSlug: tenant.slug,
+            membershipId: existingMembership.id,
+            roleKey: existingRole?.key ?? null,
+            officeId: office.id,
+            officeAssignmentId: assignment.id,
+            accountType: existingMembership.userId
+              ? ('universal' as const)
+              : ('tenant_local' as const),
+            defaultRedirectPath: `/t/${tenant.slug}/offices/${office.id}`,
+          },
+          sessionToken: null,
+          expiresAt: null,
+        };
+      }
+
+      if (trimmedName.length < 2 || !passwordHash) {
+        throw new ValidationError('Name and password are required to create a new account');
       }
 
       const now = new Date();
@@ -127,19 +248,20 @@ export class AcceptTenantInvitationUseCase {
       let assignedOfficeId: OfficeId | null = null;
       if (invitation.officeId) {
         const office = await this.tenancyRepo.findOfficeById(tenant.id, invitation.officeId, tx);
-        if (office && office.status === 'active') {
-          const assignment = await this.tenancyRepo.insertOfficeAssignment(
-            {
-              tenantId: tenant.id,
-              officeId: office.id,
-              membershipId: insertedMember.id,
-              roleId: invitation.officeRoleId ?? null,
-            },
-            tx,
-          );
-          officeAssignmentId = assignment.id;
-          assignedOfficeId = office.id;
+        if (office?.status !== 'active') {
+          throw new NotFoundError('OFFICE_NOT_FOUND', 'Target office is no longer active');
         }
+        const assignment = await this.tenancyRepo.insertOfficeAssignment(
+          {
+            tenantId: tenant.id,
+            officeId: office.id,
+            membershipId: insertedMember.id,
+            roleId: invitation.officeRoleId ?? null,
+          },
+          tx,
+        );
+        officeAssignmentId = assignment.id;
+        assignedOfficeId = office.id;
       }
 
       await this.tenancyRepo.markInvitationAccepted(
@@ -166,7 +288,7 @@ export class AcceptTenantInvitationUseCase {
           actorUserId: null,
           tenantId: tenant.id,
           officeId: invitation.officeId,
-          scopeType: 'tenant',
+          scopeType: invitation.officeId && !role ? 'office' : 'tenant',
           action: 'invitation.accepted',
           targetType: 'tenant_invitation',
           targetId: invitation.id,
@@ -190,23 +312,21 @@ export class AcceptTenantInvitationUseCase {
           : `/t/${tenant.slug}/dashboard`;
 
       return {
-        invitationId: invitation.id,
-        tenantId: tenant.id,
-        tenantName: tenant.name,
-        tenantSlug: tenant.slug,
-        membershipId: insertedMember.id,
-        roleKey: role?.key ?? null,
-        officeId: assignedOfficeId,
-        officeAssignmentId,
-        accountType: 'tenant_local' as const,
-        defaultRedirectPath,
+        result: {
+          invitationId: invitation.id,
+          tenantId: tenant.id,
+          tenantName: tenant.name,
+          tenantSlug: tenant.slug,
+          membershipId: insertedMember.id,
+          roleKey: role?.key ?? null,
+          officeId: assignedOfficeId,
+          officeAssignmentId,
+          accountType: 'tenant_local' as const,
+          defaultRedirectPath,
+        },
+        sessionToken: rawSessionToken,
+        expiresAt,
       };
     });
-
-    return {
-      result,
-      sessionToken: rawSessionToken,
-      expiresAt,
-    };
   }
 }

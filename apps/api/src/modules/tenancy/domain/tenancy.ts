@@ -480,6 +480,7 @@ export interface TenancyRepositoryPort {
   findPendingInvitationByEmail(
     tenantId: TenantId,
     email: string,
+    officeId?: OfficeId | null,
     tx?: TransactionContext,
   ): Promise<TenantInvitationEntity | null>;
   /** Inside a transaction this locks the invitation, so it is accepted or revoked once. */
@@ -493,6 +494,10 @@ export interface TenancyRepositoryPort {
     tx?: TransactionContext,
   ): Promise<TenantInvitationEntity | null>;
   listInvitationsByTenant(tenantId: TenantId): Promise<readonly TenantInvitationEntity[]>;
+  listInvitationsByOffice(
+    tenantId: TenantId,
+    officeId: OfficeId,
+  ): Promise<readonly TenantInvitationEntity[]>;
   /** `409 INVITATION_ALREADY_PENDING` when another request just invited the same email. */
   insertInvitation(
     input: {
@@ -518,7 +523,11 @@ export interface TenancyRepositoryPort {
   ): Promise<TenantInvitationEntity>;
   /** `null` when it is no longer pending. */
   markInvitationRevoked(
-    input: { readonly tenantId: TenantId; readonly invitationId: string },
+    input: {
+      readonly tenantId: TenantId;
+      readonly officeId?: OfficeId;
+      readonly invitationId: string;
+    },
     tx?: TransactionContext,
   ): Promise<TenantInvitationEntity | null>;
   countAllTenants(): Promise<number>;

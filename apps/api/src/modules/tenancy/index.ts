@@ -12,6 +12,7 @@ export {
   type InvitationSummary,
 } from './application/create-invitation.js';
 export { CreateOfficeUseCase } from './application/create-office.js';
+export { CreateOfficeInvitationUseCase } from './application/create-office-invitation.js';
 export { CreateTenantUseCase, RESERVED_TENANT_SLUGS } from './application/create-tenant.js';
 export { DeleteMemberPermanentlyUseCase } from './application/delete-member-permanently.js';
 export { GetOfficeDetailUseCase } from './application/get-office-detail.js';
@@ -19,6 +20,7 @@ export { GetTenantSummaryUseCase } from './application/get-tenant-summary.js';
 export { ListAccessibleOfficesUseCase } from './application/list-accessible-offices.js';
 export { ListAssignableOfficeRolesUseCase } from './application/list-assignable-office-roles.js';
 export { ListInvitationsUseCase } from './application/list-invitations.js';
+export { ListOfficeInvitationsUseCase } from './application/list-office-invitations.js';
 export { ListOfficeMembersUseCase } from './application/list-office-members.js';
 export { ListOfficesUseCase } from './application/list-offices.js';
 export {
@@ -65,6 +67,7 @@ export {
   PreviewTenantInvitationUseCase,
 } from './application/preview-tenant-invitation.js';
 export { RevokeInvitationUseCase } from './application/revoke-invitation.js';
+export { RevokeOfficeInvitationUseCase } from './application/revoke-office-invitation.js';
 export { TransferOfficeOwnershipUseCase } from './application/transfer-office-ownership.js';
 export { TransferTenantOwnershipUseCase } from './application/transfer-tenant-ownership.js';
 export { UpdateMemberRoleUseCase } from './application/update-member-role.js';

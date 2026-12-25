@@ -5,6 +5,7 @@ import {
   AssignOfficeMemberRequestSchema,
   AttachedRoleDtoSchema,
   CreateInvitationRequestSchema,
+  CreateOfficeInvitationRequestSchema,
   OfficeAssignmentDtoSchema,
   TenantInvitationDtoSchema,
   TenantMemberDtoSchema,
@@ -33,8 +34,10 @@ import type {
   CreateInvitationUseCase,
   InvitationSummary,
 } from '../application/create-invitation.js';
+import type { CreateOfficeInvitationUseCase } from '../application/create-office-invitation.js';
 import type { DeleteMemberPermanentlyUseCase } from '../application/delete-member-permanently.js';
 import type { ListInvitationsUseCase } from '../application/list-invitations.js';
+import type { ListOfficeInvitationsUseCase } from '../application/list-office-invitations.js';
 import type { ListOfficeMembersUseCase } from '../application/list-office-members.js';
 import type {
   ListTenantMembersUseCase,
@@ -47,6 +50,7 @@ import type {
   DetachOfficeMemberCustomRoleUseCase,
 } from '../application/manage-member-custom-roles.js';
 import type { RevokeInvitationUseCase } from '../application/revoke-invitation.js';
+import type { RevokeOfficeInvitationUseCase } from '../application/revoke-office-invitation.js';
 import type { TransferTenantOwnershipUseCase } from '../application/transfer-tenant-ownership.js';
 import type { UpdateMemberRoleUseCase } from '../application/update-member-role.js';
 import type { UpdateMemberStatusUseCase } from '../application/update-member-status.js';
@@ -61,6 +65,11 @@ const MembershipCustomRoleParamsSchema = z.object({
   roleId: UuidV7Schema,
 });
 const OfficeParamsSchema = z.object({ tenantId: UuidV7Schema, officeId: UuidV7Schema });
+const OfficeInvitationParamsSchema = z.object({
+  tenantId: UuidV7Schema,
+  officeId: UuidV7Schema,
+  invitationId: UuidV7Schema,
+});
 const OfficeAssignmentParamsSchema = z.object({
   tenantId: UuidV7Schema,
   officeId: UuidV7Schema,
@@ -519,6 +528,9 @@ export interface TenancyManagementRouterDeps {
   readonly createInvitation: CreateInvitationUseCase;
   readonly listInvitations: ListInvitationsUseCase;
   readonly revokeInvitation: RevokeInvitationUseCase;
+  readonly createOfficeInvitation: CreateOfficeInvitationUseCase;
+  readonly listOfficeInvitations: ListOfficeInvitationsUseCase;
+  readonly revokeOfficeInvitation: RevokeOfficeInvitationUseCase;
   readonly listTenantMembers: ListTenantMembersUseCase;
   readonly updateMemberRole: UpdateMemberRoleUseCase;
   readonly updateMemberStatus: UpdateMemberStatusUseCase;
@@ -596,6 +608,175 @@ export function createTenancyManagementRouter(
     }>;
     const params = c.req.valid('param');
     const revoked = await deps.revokeInvitation.execute({
+      decision,
+      invitationId: params.invitationId,
+    });
+    return c.json({ id: revoked.id, status: 'revoked' as const }, 200);
+  });
+
+  const createOfficeInvitationRoute = createRoute({
+    method: 'post',
+    path: '/api/v1/tenants/{tenantId}/offices/{officeId}/invitations',
+    tags: ['Invitations'],
+    summary: 'Invite a person by email to join an office',
+    request: {
+      params: OfficeParamsSchema,
+      body: { content: { 'application/json': { schema: CreateOfficeInvitationRequestSchema } } },
+    },
+    responses: {
+      201: {
+        content: { 'application/json': { schema: TenantInvitationDtoSchema } },
+        description: 'Created',
+      },
+      401: {
+        content: { 'application/json': { schema: ApiErrorSchema } },
+        description: 'Unauthorized',
+      },
+      403: {
+        content: { 'application/json': { schema: ApiErrorSchema } },
+        description: 'Forbidden',
+      },
+      404: {
+        content: { 'application/json': { schema: ApiErrorSchema } },
+        description: 'Not found',
+      },
+      409: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Conflict' },
+      502: {
+        content: { 'application/json': { schema: ApiErrorSchema } },
+        description: 'The email could not be sent; the invitation was withdrawn, so send it again',
+      },
+    },
+  });
+
+  const listOfficeInvitationsRoute = createRoute({
+    method: 'get',
+    path: '/api/v1/tenants/{tenantId}/offices/{officeId}/invitations',
+    tags: ['Invitations'],
+    summary: 'List invitations for an office',
+    request: { params: OfficeParamsSchema },
+    responses: {
+      200: {
+        content: { 'application/json': { schema: z.array(TenantInvitationDtoSchema) } },
+        description: 'OK',
+      },
+      401: {
+        content: { 'application/json': { schema: ApiErrorSchema } },
+        description: 'Unauthorized',
+      },
+      403: {
+        content: { 'application/json': { schema: ApiErrorSchema } },
+        description: 'Forbidden',
+      },
+    },
+  });
+
+  const revokeOfficeInvitationRoute = createRoute({
+    method: 'delete',
+    path: '/api/v1/tenants/{tenantId}/offices/{officeId}/invitations/{invitationId}',
+    tags: ['Invitations'],
+    summary: 'Revoke a pending office invitation',
+    request: { params: OfficeInvitationParamsSchema },
+    responses: {
+      200: {
+        content: {
+          'application/json': {
+            schema: z.object({ id: UuidV7Schema, status: z.literal('revoked') }),
+          },
+        },
+        description: 'Revoked',
+      },
+      401: {
+        content: { 'application/json': { schema: ApiErrorSchema } },
+        description: 'Unauthorized',
+      },
+      403: {
+        content: { 'application/json': { schema: ApiErrorSchema } },
+        description: 'Forbidden',
+      },
+      404: {
+        content: { 'application/json': { schema: ApiErrorSchema } },
+        description: 'Not found',
+      },
+      409: { content: { 'application/json': { schema: ApiErrorSchema } }, description: 'Conflict' },
+    },
+  });
+
+  router.use('/api/v1/tenants/:tenantId/offices/:officeId/invitations', async (c, next) => {
+    const parsed = OfficeParamsSchema.safeParse({
+      tenantId: c.req.param('tenantId'),
+      officeId: c.req.param('officeId'),
+    });
+    if (!parsed.success) return next();
+    const permission =
+      c.req.method === 'POST' ? PERMISSIONS.OFFICE_MEMBER_ADD : PERMISSIONS.OFFICE_MEMBER_READ;
+    return createAuthorizeActorMiddleware(
+      deps.authorizationEngine,
+      deps.actorSessionResolver,
+      () =>
+        ({
+          kind: 'office',
+          tenantId: asTenantId(parsed.data.tenantId),
+          officeId: asOfficeId(parsed.data.officeId),
+        }) as const,
+      permission,
+    )(c, next);
+  });
+
+  router.use(
+    '/api/v1/tenants/:tenantId/offices/:officeId/invitations/:invitationId',
+    async (c, next) => {
+      const parsed = OfficeParamsSchema.safeParse({
+        tenantId: c.req.param('tenantId'),
+        officeId: c.req.param('officeId'),
+      });
+      if (!parsed.success) return next();
+      return createAuthorizeActorMiddleware(
+        deps.authorizationEngine,
+        deps.actorSessionResolver,
+        () =>
+          ({
+            kind: 'office',
+            tenantId: asTenantId(parsed.data.tenantId),
+            officeId: asOfficeId(parsed.data.officeId),
+          }) as const,
+        PERMISSIONS.OFFICE_MEMBER_ADD,
+      )(c, next);
+    },
+  );
+
+  router.openapi(createOfficeInvitationRoute, async (c) => {
+    const decision = c.get('authzDecision') as AuthorizationDecision<{
+      readonly kind: 'office';
+      readonly tenantId: TenantId;
+      readonly officeId: OfficeId;
+    }>;
+    const body = c.req.valid('json');
+    const created = await deps.createOfficeInvitation.execute({
+      decision,
+      email: body.email,
+      roleId: body.roleId,
+    });
+    return c.json(toInvitationDto(created), 201);
+  });
+
+  router.openapi(listOfficeInvitationsRoute, async (c) => {
+    const decision = c.get('authzDecision') as AuthorizationDecision<{
+      readonly kind: 'office';
+      readonly tenantId: TenantId;
+      readonly officeId: OfficeId;
+    }>;
+    const items = await deps.listOfficeInvitations.execute(decision);
+    return c.json(items.map(toInvitationDto), 200);
+  });
+
+  router.openapi(revokeOfficeInvitationRoute, async (c) => {
+    const decision = c.get('authzDecision') as AuthorizationDecision<{
+      readonly kind: 'office';
+      readonly tenantId: TenantId;
+      readonly officeId: OfficeId;
+    }>;
+    const params = c.req.valid('param');
+    const revoked = await deps.revokeOfficeInvitation.execute({
       decision,
       invitationId: params.invitationId,
     });

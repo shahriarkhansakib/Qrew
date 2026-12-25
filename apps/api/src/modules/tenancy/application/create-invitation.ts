@@ -177,6 +177,7 @@ export class CreateInvitationUseCase {
       const pending = await this.tenancyRepo.findPendingInvitationByEmail(
         tenantId,
         normalizedEmail,
+        tenantRole ? null : (input.officeId ?? null),
         tx,
       );
       if (pending && pending.expiresAt.getTime() > Date.now()) {
