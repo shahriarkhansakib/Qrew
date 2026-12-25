@@ -8,6 +8,8 @@ const BATCH_SIZE = 1_000;
 export const AUDIT_RETENTION_DAYS = 365;
 /** Long after anyone would still repeat a request. */
 export const IDEMPOTENCY_KEY_RETENTION_DAYS = 30;
+/** Counted from the day a reset link expires, so the page can still say that it expired. */
+export const EXPIRED_RESET_RETENTION_DAYS = 7;
 
 /** Each method deletes at most `limit` rows older than `before` and returns how many. */
 export interface OldRecordsPort {
@@ -80,7 +82,11 @@ export class RemoveOldRecords {
           records.deleteIdempotencyKeys,
         ),
         memberSessions: await remove('memberSessions', now, records.deleteMemberSessions),
-        passwordResets: await remove('passwordResets', now, records.deletePasswordResets),
+        passwordResets: await remove(
+          'passwordResets',
+          daysAgo(EXPIRED_RESET_RETENTION_DAYS),
+          records.deletePasswordResets,
+        ),
       };
       if (!failed) this.doneAt = now.getTime();
       this.logger.info({ removed, failed }, 'old_records_removed');

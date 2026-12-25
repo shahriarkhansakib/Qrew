@@ -74,16 +74,19 @@ describe('Removing old records (#194)', () => {
       expect(await auditTargets()).toEqual(['young']);
     });
 
-    it('removes expired sessions and reset links, and idempotency keys after 30 days', async () => {
+    it('removes expired sessions, reset links a week later, and idempotency keys after 30 days', async () => {
       const token = (tokenHash: string, expiresAt: Date) => ({
         tenantId: scope.tenantId,
         membershipId,
         tokenHash,
         expiresAt,
       });
-      const tokens = [token('old', daysAgo(1)), token('live', daysAgo(-1))];
-      await db().insert(tenantMemberSessions).values(tokens);
-      await db().insert(tenantMemberPasswordResets).values(tokens);
+      await db()
+        .insert(tenantMemberSessions)
+        .values([token('old', daysAgo(1)), token('live', daysAgo(-1))]);
+      await db()
+        .insert(tenantMemberPasswordResets)
+        .values([token('old', daysAgo(8)), token('expired', daysAgo(6))]);
       await db()
         .insert(idempotencyKeys)
         .values([
@@ -102,7 +105,7 @@ describe('Removing old records (#194)', () => {
       ]);
       expect(
         (await db().select().from(tenantMemberPasswordResets)).map((r) => r.tokenHash),
-      ).toEqual(['live']);
+      ).toEqual(['expired']);
       expect((await db().select().from(idempotencyKeys)).map((r) => r.key)).toEqual(['live']);
     });
   });

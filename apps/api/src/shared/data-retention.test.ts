@@ -28,6 +28,10 @@ describe('RemoveOldRecords', () => {
         2,
       );
       expect(records.deleteMemberSessions).toHaveBeenCalledWith(NOW, 2);
+      expect(records.deletePasswordResets).toHaveBeenCalledWith(
+        new Date('2027-12-24T00:00:00Z'),
+        2,
+      );
       expect(removed).toEqual({
         auditEntries: 1,
         idempotencyKeys: 0,
