@@ -11,9 +11,9 @@
     "apps/api/src/modules/invoices/application/invoices.ts": 937,
     "apps/api/src/modules/invoices/application/templates.ts": 716,
     "apps/api/src/modules/platform-admin/http/routes.ts": 925,
-    "apps/api/src/modules/tenancy/http/management-routes.ts": 977,
+    "apps/api/src/modules/tenancy/http/management-routes.ts": 1158,
     "apps/api/src/modules/tenancy/http/routes.ts": 747,
-    "apps/api/src/modules/tenancy/infrastructure/tenancy-repository.ts": 2142,
+    "apps/api/src/modules/tenancy/infrastructure/tenancy-repository.ts": 2166,
     "packages/contracts/src/invoices.ts": 865
   }
 }

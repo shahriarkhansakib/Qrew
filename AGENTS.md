@@ -12,7 +12,6 @@ Qrew is a multi-tenant B2B office-management SaaS built as a **pnpm + Turborepo 
 - **Precedence:** User decisions > `AGENTS.md` > `.agents/rules/` & `.agents/skills/` (or folder `AGENTS.md`) > `docs/`.
 - **Seek approval before changing:** module/domain boundaries, authn/authz/isolation models, database schema architecture, major UX/theme conventions, or adding significant dependencies.
 - **Verification honesty:** Never claim `PASS` without running the check after your final edit. Report exact commands, outcomes, and any skipped gates.
-
 - **Living docs:** a PR that changes behaviour also updates every `AGENTS.md` it makes untrue, ADR status lines, `docs/deployment.md`, `docs/storefront-integration.md` and `docs/domain-glossary.md`. The text of an ADR is history: amend it or mark it replaced, never rewrite it. Other docs may be out of date.
 - **Public repository:** no client details and no weakness that is still open in issues, PRs, commits or code comments. Tell the owner privately.
 
