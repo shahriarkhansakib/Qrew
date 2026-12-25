@@ -190,6 +190,13 @@ export const CreateInvitationRequestSchema = z
 
 export type CreateInvitationRequest = z.infer<typeof CreateInvitationRequestSchema>;
 
+export const CreateOfficeInvitationRequestSchema = z.object({
+  email: z.string().trim().email(),
+  roleId: UuidV7Schema.nullable().optional(),
+});
+
+export type CreateOfficeInvitationRequest = z.infer<typeof CreateOfficeInvitationRequestSchema>;
+
 export const TenantInvitationDtoSchema = z.object({
   id: UuidV7Schema,
   tenantId: UuidV7Schema,
@@ -234,8 +241,8 @@ export type InvitationPreviewDto = z.infer<typeof InvitationPreviewDtoSchema>;
 
 export const AcceptTenantInvitationRequestSchema = z.object({
   token: z.string().trim().min(16).max(512),
-  name: z.string().trim().min(2).max(120),
-  password: z.string().min(8).max(128),
+  name: z.string().trim().min(2).max(120).optional(),
+  password: z.string().min(8).max(128).optional(),
 });
 
 export type AcceptTenantInvitationRequest = z.infer<typeof AcceptTenantInvitationRequestSchema>;

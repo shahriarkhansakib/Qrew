@@ -193,6 +193,7 @@ import {
   AttachOfficeMemberCustomRoleUseCase,
   ClientDomainService,
   CreateInvitationUseCase,
+  CreateOfficeInvitationUseCase,
   CreateOfficeUseCase,
   CreateTenantUseCase,
   DeleteMemberPermanentlyUseCase,
@@ -212,6 +213,7 @@ import {
   ListAccessibleOfficesUseCase,
   ListAssignableOfficeRolesUseCase,
   ListInvitationsUseCase,
+  ListOfficeInvitationsUseCase,
   ListOfficeMembersUseCase,
   ListOfficesUseCase,
   ListTenantMembersUseCase,
@@ -223,6 +225,7 @@ import {
   ResetMemberPasswordUseCase,
   ResolveTenantPortalAccessContextUseCase,
   RevokeInvitationUseCase,
+  RevokeOfficeInvitationUseCase,
   StartMemberSessionUseCase,
   TransferOfficeOwnershipUseCase,
   TransferTenantOwnershipUseCase,
@@ -368,6 +371,9 @@ export interface AppContainer {
   readonly createInvitation: CreateInvitationUseCase;
   readonly listInvitations: ListInvitationsUseCase;
   readonly revokeInvitation: RevokeInvitationUseCase;
+  readonly createOfficeInvitation: CreateOfficeInvitationUseCase;
+  readonly listOfficeInvitations: ListOfficeInvitationsUseCase;
+  readonly revokeOfficeInvitation: RevokeOfficeInvitationUseCase;
   readonly getTenantPortalSummary: GetTenantPortalSummaryUseCase;
   readonly previewTenantInvitation: PreviewTenantInvitationUseCase;
   readonly acceptTenantInvitation: AcceptTenantInvitationUseCase;
@@ -1181,6 +1187,21 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   );
   const listInvitations = new ListInvitationsUseCase(tenancyRepo, authzRepo);
   const revokeInvitation = new RevokeInvitationUseCase(tenancyRepo, unitOfWork, auditLog);
+  const createOfficeInvitation = new CreateOfficeInvitationUseCase(
+    tenancyRepo,
+    authzRepo,
+    tenancyRepo,
+    unitOfWork,
+    auditLog,
+    emailPort,
+    env.WEB_PUBLIC_ORIGIN,
+  );
+  const listOfficeInvitations = new ListOfficeInvitationsUseCase(tenancyRepo, authzRepo);
+  const revokeOfficeInvitation = new RevokeOfficeInvitationUseCase(
+    tenancyRepo,
+    unitOfWork,
+    auditLog,
+  );
   const getTenantPortalSummary = new GetTenantPortalSummaryUseCase(tenancyRepo);
   const previewTenantInvitation = new PreviewTenantInvitationUseCase(tenancyRepo, authzRepo);
   const acceptTenantInvitation = new AcceptTenantInvitationUseCase(
@@ -1367,6 +1388,9 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     createInvitation,
     listInvitations,
     revokeInvitation,
+    createOfficeInvitation,
+    listOfficeInvitations,
+    revokeOfficeInvitation,
     getTenantPortalSummary,
     previewTenantInvitation,
     acceptTenantInvitation,
