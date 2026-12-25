@@ -252,7 +252,12 @@ export async function addFullOffice(
     tenant.ownerCookie,
     'POST',
     `/api/v1/tenants/${tenant.id}/invitations`,
-    { email: `${name}-guest@alpha.test`, officeId, officeRoleId: role.id },
+    {
+      roleId: tenant.tenantRoleId,
+      email: `${name}-guest@alpha.test`,
+      officeId,
+      officeRoleId: role.id,
+    },
   );
   if (!invitation.ok)
     throw new Error(`Test office: invitation gave ${invitation.status} ${await invitation.text()}`);
