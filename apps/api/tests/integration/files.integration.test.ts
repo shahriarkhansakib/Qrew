@@ -534,6 +534,14 @@ describe('Files module (ops_files)', () => {
   });
 
   describe('error cases', () => {
+    it('returns 409 on a stage key that is already used', async () => {
+      const { cookie, northBase } = await seedOffice('files-err-key');
+      const stages = `${northBase}/modules/ops_files/stages`;
+      const stage = { key: 'customs', name: 'Customs' };
+      expect((await request(cookie, 'POST', stages, stage)).status).toBe(201);
+      await expectError(await request(cookie, 'POST', stages, stage), 409, 'STAGE_KEY_TAKEN');
+    });
+
     it('returns 409 on disallowed stage transition and on moving a completed or cancelled file', async () => {
       const seeded = await seedOffice('files-err-1');
       const { review, done } = await setupWorkflow(seeded.cookie, seeded.northBase);

@@ -25,11 +25,9 @@ function containing(text: string): string {
 }
 
 function isUniqueViolation(error: unknown, constraintName: string): boolean {
-  if (typeof error !== 'object' || error === null) {
-    return false;
-  }
-  const pg = error as { readonly code?: string; readonly constraint?: string };
-  return pg.code === '23505' && pg.constraint === constraintName;
+  // Drizzle wraps the database error.
+  const { cause } = (error ?? {}) as { cause?: { code?: unknown; constraint?: unknown } };
+  return cause?.code === '23505' && cause.constraint === constraintName;
 }
 
 function toStage(row: typeof fileStages.$inferSelect): FileStageRecord {
