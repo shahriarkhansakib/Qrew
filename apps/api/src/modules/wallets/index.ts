@@ -3,6 +3,7 @@ export {
   CreateExpenseCategoryUseCase,
   CreateExpenseUseCase,
   type ExpenseUseCaseDeps,
+  GetExpenseGroupTotalsUseCase,
   GetExpenseTotalsUseCase,
   ListExpenseCategoriesUseCase,
   ListExpensesUseCase,
@@ -21,6 +22,7 @@ export {
   ApproveRequisitionUseCase,
   CreateRequisitionUseCase,
   DisburseRequisitionUseCase,
+  GetRequisitionGroupTotalsUseCase,
   ListRequisitionsUseCase,
   RejectRequisitionUseCase,
 } from './application/requisitions.js';

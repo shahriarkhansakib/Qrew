@@ -5,12 +5,14 @@ import {
   ClientBalanceListDtoSchema,
   CreatePaymentMethodRequestSchema,
   FinanceSummaryDtoSchema,
+  GroupTotalListDtoSchema,
   IdempotencyKeySchema,
   LedgerEntryDtoSchema,
   LedgerStatementDtoSchema,
   LedgerStatementQuerySchema,
   ListBalancesQuerySchema,
   ListPaymentsQuerySchema,
+  PaymentGroupTotalsQuerySchema,
   PaymentListDtoSchema,
   PaymentMethodDtoSchema,
   PaymentMethodListDtoSchema,
@@ -37,6 +39,7 @@ import type {
   AdjustLedgerUseCase,
   GetClientLedgerUseCase,
   GetFinanceSummaryUseCase,
+  GetPaymentGroupTotalsUseCase,
   ListBalancesUseCase,
   ListPaymentsUseCase,
   OfficeDecision,
@@ -121,9 +124,23 @@ const paymentsRoute = createRoute({
   method: 'get',
   path: `${PREFIX}/payments`,
   tags: ['Finances'],
-  summary: 'List payments, newest first, with the total of the recorded ones',
+  summary:
+    'List payments with the total of the recorded ones, newest first unless `sort` says otherwise',
+  description:
+    'Search, filters and sorting cover the whole list, not one page. Amounts compare as plain numbers, so ask for one `currency` when sorting or filtering by amount.',
   request: { params: OfficeParamsSchema, query: ListPaymentsQuerySchema },
   responses: { 200: json(PaymentListDtoSchema, 'A page of payments'), ...errors },
+});
+
+const paymentGroupTotalsRoute = createRoute({
+  method: 'get',
+  path: `${PREFIX}/payments/group-totals`,
+  tags: ['Finances'],
+  summary: 'Count and sum payments per month, status, client or file, per currency',
+  description:
+    "Takes the filters of the payment list. Voided payments are counted but not summed, as in the list's own totals.",
+  request: { params: OfficeParamsSchema, query: PaymentGroupTotalsQuerySchema },
+  responses: { 200: json(GroupTotalListDtoSchema, 'A page of groups'), ...errors },
 });
 
 const summaryRoute = createRoute({
@@ -206,6 +223,7 @@ export interface FinancesRouterDeps {
   readonly adjustLedger: AdjustLedgerUseCase;
   readonly listBalances: ListBalancesUseCase;
   readonly listPayments: ListPaymentsUseCase;
+  readonly getPaymentGroupTotals: GetPaymentGroupTotalsUseCase;
   readonly getFinanceSummary: GetFinanceSummaryUseCase;
   readonly listPaymentMethods: ListPaymentMethodsUseCase;
   readonly createPaymentMethod: CreatePaymentMethodUseCase;
@@ -250,6 +268,7 @@ export function createFinancesRouter(
   guard('POST', '/payments/:paymentId/void', PERMISSIONS.OFFICE_FINANCE_LEDGER_VOID_PAYMENT);
   guard('GET', '/balances', PERMISSIONS.OFFICE_FINANCE_LEDGER_READ);
   guard('GET', '/payments', PERMISSIONS.OFFICE_FINANCE_LEDGER_READ);
+  guard('GET', '/payments/group-totals', PERMISSIONS.OFFICE_FINANCE_LEDGER_READ);
   guard('GET', '/summary', PERMISSIONS.OFFICE_FINANCE_LEDGER_READ);
   guard('GET', '/payment-methods', PERMISSIONS.OFFICE_FINANCE_LEDGER_READ);
   guard('POST', '/payment-methods', PERMISSIONS.OFFICE_FINANCE_PAYMENT_METHODS_MANAGE);
@@ -322,6 +341,13 @@ export function createFinancesRouter(
       { items: items.map(toPaymentDto), meta: pageMeta(query, totalItems), totalMinor, totals },
       200,
     );
+  });
+
+  router.openapi(paymentGroupTotalsRoute, async (c) => {
+    const decision = c.get('authzDecision') as OfficeDecision;
+    const query = c.req.valid('query');
+    const { items, totalItems } = await deps.getPaymentGroupTotals.execute({ decision, query });
+    return c.json({ items, meta: pageMeta(query, totalItems) }, 200);
   });
 
   router.openapi(summaryRoute, async (c) => {

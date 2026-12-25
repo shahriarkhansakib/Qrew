@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { createPaginatedResponseSchema, PaginationQuerySchema, UuidV7Schema } from './common.js';
 import { Iso4217CurrencyCodeSchema } from './currency.js';
+import { checkFilterRanges, MoneyListFilterShape, SortOrderSchema } from './money-lists.js';
 
 /*
  * Balances are per client and currency, and a payment never settles another currency. The fields
@@ -225,7 +226,8 @@ export type ClientBalanceDto = z.infer<typeof ClientBalanceDtoSchema>;
 export const ClientBalanceListDtoSchema = createPaginatedResponseSchema(ClientBalanceDtoSchema);
 export type ClientBalanceListDto = z.infer<typeof ClientBalanceListDtoSchema>;
 
-export const ListPaymentsQuerySchema = PaginationQuerySchema.extend({
+/** `search` matches the number, the reference, the note and the client name. */
+const PaymentFilterShape = {
   /** Inclusive, on `paidOn`. */
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
@@ -233,12 +235,35 @@ export const ListPaymentsQuerySchema = PaginationQuerySchema.extend({
   clientId: UuidV7Schema.optional(),
   fileId: UuidV7Schema.optional(),
   status: PaymentStatusSchema.optional(),
+  /** Ask for one when sorting or filtering by amount: amounts compare as plain numbers. */
   currency: Iso4217CurrencyCodeSchema.optional(),
-}).refine((query) => !(query.from && query.to) || query.from <= query.to, {
-  message: '`from` cannot be after `to`',
-  path: ['from'],
-});
+  ...MoneyListFilterShape,
+};
+const paidInOrder = (query: { from?: string | undefined; to?: string | undefined }) =>
+  !(query.from && query.to) || query.from <= query.to;
+const PAID_IN_ORDER = { message: '`from` cannot be after `to`', path: ['from'] };
+
+export const ListPaymentsQuerySchema = PaginationQuerySchema.extend({
+  ...PaymentFilterShape,
+  /** `client` sorts by the client's name. */
+  sort: z.enum(['paidOn', 'amount', 'client', 'created']).default('paidOn'),
+  order: SortOrderSchema.default('desc'),
+})
+  .refine(paidInOrder, PAID_IN_ORDER)
+  .superRefine(checkFilterRanges);
 export type ListPaymentsQuery = z.infer<typeof ListPaymentsQuerySchema>;
+
+/** `month` is the month of `paidOn`. */
+export const PaymentGroupBySchema = z.enum(['month', 'status', 'client', 'file']);
+export type PaymentGroupBy = z.infer<typeof PaymentGroupBySchema>;
+
+export const PaymentGroupTotalsQuerySchema = PaginationQuerySchema.extend({
+  ...PaymentFilterShape,
+  groupBy: PaymentGroupBySchema,
+})
+  .refine(paidInOrder, PAID_IN_ORDER)
+  .superRefine(checkFilterRanges);
+export type PaymentGroupTotalsQuery = z.infer<typeof PaymentGroupTotalsQuerySchema>;
 
 export const PaymentListDtoSchema = createPaginatedResponseSchema(PaymentDtoSchema).extend({
   /** Sum of the recorded (not voided) payments in the filtered set. */

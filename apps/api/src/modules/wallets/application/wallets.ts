@@ -9,8 +9,10 @@ import type { TransactionContext, UnitOfWorkPort } from '../../../shared/unit-of
 import type { FileLookupPort } from '../../files/index.js';
 import { type IdempotentWrites, personalRequest } from '../../idempotency/index.js';
 import {
+  type OfficeCurrencyPort,
   type PageQuery,
   settlementAmount,
+  type WalletQuery,
   type WalletRepositoryPort,
   walletNotFound,
 } from '../domain/wallets.js';
@@ -25,6 +27,7 @@ export interface WalletUseCaseDeps extends NumberDeps {
   readonly wallets: WalletRepositoryPort;
   readonly ledger: WalletLedger;
   readonly files: FileLookupPort;
+  readonly currencies: OfficeCurrencyPort;
   readonly unitOfWork: UnitOfWorkPort;
   readonly idempotentWrites: IdempotentWrites;
   readonly auditLog: AuditLogPort;
@@ -98,7 +101,7 @@ export class CreateWalletUseCase {
 export class ListWalletsUseCase {
   constructor(private readonly deps: WalletUseCaseDeps) {}
 
-  async execute(input: { decision: OfficeDecision; query: PageQuery }) {
+  async execute(input: { decision: OfficeDecision; query: WalletQuery }) {
     const view = await moneyView(this.deps, input.decision, 'wallet');
     return this.deps.wallets.listWallets(input.decision.scope, view, input.query);
   }

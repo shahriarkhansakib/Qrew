@@ -28,6 +28,8 @@ interface RouteRequest {
   readonly by?: 'tenantOwner';
   /** Id filters the route can't do without. */
   readonly query?: readonly string[];
+  /** Other query text it can't do without. */
+  readonly fixedQuery?: string;
   /** Ids of the same tenant that are allowed by design, with the reason. */
   readonly sameTenantAllowed?: { readonly ids: readonly string[]; readonly reason: string };
 }
@@ -313,6 +315,9 @@ const REQUESTS: Readonly<Record<string, RouteRequest>> = {
       description: 'Fee',
     }),
   },
+  [`GET ${OFFICE}/expenses/group-totals`]: { fixedQuery: 'groupBy=month' },
+  [`GET ${OFFICE}/requisitions/group-totals`]: { fixedQuery: 'groupBy=month' },
+  [`GET ${OFFICE}/finances/payments/group-totals`]: { fixedQuery: 'groupBy=month' },
   [`GET ${OFFICE}/expenses/totals`]: { query: ['fileId'] },
   [`POST ${OFFICE}/expenses/{expenseId}/void`]: { body: () => ({ reason }) },
   [`POST ${OFFICE}/expenses/{expenseId}/receipts/upload-url`]: {
@@ -415,7 +420,9 @@ export function urlFor(route: ApiRoute, ids: Ids): string {
     }
     return value;
   });
-  const query = requestFor(route).query?.map((name) => `${name}=${ids[name]}`) ?? [];
+  const { query: idNames = [], fixedQuery } = requestFor(route);
+  const query = idNames.map((name) => `${name}=${ids[name]}`);
+  if (fixedQuery) query.push(fixedQuery);
   return query.length > 0 ? `${path}?${query.join('&')}` : path;
 }
 

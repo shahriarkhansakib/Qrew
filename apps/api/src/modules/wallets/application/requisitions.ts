@@ -1,4 +1,4 @@
-import type { CreateRequisitionRequest } from '@qrew/contracts';
+import type { CreateRequisitionRequest, RequisitionGroupTotalsQuery } from '@qrew/contracts';
 import { ConflictError } from '../../../shared/errors.js';
 import { assertFileLinkValid } from '../../files/index.js';
 import { personalRequest } from '../../idempotency/index.js';
@@ -8,6 +8,7 @@ import {
   requisitionNotFound,
   requisitionStateConflict,
 } from '../domain/wallets.js';
+import { requireOfficeCurrency } from './currency.js';
 import type { OfficeDecision } from './decision.js';
 import { toRequisitionDto } from './dto.js';
 import { takeNumber } from './numbers.js';
@@ -131,6 +132,21 @@ export class ListRequisitionsUseCase {
       readControls(this.deps, decision.scope),
     ]);
     return { ...page, items: page.items.map((item) => flagRequisition(item, controls)) };
+  }
+}
+
+/** Totals per group over the rows `ListRequisitionsUseCase` shows this person. */
+export class GetRequisitionGroupTotalsUseCase {
+  constructor(private readonly deps: WalletUseCaseDeps) {}
+
+  async execute(input: { decision: OfficeDecision; query: RequisitionGroupTotalsQuery }) {
+    const { scope } = input.decision;
+    const view = await moneyView(this.deps, input.decision, 'requisition');
+    const officeCurrency = await requireOfficeCurrency(this.deps.currencies, scope);
+    return this.deps.wallets.requisitionGroupTotals(scope, view, {
+      ...input.query,
+      officeCurrency,
+    });
   }
 }
 

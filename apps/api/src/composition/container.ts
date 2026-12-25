@@ -130,6 +130,7 @@ import {
   DrizzlePaymentMethodRepository,
   GetClientLedgerUseCase,
   GetFinanceSummaryUseCase,
+  GetPaymentGroupTotalsUseCase,
   LedgerService,
   ListBalancesUseCase,
   ListPaymentMethodsUseCase,
@@ -257,8 +258,10 @@ import {
   CreateWalletUseCase,
   DeleteReceiptUseCase,
   DisburseRequisitionUseCase,
+  GetExpenseGroupTotalsUseCase,
   GetExpenseTotalsUseCase,
   GetReceiptLinkUseCase,
+  GetRequisitionGroupTotalsUseCase,
   GetWalletStatementUseCase,
   GetWalletUseCase,
   ListExpenseCategoriesUseCase,
@@ -443,6 +446,7 @@ export interface AppContainer {
   readonly adjustLedger: AdjustLedgerUseCase;
   readonly listBalances: ListBalancesUseCase;
   readonly listPayments: ListPaymentsUseCase;
+  readonly getPaymentGroupTotals: GetPaymentGroupTotalsUseCase;
   readonly getFinanceSummary: GetFinanceSummaryUseCase;
   readonly listPaymentMethods: ListPaymentMethodsUseCase;
   readonly createPaymentMethod: CreatePaymentMethodUseCase;
@@ -492,6 +496,7 @@ export interface AppContainer {
     readonly adjustWallet: AdjustWalletUseCase;
     readonly createRequisition: CreateRequisitionUseCase;
     readonly listRequisitions: ListRequisitionsUseCase;
+    readonly getRequisitionGroupTotals: GetRequisitionGroupTotalsUseCase;
     readonly approveRequisition: ApproveRequisitionUseCase;
     readonly rejectRequisition: RejectRequisitionUseCase;
     readonly disburseRequisition: DisburseRequisitionUseCase;
@@ -512,6 +517,7 @@ export interface AppContainer {
     readonly listExpenses: ListExpensesUseCase;
     readonly voidExpense: VoidExpenseUseCase;
     readonly getExpenseTotals: GetExpenseTotalsUseCase;
+    readonly getExpenseGroupTotals: GetExpenseGroupTotalsUseCase;
   };
   readonly addVariant: AddVariantUseCase;
   readonly updateVariant: UpdateVariantUseCase;
@@ -801,6 +807,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     wallets: walletRepo,
     ledger: walletLedger,
     files: filesRepo,
+    currencies: officeSettingsRepo,
     unitOfWork,
     auditLog,
     moduleConfig: moduleConfigRepo,
@@ -816,6 +823,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     adjustWallet: new AdjustWalletUseCase(walletDeps),
     createRequisition: new CreateRequisitionUseCase(walletDeps),
     listRequisitions: new ListRequisitionsUseCase(walletDeps),
+    getRequisitionGroupTotals: new GetRequisitionGroupTotalsUseCase(walletDeps),
     approveRequisition: new ApproveRequisitionUseCase(walletDeps),
     rejectRequisition: new RejectRequisitionUseCase(walletDeps),
     disburseRequisition: new DisburseRequisitionUseCase(walletDeps),
@@ -829,6 +837,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     listExpenses: new ListExpensesUseCase(expenseDeps),
     voidExpense: new VoidExpenseUseCase(expenseDeps),
     getExpenseTotals: new GetExpenseTotalsUseCase(expenseDeps),
+    getExpenseGroupTotals: new GetExpenseGroupTotalsUseCase(expenseDeps),
   };
   const receiptDeps = {
     access: authorizationEngine,
@@ -918,6 +927,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
   const voidPayment = new VoidPaymentUseCase(ledgerDeps);
   const listBalances = new ListBalancesUseCase(ledgerDeps);
   const listPayments = new ListPaymentsUseCase(ledgerDeps);
+  const getPaymentGroupTotals = new GetPaymentGroupTotalsUseCase(ledgerDeps);
   const getFinanceSummary = new GetFinanceSummaryUseCase(ledgerDeps);
   const methodDeps = { methods: paymentMethodRepo, unitOfWork, auditLog };
   const listPaymentMethods = new ListPaymentMethodsUseCase(methodDeps);
@@ -1463,6 +1473,7 @@ export function createContainer(env: AppEnv, overrides: ContainerOverrides = {})
     adjustLedger,
     listBalances,
     listPayments,
+    getPaymentGroupTotals,
     getFinanceSummary,
     listPaymentMethods,
     createPaymentMethod,

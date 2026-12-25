@@ -1,5 +1,6 @@
-import { and, asc, count, desc, eq, getTableColumns, gte, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, count, eq, getTableColumns, gte, lt, lte, sql } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
+import { containing } from '../../../db/money-list.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type {
   BalancesQuery,
@@ -12,10 +13,12 @@ import type {
   LedgerRepositoryPort,
   NewLedgerEntry,
   NewPayment,
+  PaymentGroupQuery,
   PaymentRecord,
   PaymentsQuery,
   Statement,
 } from '../domain/ledger.js';
+import { paymentOrder, paymentWhere, readPaymentGroups } from './payment-list.js';
 import { clientRows, ledgerEntries, payments } from './schema.js';
 
 type EntryRow = typeof ledgerEntries.$inferSelect;
@@ -54,9 +57,6 @@ const inCurrency = (
   currency: string,
   officeCurrency: string,
 ) => sql`coalesce(${column}, ${officeCurrency}) = ${currency}`;
-
-/** `%`, `_` and `\\` in the text are literals, not wildcards. */
-const containing = (text: string) => `%${text.replace(/[\\%_]/g, '\\$&')}%`;
 
 /** Sums come back from Postgres as text. */
 const sum = (column: typeof ledgerEntries.amountMinor) =>
@@ -279,25 +279,14 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
     office: FinanceOfficeRef,
     query: PaymentsQuery & { readonly officeCurrency: string },
   ) {
-    const { page, pageSize, from, to, methodId, clientId, fileId, status } = query;
-    const where = and(
-      paymentScope(office),
-      from ? gte(payments.paidOn, from) : undefined,
-      to ? lte(payments.paidOn, to) : undefined,
-      methodId ? eq(payments.methodId, methodId) : undefined,
-      clientId ? eq(payments.clientId, clientId) : undefined,
-      fileId ? eq(payments.fileId, fileId) : undefined,
-      status ? eq(payments.status, status) : undefined,
-      query.currency
-        ? inCurrency(payments.currency, query.currency, query.officeCurrency)
-        : undefined,
-    );
+    const { page, pageSize } = query;
+    const where = paymentWhere(this.db, office, query);
     const [rows, [counted], totals] = await Promise.all([
       this.db
         .select()
         .from(payments)
         .where(where)
-        .orderBy(desc(payments.paidOn), desc(payments.id))
+        .orderBy(...paymentOrder(query))
         .limit(pageSize)
         .offset((page - 1) * pageSize),
       this.db.select({ items: count() }).from(payments).where(where),
@@ -318,6 +307,10 @@ export class DrizzleLedgerRepository implements LedgerRepositoryPort {
         totalMinor: Number(row.total),
       })),
     };
+  }
+
+  paymentGroupTotals(office: FinanceOfficeRef, query: PaymentGroupQuery) {
+    return readPaymentGroups(this.db, office, query);
   }
 
   async isPaymentNumberUsed(
