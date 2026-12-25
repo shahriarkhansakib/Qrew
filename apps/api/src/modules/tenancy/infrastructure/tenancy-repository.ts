@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import { generateId } from '../../../shared/id.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
@@ -1564,6 +1564,7 @@ export class DrizzleTenancyRepository
   async findPendingInvitationByEmail(
     tenantId: TenantId,
     email: string,
+    officeId?: OfficeId | null,
     tx?: TransactionContext,
   ): Promise<TenantInvitationEntity | null> {
     const executor = resolveDbExecutor(this.db, tx);
@@ -1575,6 +1576,9 @@ export class DrizzleTenancyRepository
           eq(tenantInvitations.tenantId, tenantId),
           eq(tenantInvitations.email, email),
           eq(tenantInvitations.status, 'pending'),
+          officeId == null
+            ? or(isNull(tenantInvitations.officeId), isNotNull(tenantInvitations.roleId))
+            : and(eq(tenantInvitations.officeId, officeId), isNull(tenantInvitations.roleId)),
         ),
       )
       .limit(1);
@@ -1620,6 +1624,21 @@ export class DrizzleTenancyRepository
       .select()
       .from(tenantInvitations)
       .where(eq(tenantInvitations.tenantId, tenantId))
+      .orderBy(desc(tenantInvitations.createdAt));
+
+    return rows.map((row) => this.toInvitationEntity(row));
+  }
+
+  async listInvitationsByOffice(
+    tenantId: TenantId,
+    officeId: OfficeId,
+  ): Promise<readonly TenantInvitationEntity[]> {
+    const rows = await this.db
+      .select()
+      .from(tenantInvitations)
+      .where(
+        and(eq(tenantInvitations.tenantId, tenantId), eq(tenantInvitations.officeId, officeId)),
+      )
       .orderBy(desc(tenantInvitations.createdAt));
 
     return rows.map((row) => this.toInvitationEntity(row));
@@ -1691,7 +1710,11 @@ export class DrizzleTenancyRepository
   }
 
   async markInvitationRevoked(
-    input: { readonly tenantId: TenantId; readonly invitationId: string },
+    input: {
+      readonly tenantId: TenantId;
+      readonly officeId?: OfficeId;
+      readonly invitationId: string;
+    },
     tx?: TransactionContext,
   ): Promise<TenantInvitationEntity | null> {
     const executor = resolveDbExecutor(this.db, tx);
@@ -1708,6 +1731,7 @@ export class DrizzleTenancyRepository
           eq(tenantInvitations.tenantId, input.tenantId),
           eq(tenantInvitations.id, input.invitationId),
           eq(tenantInvitations.status, 'pending'),
+          ...(input.officeId ? [eq(tenantInvitations.officeId, input.officeId)] : []),
         ),
       )
       .returning();

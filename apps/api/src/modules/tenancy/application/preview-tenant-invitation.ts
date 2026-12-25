@@ -35,8 +35,11 @@ export class PreviewTenantInvitationUseCase {
       throw new NotFoundError('INVITATION_NOT_FOUND', 'Invitation token is invalid');
     }
 
-    const [role, office] = await Promise.all([
+    const [role, officeRole, office] = await Promise.all([
       invitation.roleId ? this.authzRepo.findRoleById(invitation.roleId) : Promise.resolve(null),
+      invitation.officeRoleId
+        ? this.authzRepo.findRoleById(invitation.officeRoleId)
+        : Promise.resolve(null),
       invitation.officeId
         ? this.tenancyRepo.findOfficeById(tenant.id, invitation.officeId)
         : Promise.resolve(null),
@@ -52,7 +55,7 @@ export class PreviewTenantInvitationUseCase {
       tenantName: tenant.name,
       tenantSlug: tenant.slug,
       email: invitation.email,
-      roleName: role?.name ?? 'Member',
+      roleName: role?.name ?? officeRole?.name ?? 'Member',
       officeName: office?.name ?? null,
       status,
       expiresAt: invitation.expiresAt,
