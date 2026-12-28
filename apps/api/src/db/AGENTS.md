@@ -6,6 +6,7 @@ The connection to PostgreSQL and the shared way to use a transaction.
 
 - [client.ts](client.ts): `createDatabase` (pool of 10 and Drizzle), `resolveDbExecutor` (the transaction when there is one, else the pool), `DrizzleUnitOfWork` and `DrizzleAuditRepository`.
 - [schema.ts](schema.ts): re-exports the tables of every module for Drizzle's types. The tables themselves live in each module's `infrastructure/schema.ts`.
+- [money-list.ts](money-list.ts): what the expense, requisition, wallet and payment lists share: search text, date filters, sorting and group totals.
 
 ## How
 
