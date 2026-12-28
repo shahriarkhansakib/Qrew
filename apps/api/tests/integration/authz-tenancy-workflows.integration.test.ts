@@ -849,7 +849,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
           origin: harness.env.WEB_PUBLIC_ORIGIN,
           cookie: aliceUniversalJar.toHeader(),
         },
-        body: JSON.stringify({ email: 'shared@multi.test', roleId: null }),
+        body: JSON.stringify({ email: 'shared@multi.test', roleId: tenantAdminRole.id }),
       },
     );
     expect(inviteSharedARes.status).toBe(201);
@@ -867,6 +867,14 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
     const sharedAcceptedA = (await acceptSharedARes.json()) as { membershipId: string };
 
     harness.emailSpy.clear();
+    const betaRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantB.id),
+      officeId: null,
+      scopeType: 'tenant',
+      key: 'beta-viewer',
+      name: 'Beta Viewer',
+      permissions: ['tenant.read'],
+    });
     const inviteSharedBRes = await harness.app.request(
       `/api/v1/tenants/${tenantB.id}/invitations`,
       {
@@ -876,7 +884,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
           origin: harness.env.WEB_PUBLIC_ORIGIN,
           cookie: bob.jar.toHeader(),
         },
-        body: JSON.stringify({ email: 'shared@multi.test', roleId: null }),
+        body: JSON.stringify({ email: 'shared@multi.test', roleId: betaRole.id }),
       },
     );
     expect(inviteSharedBRes.status).toBe(201);
@@ -926,7 +934,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
             origin: harness.env.WEB_PUBLIC_ORIGIN,
             cookie: aliceUniversalJar.toHeader(),
           },
-          body: JSON.stringify({ email: 'shared@multi.test', roleId: null }),
+          body: JSON.stringify({ email: 'shared@multi.test', roleId: tenantAdminRole.id }),
         })
       ).status,
     ).toBe(409);
@@ -953,7 +961,7 @@ describe('Authz, Tenancy Invitations, Memberships, Custom Roles & Platform Overs
           origin: harness.env.WEB_PUBLIC_ORIGIN,
           cookie: aliceUniversalJar.toHeader(),
         },
-        body: JSON.stringify({ email: 'shared@multi.test', roleId: null }),
+        body: JSON.stringify({ email: 'shared@multi.test', roleId: tenantAdminRole.id }),
       },
     );
     expect(reinviteAfterDelete.status).toBe(201);

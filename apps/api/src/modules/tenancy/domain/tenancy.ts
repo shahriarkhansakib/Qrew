@@ -494,6 +494,7 @@ export interface TenancyRepositoryPort {
     tx?: TransactionContext,
   ): Promise<TenantInvitationEntity | null>;
   listInvitationsByTenant(tenantId: TenantId): Promise<readonly TenantInvitationEntity[]>;
+  /** Only the invitations the office sent itself: a tenant's own carries a tenant role. */
   listInvitationsByOffice(
     tenantId: TenantId,
     officeId: OfficeId,

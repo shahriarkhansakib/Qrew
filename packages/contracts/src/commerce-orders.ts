@@ -58,6 +58,8 @@ export type CancelOrderRequest = z.infer<typeof CancelOrderRequestSchema>;
 
 export const ListOrdersQuerySchema = PaginationQuerySchema.extend({
   status: OrderStatusSchema.optional(),
+  /** `web` for orders from a website, `admin` for orders staff made. */
+  source: OrderSourceSchema.optional(),
   customerId: UuidV7Schema.optional(),
   /** Created at or after this time. */
   from: z.iso.datetime({ offset: true }).optional(),

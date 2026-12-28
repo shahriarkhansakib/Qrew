@@ -556,6 +556,14 @@ describe('Access scope separation & two owner roles (ADR-0011)', () => {
       expect(attachOfficeRes.status).toBe(422);
 
       // 4. POST /invitations with officeRoleId: office_owner -> 403 OWNER_ROLE_ASSIGNMENT_FORBIDDEN
+      const tenantHelper = await harness.container.authzRepo.insertCustomRole({
+        tenantId: asTenantId(tenantId),
+        officeId: null,
+        scopeType: 'tenant',
+        key: 'tenant-helper',
+        name: 'Tenant Helper',
+        permissions: ['tenant.read'],
+      });
       const inviteOfficeOwnerRes = await harness.app.request(
         `/api/v1/tenants/${tenantId}/invitations`,
         {
@@ -563,7 +571,7 @@ describe('Access scope separation & two owner roles (ADR-0011)', () => {
           headers,
           body: JSON.stringify({
             email: 'invited-owner@scope.test',
-            roleId: null,
+            roleId: tenantHelper.id,
             officeId,
             officeRoleId: roles.office_owner,
           }),

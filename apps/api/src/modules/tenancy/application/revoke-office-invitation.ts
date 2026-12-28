@@ -27,7 +27,8 @@ export class RevokeOfficeInvitationUseCase {
         input.invitationId,
         tx,
       );
-      if (!invitation || invitation.officeId !== officeId) {
+      // A tenant role means the tenant sent it, even when it also names this office.
+      if (!invitation || invitation.officeId !== officeId || invitation.roleId !== null) {
         throw new NotFoundError('INVITATION_NOT_FOUND', 'Invitation not found in this office');
       }
 

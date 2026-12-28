@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runOnboard } from '../../src/cli/onboarding/run-onboard.js';
+import { asTenantId } from '../../src/modules/authz/index.js';
 import {
   createTestHarness,
   extractFirstUrl,
@@ -106,12 +107,20 @@ describe('Provisioning flags', () => {
         });
         const [tenant] = (await tenants.json()) as { id: string }[];
         await harness.container.authzRepo.ensureSystemRolesSeeded();
+        const role = await harness.container.authzRepo.insertCustomRole({
+          tenantId: asTenantId(tenant?.id ?? ''),
+          officeId: null,
+          scopeType: 'tenant',
+          key: 'viewer',
+          name: 'Viewer',
+          permissions: ['tenant.read'],
+        });
         harness.emailSpy.clear();
 
         const invite = await post(
           harness,
           `/api/v1/tenants/${tenant?.id}/invitations`,
-          { email: 'alice@example.test', roleId: null },
+          { email: 'alice@example.test', roleId: role.id },
           owner,
         );
         expect(invite.status).toBe(201);

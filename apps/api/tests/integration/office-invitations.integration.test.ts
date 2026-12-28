@@ -546,6 +546,84 @@ describe('Office invitations (#140)', () => {
         owner,
       );
       expect(crossRevoke.status).toBe(404);
+
+      // A tenant invitation that also names Office A still belongs to the tenant.
+      const tenantRoleId = await createCustomRole({
+        scopeType: 'tenant',
+        key: 'tenant_helper',
+        name: 'Tenant Helper',
+        permissions: [PERMISSIONS.OFFICE_READ],
+      });
+      const fromTenant = await post(
+        `/api/v1/tenants/${tenantId}/invitations`,
+        { email: 'helper@office-inv.test', roleId: tenantRoleId, officeId: officeAId },
+        owner,
+      );
+      expect(fromTenant.status).toBe(201);
+      const { id } = (await fromTenant.json()) as { id: string };
+
+      const listed = await get(
+        `/api/v1/tenants/${tenantId}/offices/${officeAId}/invitations`,
+        owner,
+      );
+      expect(await listed.json()).toEqual([]);
+      const refused = await del(
+        `/api/v1/tenants/${tenantId}/offices/${officeAId}/invitations/${id}`,
+        owner,
+      );
+      expect(refused.status).toBe(404);
+      const byTenant = await del(`/api/v1/tenants/${tenantId}/invitations/${id}`, owner);
+      expect(byTenant.status).toBe(200);
+    });
+
+    it('refuses a tenant invitation without a tenant role', async () => {
+      for (const body of [{}, { roleId: null }, { officeId: officeAId }]) {
+        const res = await post(
+          `/api/v1/tenants/${tenantId}/invitations`,
+          { email: 'no-role@office-inv.test', ...body },
+          owner,
+        );
+        expect(res.status).toBe(422);
+      }
+      expect(await harness.container.db.select().from(tenantInvitations)).toHaveLength(0);
+    });
+
+    it('refuses a tenant invitation once the person joined through an office, and drops nothing silently', async () => {
+      const tenantRoleId = await createCustomRole({
+        scopeType: 'tenant',
+        key: 'tenant_helper',
+        name: 'Tenant Helper',
+        permissions: [PERMISSIONS.OFFICE_READ],
+      });
+      const fromTenant = await post(
+        `/api/v1/tenants/${tenantId}/invitations`,
+        { email: 'both@office-inv.test', roleId: tenantRoleId, officeId: officeAId },
+        owner,
+      );
+      expect(fromTenant.status).toBe(201);
+      const { id } = (await fromTenant.json()) as { id: string };
+      const tenantToken = lastToken();
+      await post(
+        `/api/v1/tenants/${tenantId}/offices/${officeBId}/invitations`,
+        { email: 'both@office-inv.test' },
+        owner,
+      );
+      const joined = await post(`/api/v1/t/${SLUG}/invitations/accept`, {
+        token: lastToken(),
+        name: 'Both',
+        password: PASSWORD,
+      });
+      expect(joined.status).toBe(200);
+
+      const second = await post(`/api/v1/t/${SLUG}/invitations/accept`, { token: tenantToken });
+
+      expect(second.status).toBe(409);
+      expect(await second.json()).toMatchObject({ error: { code: 'MEMBER_ALREADY_EXISTS' } });
+      const [row] = await harness.container.db
+        .select()
+        .from(tenantInvitations)
+        .where(eq(tenantInvitations.id, id));
+      expect(row?.status).toBe('pending');
     });
   });
 });

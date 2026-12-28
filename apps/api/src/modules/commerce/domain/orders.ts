@@ -72,6 +72,7 @@ export interface OrderPageQuery {
   readonly page: number;
   readonly pageSize: number;
   readonly status?: OrderStatus;
+  readonly source?: OrderSource;
   readonly customerId?: string;
   readonly from?: string;
   readonly to?: string;

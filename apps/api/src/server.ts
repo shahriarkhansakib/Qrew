@@ -4,29 +4,34 @@ import { createContainer } from './composition/container.js';
 import { loadEnv } from './shared/env.js';
 import { createErrorTracker } from './shared/error-tracker.js';
 
-const COD_HOLD_SWEEP_INTERVAL_MS = 15 * 60 * 1000;
+const SWEEP_INTERVAL_MS = 15 * 60 * 1000;
 
 const env = loadEnv();
 const errorTracker = createErrorTracker(env);
 const container = createContainer(env, { errorTracker });
 const app = createApp(container);
 
-let codHoldSweepRunning = false;
-function runCodHoldSweep(): void {
-  if (codHoldSweepRunning) return;
-  codHoldSweepRunning = true;
+let sweepRunning = false;
+function runSweep(): void {
+  if (sweepRunning) return;
+  sweepRunning = true;
   void container.releaseExpiredCodHolds
     .execute()
     .catch((err: unknown) => {
       container.logger.error({ err }, 'Unexpected error in expired COD hold sweep');
     })
+    // At most once a day, right after the sweep, so it never wakes the database by itself.
+    .then(() => container.removeOldRecords.executeIfDue())
+    .catch((err: unknown) => {
+      container.logger.error({ err }, 'Unexpected error while removing old records');
+    })
     .finally(() => {
-      codHoldSweepRunning = false;
+      sweepRunning = false;
     });
 }
 
-const codHoldSweepTimer = setInterval(runCodHoldSweep, COD_HOLD_SWEEP_INTERVAL_MS);
-codHoldSweepTimer.unref();
+const sweepTimer = setInterval(runSweep, SWEEP_INTERVAL_MS);
+sweepTimer.unref();
 
 const server = serve(
   {
@@ -35,13 +40,13 @@ const server = serve(
   },
   (info) => {
     container.logger.info({ port: info.port, nodeEnv: env.NODE_ENV }, 'Qrew API server listening');
-    runCodHoldSweep();
+    runSweep();
   },
 );
 
 async function shutdown(signal: string): Promise<void> {
   container.logger.info({ signal }, 'Shutting down Qrew API server');
-  clearInterval(codHoldSweepTimer);
+  clearInterval(sweepTimer);
   const forceExitTimer = setTimeout(() => {
     void container.close().finally(() => {
       process.exit(0);

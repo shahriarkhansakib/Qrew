@@ -33,6 +33,7 @@ describe('Password reset and invitations (#190)', () => {
   let harness: TestHarness;
   let owner: TestCookieJar;
   let tenantId: string;
+  let guestRoleId: string;
 
   beforeAll(async () => {
     harness = await createTestHarness();
@@ -64,6 +65,15 @@ describe('Password reset and invitations (#190)', () => {
       passwordHash: await new FastTestPasswordHasher().hash(PASSWORD),
       roleId: null,
     });
+    const guestRole = await harness.container.authzRepo.insertCustomRole({
+      tenantId: asTenantId(tenantId),
+      officeId: null,
+      scopeType: 'tenant',
+      key: 'guest',
+      name: 'Guest',
+      permissions: ['tenant.read'],
+    });
+    guestRoleId = guestRole.id;
     harness.emailSpy.clear();
   });
 
@@ -112,7 +122,7 @@ describe('Password reset and invitations (#190)', () => {
   }
 
   const invite = (email = GUEST, app = harness.app) =>
-    post(`/api/v1/tenants/${tenantId}/invitations`, { email }, owner, app);
+    post(`/api/v1/tenants/${tenantId}/invitations`, { email, roleId: guestRoleId }, owner, app);
 
   const accept = (token: string) =>
     post(`/api/v1/t/${SLUG}/invitations/accept`, { token, name: 'Guest', password: PASSWORD });

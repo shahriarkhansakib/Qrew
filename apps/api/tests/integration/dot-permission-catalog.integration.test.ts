@@ -6,6 +6,7 @@ import { asUserId } from '../../src/modules/authn/index.js';
 import {
   asOfficeId,
   asTenantId,
+  PERMISSION_CATALOG,
   PLATFORM_ROLE_PERMISSIONS,
   SYSTEM_ROLE_DEFINITIONS,
   type SystemTenantRoleKey,
@@ -116,6 +117,29 @@ describe('Dot permission catalog migration & Phase 2 retirement', () => {
       for (const item of catalogBody) {
         expect(item.key).not.toContain(':');
       }
+    });
+
+    it('replaces a stored permission text that names a key, which seeding alone never does', async () => {
+      const { authzRepo, db } = harness.container;
+      await authzRepo.ensureSystemRolesSeeded();
+      const current = PERMISSION_CATALOG.find((p) => p.key === 'office.member.update')?.description;
+      const storedText = async () =>
+        (await authzRepo.listPermissionCatalog()).find((p) => p.key === 'office.member.update')
+          ?.description;
+      const old = 'A role change also requires office.member.assign_role.';
+      await db
+        .update(permissions)
+        .set({ description: old })
+        .where(eq(permissions.key, 'office.member.update'));
+      expect(await storedText()).toBe(old);
+
+      const textMigration = await readFile(
+        path.resolve(import.meta.dirname, '../../drizzle/0042_permission_text_without_key.sql'),
+        'utf8',
+      );
+      await db.execute(sql.raw(textMigration));
+
+      expect(await storedText()).toBe(current);
     });
 
     it('allows guarded tenant and office routes with dot keys', async () => {

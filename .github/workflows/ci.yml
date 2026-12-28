@@ -82,8 +82,11 @@ jobs:
       - name: Biome formatting check
         run: pnpm format:check
 
-      - name: Agent files in sync
+      - name: Agent files, guides, links and file sizes
         run: pnpm agents:check
+
+      - name: Script tests
+        run: pnpm test:scripts
 
       - name: Biome lint check
         run: pnpm lint:biome
@@ -112,7 +115,7 @@ jobs:
 
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:18-alpine
+        image: mirror.gcr.io/library/postgres:18-alpine
         env:
           POSTGRES_USER: qrew
           POSTGRES_PASSWORD: qrew_dev_password
@@ -197,7 +200,7 @@ jobs:
 
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:18-alpine
+        image: mirror.gcr.io/library/postgres:18-alpine
         env:
           POSTGRES_USER: qrew
           POSTGRES_PASSWORD: qrew_dev_password

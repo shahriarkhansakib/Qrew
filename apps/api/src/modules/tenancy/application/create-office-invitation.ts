@@ -101,6 +101,8 @@ export class CreateOfficeInvitationUseCase {
     const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
 
     const invitation = await this.unitOfWork.execute(async (tx) => {
+      // Locked before any invitation row, in the same order as accepting one.
+      await this.tenancyRepo.lockTenantForUpdate(tenantId, tx);
       if (officeRole) {
         await assertActorCanDelegateOfficeRole({
           authzRepo: this.authzRepo,

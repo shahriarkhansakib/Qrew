@@ -178,6 +178,8 @@ describe('Dot permission catalog (Phase 2: colon keys retired)', () => {
       expect(new Set(keys).size).toBe(keys.length);
       for (const entry of PERMISSION_CATALOG) {
         expect(entry.key).toMatch(DOT_KEY_REGEX);
+        // People read these texts, so they never name another permission by its key.
+        expect(entry.description).not.toMatch(/\b(platform|tenant|office|shared)\.[a-z_]/);
       }
       for (const value of permissionValues) {
         expect(value).toMatch(DOT_KEY_REGEX);

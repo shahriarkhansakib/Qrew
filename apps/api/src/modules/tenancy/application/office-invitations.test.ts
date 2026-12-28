@@ -104,6 +104,41 @@ const TENANT_CUSTOM_ROLE: RoleWithPermissionsRecord = {
   createdAt: new Date(),
 };
 
+const existingMember: TenantMembershipRecord = {
+  id: 'mem-existing',
+  tenantId: TENANT_ID,
+  userId: null,
+  email: 'existing@alpha.test',
+  name: 'Existing Member',
+  passwordHash: 'original-hash',
+  emailVerifiedAt: new Date(),
+  roleId: TENANT_CUSTOM_ROLE.id,
+  status: 'active',
+  createdAt: new Date(),
+};
+
+const TENANT_INVITATION_TOKEN = 'tenant-invitation-token';
+
+/** Sent by the tenant: a tenant role, and an office on top. */
+const tenantInvitation: TenantInvitationEntity = {
+  id: 'inv-tenant',
+  tenantId: TENANT_ID,
+  email: existingMember.email,
+  roleId: TENANT_CUSTOM_ROLE.id,
+  officeId: OFFICE_A,
+  officeRoleId: null,
+  tokenHash: createHash('sha256').update(TENANT_INVITATION_TOKEN).digest('hex'),
+  status: 'pending',
+  invitedByUserId: ACTOR_USER_ID,
+  invitedByMembershipId: ACTOR_MEM_ID,
+  acceptedByUserId: null,
+  acceptedByMembershipId: null,
+  expiresAt: new Date(Date.now() + 60_000),
+  acceptedAt: null,
+  revokedAt: null,
+  createdAt: new Date(),
+};
+
 function makeDecision(
   officeId: OfficeId,
   roleKey = 'office_owner',
@@ -132,6 +167,7 @@ function makeHarness() {
   const sessions: Array<{ membershipId: string }> = [];
   const audits: Array<{ action: string; scopeType: string; officeId: OfficeId | null }> = [];
   const emails: Array<{ to: string; text: string }> = [];
+  const calls: string[] = [];
 
   const roles = new Map<string, RoleWithPermissionsRecord>(
     [
@@ -169,6 +205,10 @@ function makeHarness() {
           }
         : null,
     ),
+    lockTenantForUpdate: vi.fn(async (id: TenantId) => {
+      calls.push('lock tenant');
+      return { id, name: 'Alpha', slug: 'alpha', status: 'active' as const, createdAt: new Date() };
+    }),
     findOfficeById: vi.fn(async (tenantId: TenantId, officeId: OfficeId) => {
       if (tenantId !== TENANT_ID) return null;
       if (officeId === OFFICE_A) {
@@ -257,15 +297,18 @@ function makeHarness() {
             (officeId == null ? inv.officeId === null : inv.officeId === officeId),
         ) ?? null,
     ),
-    findInvitationByTokenHash: vi.fn(
-      async (tokenHash: string) => invitations.find((i) => i.tokenHash === tokenHash) ?? null,
-    ),
+    findInvitationByTokenHash: vi.fn(async (tokenHash: string) => {
+      calls.push('read invitation');
+      return invitations.find((i) => i.tokenHash === tokenHash) ?? null;
+    }),
     findInvitationById: vi.fn(
       async (tenantId: TenantId, id: string) =>
         invitations.find((i) => i.tenantId === tenantId && i.id === id) ?? null,
     ),
     listInvitationsByOffice: vi.fn(async (tenantId: TenantId, officeId: OfficeId) =>
-      invitations.filter((i) => i.tenantId === tenantId && i.officeId === officeId),
+      invitations.filter(
+        (i) => i.tenantId === tenantId && i.officeId === officeId && i.roleId === null,
+      ),
     ),
     insertInvitation: vi.fn(
       async (input: Parameters<TenancyRepositoryPort['insertInvitation']>[0]) => {
@@ -421,6 +464,7 @@ function makeHarness() {
     sessions,
     audits,
     emails,
+    calls,
     emailPort,
     createUseCase,
     listUseCase,
@@ -497,18 +541,7 @@ describe('Office invitations unit tests', () => {
   describe('edge cases', () => {
     it('reuses an existing active tenant membership without altering its tenant role or credentials', async () => {
       const h = makeHarness();
-      h.memberships.push({
-        id: 'mem-existing',
-        tenantId: TENANT_ID,
-        userId: null,
-        email: 'existing@alpha.test',
-        name: 'Existing Member',
-        passwordHash: 'original-hash',
-        emailVerifiedAt: new Date(),
-        roleId: TENANT_CUSTOM_ROLE.id,
-        status: 'active',
-        createdAt: new Date(),
-      });
+      h.memberships.push(existingMember);
 
       await h.createUseCase.execute({
         decision: makeDecision(OFFICE_A),
@@ -528,6 +561,21 @@ describe('Office invitations unit tests', () => {
       expect(h.memberships[0]!.roleId).toBe(TENANT_CUSTOM_ROLE.id);
       expect(h.memberships[0]!.passwordHash).toBe('original-hash');
       expect(h.sessions).toHaveLength(0);
+    });
+
+    it('locks the tenant before it reads the invitation, so it waits for an ownership change', async () => {
+      const h = makeHarness();
+      await h.createUseCase.execute({ decision: makeDecision(OFFICE_A), email: 'new@alpha.test' });
+      h.calls.length = 0;
+
+      await h.acceptUseCase.execute({
+        tenantSlug: 'alpha',
+        token: tokenFromEmail(h.emails[0]!.text),
+        name: 'New Person',
+        password: 'StrongPassword#2026!',
+      });
+
+      expect(h.calls).toEqual(['lock tenant', 'read invitation']);
     });
 
     it('withdraws the pending invitation when sending email fails', async () => {
@@ -600,6 +648,25 @@ describe('Office invitations unit tests', () => {
           token,
         }),
       ).rejects.toBeInstanceOf(ValidationError);
+    });
+
+    it('refuses a tenant invitation that names the office: no revoke, and no accept by an existing member', async () => {
+      const h = makeHarness();
+      h.memberships.push(existingMember);
+      h.invitations.push(tenantInvitation);
+
+      await expect(
+        h.revokeUseCase.execute({
+          decision: makeDecision(OFFICE_A),
+          invitationId: tenantInvitation.id,
+        }),
+      ).rejects.toMatchObject({ code: 'INVITATION_NOT_FOUND', statusCode: 404 });
+      await expect(
+        h.acceptUseCase.execute({ tenantSlug: 'alpha', token: TENANT_INVITATION_TOKEN }),
+      ).rejects.toMatchObject({ code: 'MEMBER_ALREADY_EXISTS', statusCode: 409 });
+
+      expect(h.invitations[0]!.status).toBe('pending');
+      expect(h.assignments).toHaveLength(0);
     });
 
     it('refuses expired or already accepted invitations', async () => {

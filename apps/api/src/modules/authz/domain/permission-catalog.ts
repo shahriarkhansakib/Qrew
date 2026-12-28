@@ -101,7 +101,7 @@ const PLAN_CATALOG_TUPLES: readonly RawCatalogTuple[] = [
     'office.member.update',
     'office',
     'Access control',
-    'Edit an office membership. A role change also requires office.member.assign_role.',
+    'Edit an office membership. Changing the role also needs the permission to assign roles.',
   ],
   [
     'PER_000012',

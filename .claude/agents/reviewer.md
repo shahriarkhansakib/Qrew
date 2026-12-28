@@ -22,6 +22,9 @@ commands (`git diff`, `git log`, `git show`, `git status`, `git branch --show-cu
    of your attention on tenant isolation, authorization, transactions and migrations. Do not check
    what CI enforces mechanically (format, lint, types). Skip generated agent files.
 
+4. Check the living docs (root `AGENTS.md`, section 2): name every one that the diff makes untrue and
+   does not update.
+
 ## What to return
 
 Findings grouped as **Blockers**, **Should fix**, **Nits** (`path:line - what, why, fix`), then one

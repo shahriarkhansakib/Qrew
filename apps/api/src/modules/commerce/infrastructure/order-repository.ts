@@ -183,11 +183,12 @@ export class DrizzleOrderRepository implements OrderRepositoryPort {
 
   async listOrders(
     office: OfficeRef,
-    { page, pageSize, status, customerId, from, to, search }: OrderPageQuery,
+    { page, pageSize, status, source, customerId, from, to, search }: OrderPageQuery,
   ) {
     const where = and(
       orderScope(office),
       status ? eq(orders.status, status) : undefined,
+      source ? eq(orders.source, source) : undefined,
       customerId ? eq(orders.customerId, customerId) : undefined,
       from ? gte(orders.createdAt, new Date(from)) : undefined,
       // Stored times have microseconds, so take in the whole millisecond of `to`.

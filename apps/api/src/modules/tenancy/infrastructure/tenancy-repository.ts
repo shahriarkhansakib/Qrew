@@ -1637,7 +1637,11 @@ export class DrizzleTenancyRepository
       .select()
       .from(tenantInvitations)
       .where(
-        and(eq(tenantInvitations.tenantId, tenantId), eq(tenantInvitations.officeId, officeId)),
+        and(
+          eq(tenantInvitations.tenantId, tenantId),
+          eq(tenantInvitations.officeId, officeId),
+          isNull(tenantInvitations.roleId),
+        ),
       )
       .orderBy(desc(tenantInvitations.createdAt));
 

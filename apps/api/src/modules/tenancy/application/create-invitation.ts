@@ -62,7 +62,7 @@ export class CreateInvitationUseCase {
       readonly tenantId: TenantId;
     }>;
     readonly email: string;
-    readonly roleId?: string | null;
+    readonly roleId: string;
     readonly officeId?: OfficeId;
     readonly officeRoleId?: string | null;
   }): Promise<InvitationSummary> {
@@ -70,15 +70,13 @@ export class CreateInvitationUseCase {
     const normalizedEmail = input.email.trim().toLowerCase();
 
     await this.authzRepo.ensureSystemRolesSeeded();
-    const tenantRole = input.roleId
-      ? await resolveEligibleTenantRole({
-          authzRepo: this.authzRepo,
-          tenantId,
-          roleId: input.roleId,
-        })
-      : null;
+    const tenantRole = await resolveEligibleTenantRole({
+      authzRepo: this.authzRepo,
+      tenantId,
+      roleId: input.roleId,
+    });
 
-    if (tenantRole?.key === 'tenant_owner') {
+    if (tenantRole.key === 'tenant_owner') {
       throw new ForbiddenError(
         'OWNER_INVITE_FORBIDDEN',
         'Cannot invite directly as Tenant Owner; invite as a member first and promote or transfer ownership',
@@ -127,6 +125,8 @@ export class CreateInvitationUseCase {
     const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
 
     const invitation = await this.unitOfWork.execute(async (tx) => {
+      // Locked before any invitation row, in the same order as accepting one.
+      await this.tenancyRepo.lockTenantForUpdate(tenantId, tx);
       const actor = {
         authzRepo: this.authzRepo,
         membershipLookup: this.membershipLookup,
@@ -137,17 +137,15 @@ export class CreateInvitationUseCase {
         tx,
       };
       // Re-read the roles inside the transaction so the check sees their current permissions.
-      if (tenantRole) {
-        await assertActorCanDelegateTenantRole({
-          ...actor,
-          targetRole: await resolveEligibleTenantRole({
-            authzRepo: this.authzRepo,
-            tenantId,
-            roleId: tenantRole.id,
-            tx,
-          }),
-        });
-      }
+      await assertActorCanDelegateTenantRole({
+        ...actor,
+        targetRole: await resolveEligibleTenantRole({
+          authzRepo: this.authzRepo,
+          tenantId,
+          roleId: tenantRole.id,
+          tx,
+        }),
+      });
       if (input.officeId && officeRole) {
         await assertActorCanDelegateOfficeRole({
           ...actor,
@@ -177,7 +175,7 @@ export class CreateInvitationUseCase {
       const pending = await this.tenancyRepo.findPendingInvitationByEmail(
         tenantId,
         normalizedEmail,
-        tenantRole ? null : (input.officeId ?? null),
+        null,
         tx,
       );
       if (pending && pending.expiresAt.getTime() > Date.now()) {
@@ -192,7 +190,7 @@ export class CreateInvitationUseCase {
         {
           tenantId,
           email: normalizedEmail,
-          roleId: tenantRole?.id ?? null,
+          roleId: tenantRole.id,
           officeId: input.officeId ?? null,
           officeRoleId: officeRole?.id ?? null,
           tokenHash,
@@ -218,7 +216,7 @@ export class CreateInvitationUseCase {
             actorEmail: input.decision.actorEmail,
             actorName: input.decision.actorName,
             email: normalizedEmail,
-            roleKey: tenantRole?.key ?? null,
+            roleKey: tenantRole.key,
             officeId: input.officeId ?? null,
             officeRoleKey: officeRole?.key ?? null,
           },
@@ -231,13 +229,12 @@ export class CreateInvitationUseCase {
 
     const acceptUrl = `${this.webPublicOrigin}/t/${encodeURIComponent(tenant.slug)}/invitations/accept?token=${encodeURIComponent(rawToken)}`;
     const officeText = officeName ? ` and the ${officeName} office` : '';
-    const roleLabel = tenantRole?.name ?? officeRole?.name ?? 'Member';
     try {
       await this.emailPort.sendEmail({
         to: normalizedEmail,
         subject: `You're invited to join ${tenant.name} on Qrew`,
-        text: `You have been invited to join ${tenant.name}${officeText} as ${roleLabel}. Create your workspace account using this link: ${acceptUrl}`,
-        html: `<p>You have been invited to join <strong>${tenant.name}</strong>${officeText} as <strong>${roleLabel}</strong>.</p><p><a href="${acceptUrl}">Create Account &amp; Accept Invitation</a></p>`,
+        text: `You have been invited to join ${tenant.name}${officeText} as ${tenantRole.name}. Create your workspace account using this link: ${acceptUrl}`,
+        html: `<p>You have been invited to join <strong>${tenant.name}</strong>${officeText} as <strong>${tenantRole.name}</strong>.</p><p><a href="${acceptUrl}">Create Account &amp; Accept Invitation</a></p>`,
       });
     } catch (error) {
       let failure = describeFailure(error);
@@ -262,8 +259,8 @@ export class CreateInvitationUseCase {
       tenantId: invitation.tenantId,
       email: invitation.email,
       roleId: invitation.roleId,
-      roleKey: tenantRole?.key ?? null,
-      roleName: tenantRole?.name ?? null,
+      roleKey: tenantRole.key,
+      roleName: tenantRole.name,
       officeId: invitation.officeId,
       officeName,
       officeRoleId: invitation.officeRoleId,
