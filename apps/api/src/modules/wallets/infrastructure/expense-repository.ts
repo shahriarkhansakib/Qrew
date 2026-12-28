@@ -1,18 +1,19 @@
-import { and, asc, count, desc, eq, getTableColumns, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, count, eq, getTableColumns, gte, lte, sql } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type {
   CategoryTotal,
   DateRange,
   ExpenseCategoryRecord,
+  ExpenseGroupQuery,
   ExpenseQuery,
   ExpenseRecord,
   ExpenseRepositoryPort,
 } from '../domain/expenses.js';
-import { type MoneyView, onlyMember } from '../domain/visibility.js';
+import type { MoneyView } from '../domain/visibility.js';
 import type { OfficeRef, Page } from '../domain/wallets.js';
-import { expenseCategories, expenses, wallets } from './schema.js';
-import { walletScope } from './wallet-repository.js';
+import { expenseOrder, expenseWhere, readExpenseGroups } from './expense-list.js';
+import { expenseCategories, expenses } from './schema.js';
 
 const { tenantId: _t, officeId: _o, ...categoryColumns } = getTableColumns(expenseCategories);
 
@@ -210,36 +211,25 @@ export class DrizzleExpenseRepository implements ExpenseRepositoryPort {
   async listExpenses(
     office: OfficeRef,
     view: MoneyView,
-    { page, pageSize, walletId, fileId, clientId, categoryId, status, from, to }: ExpenseQuery,
+    query: ExpenseQuery,
   ): Promise<Page<ExpenseRecord>> {
-    const owner = onlyMember(view);
-    const ownWallets = this.db
-      .select({ id: wallets.id })
-      .from(wallets)
-      .where(and(walletScope(office), eq(wallets.ownerMembershipId, owner ?? '')));
-    const where = and(
-      expenseScope(office),
-      owner ? inArray(expenses.walletId, ownWallets) : undefined,
-      walletId ? eq(expenses.walletId, walletId) : undefined,
-      fileId ? eq(expenses.fileId, fileId) : undefined,
-      clientId ? eq(expenses.clientId, clientId) : undefined,
-      categoryId ? eq(expenses.categoryId, categoryId) : undefined,
-      status ? eq(expenses.status, status) : undefined,
-      from ? gte(expenses.spentOn, from) : undefined,
-      to ? lte(expenses.spentOn, to) : undefined,
-    );
+    const where = expenseWhere(this.db, office, view, query);
     const [items, [total]] = await Promise.all([
       this.db
         .select(expenseSelect)
         .from(expenses)
         .innerJoin(expenseCategories, eq(expenseCategories.id, expenses.categoryId))
         .where(where)
-        .orderBy(desc(expenses.id))
-        .limit(pageSize)
-        .offset((page - 1) * pageSize),
+        .orderBy(...expenseOrder(query))
+        .limit(query.pageSize)
+        .offset((query.page - 1) * query.pageSize),
       this.db.select({ value: count() }).from(expenses).where(where),
     ]);
     return { items, totalItems: total?.value ?? 0 };
+  }
+
+  expenseGroupTotals(office: OfficeRef, view: MoneyView, query: ExpenseGroupQuery) {
+    return readExpenseGroups(this.db, office, view, query);
   }
 
   async totalsByCategoryForFile(

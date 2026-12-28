@@ -2,6 +2,7 @@ export {
   AdjustLedgerUseCase,
   GetClientLedgerUseCase,
   GetFinanceSummaryUseCase,
+  GetPaymentGroupTotalsUseCase,
   type LedgerUseCaseDeps,
   ListBalancesUseCase,
   ListPaymentsUseCase,

@@ -1,28 +1,35 @@
 import { and, asc, count, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { type AppDatabase, resolveDbExecutor } from '../../../db/client.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
-import { type MoneyView, onlyMember } from '../domain/visibility.js';
+import type { MoneyView } from '../domain/visibility.js';
 import type {
   NewWalletTransaction,
   OfficeRef,
   Page,
   PageQuery,
   RequisitionDecisionRecord,
+  RequisitionGroupQuery,
   RequisitionQuery,
   RequisitionRecord,
+  WalletQuery,
   WalletRecord,
   WalletRepositoryPort,
   WalletTransactionRecord,
   WalletWithBalance,
 } from '../domain/wallets.js';
 import { requisitionDecisions, requisitions, wallets, walletTransactions } from './schema.js';
+import {
+  readRequisitionGroups,
+  requisitionOrder,
+  requisitionWhere,
+  walletBalance,
+  walletOrder,
+  walletScope,
+  walletWhere,
+} from './wallet-list.js';
 
 const { tenantId: _t, officeId: _o, ...walletColumns } = getTableColumns(wallets);
 const { tenantId: _t2, officeId: _o2, ...transactionColumns } = getTableColumns(walletTransactions);
-
-export function walletScope(office: OfficeRef) {
-  return and(eq(wallets.tenantId, office.tenantId), eq(wallets.officeId, office.officeId));
-}
 
 function requisitionScope(office: OfficeRef) {
   return and(
@@ -83,28 +90,23 @@ export class DrizzleWalletRepository implements WalletRepositoryPort {
     return row ?? null;
   }
 
-  async listWallets(office: OfficeRef, view: MoneyView, { page, pageSize }: PageQuery) {
-    const owner = onlyMember(view);
-    const where = and(
-      walletScope(office),
-      owner ? eq(wallets.ownerMembershipId, owner) : undefined,
-    );
-    const balance = sql<string>`coalesce(sum(${walletTransactions.amountMinor}), 0)`;
+  async listWallets(office: OfficeRef, view: MoneyView, query: WalletQuery) {
+    const where = walletWhere(office, view, query);
     const [rows, [total]] = await Promise.all([
       this.db
-        .select({ ...walletColumns, balance })
+        .select({ ...walletColumns, balance: walletBalance })
         .from(wallets)
         .leftJoin(walletTransactions, eq(walletTransactions.walletId, wallets.id))
         .where(where)
         .groupBy(wallets.id)
-        .orderBy(asc(wallets.id))
-        .limit(pageSize)
-        .offset((page - 1) * pageSize),
+        .orderBy(...walletOrder(query))
+        .limit(query.pageSize)
+        .offset((query.page - 1) * query.pageSize),
       this.db.select({ value: count() }).from(wallets).where(where),
     ]);
-    const items: WalletWithBalance[] = rows.map(({ balance: raw, ...wallet }) => ({
+    const items: WalletWithBalance[] = rows.map(({ balance, ...wallet }) => ({
       ...wallet,
-      balanceMinor: Number(raw),
+      balanceMinor: Number(balance),
     }));
     return { items, totalItems: total?.value ?? 0 };
   }
@@ -224,24 +226,17 @@ export class DrizzleWalletRepository implements WalletRepositoryPort {
   async listRequisitions(
     office: OfficeRef,
     view: MoneyView,
-    { page, pageSize, walletId, fileId, status }: RequisitionQuery,
+    query: RequisitionQuery,
   ): Promise<Page<RequisitionRecord>> {
-    const requester = onlyMember(view);
-    const where = and(
-      requisitionScope(office),
-      requester ? eq(requisitions.requestedBy, requester) : undefined,
-      walletId ? eq(requisitions.walletId, walletId) : undefined,
-      fileId ? eq(requisitions.fileId, fileId) : undefined,
-      status ? eq(requisitions.status, status) : undefined,
-    );
+    const where = requisitionWhere(this.db, office, view, query);
     const [rows, [total]] = await Promise.all([
       this.db
         .select()
         .from(requisitions)
         .where(where)
-        .orderBy(desc(requisitions.id))
-        .limit(pageSize)
-        .offset((page - 1) * pageSize),
+        .orderBy(...requisitionOrder(query))
+        .limit(query.pageSize)
+        .offset((query.page - 1) * query.pageSize),
       this.db.select({ value: count() }).from(requisitions).where(where),
     ]);
     const decisions = await this.decisionsFor(rows.map((row) => row.id));
@@ -249,6 +244,10 @@ export class DrizzleWalletRepository implements WalletRepositoryPort {
       items: rows.map((row) => toRequisition(row, decisions.get(row.id) ?? [])),
       totalItems: total?.value ?? 0,
     };
+  }
+
+  requisitionGroupTotals(office: OfficeRef, view: MoneyView, query: RequisitionGroupQuery) {
+    return readRequisitionGroups(this.db, office, view, query);
   }
 
   async recordDecision(

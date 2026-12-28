@@ -571,6 +571,7 @@ export function createApp(container: AppContainer): OpenAPIHono<{ Variables: Aut
       adjustLedger: container.adjustLedger,
       listBalances: container.listBalances,
       listPayments: container.listPayments,
+      getPaymentGroupTotals: container.getPaymentGroupTotals,
       getFinanceSummary: container.getFinanceSummary,
       listPaymentMethods: container.listPaymentMethods,
       createPaymentMethod: container.createPaymentMethod,

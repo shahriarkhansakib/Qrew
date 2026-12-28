@@ -1,7 +1,9 @@
+import type { ExpenseGroupTotalsQuery, ListExpensesQuery } from '@qrew/contracts';
 import { ConflictError, NotFoundError } from '../../../shared/errors.js';
+import type { GroupTotalPage } from '../../../shared/group-totals.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type { MoneyView } from './visibility.js';
-import type { OfficeRef, Page, PageQuery } from './wallets.js';
+import type { OfficeRef, Page } from './wallets.js';
 
 export interface ExpenseCategoryRecord {
   readonly id: string;
@@ -30,16 +32,10 @@ export interface ExpenseRecord {
   readonly createdAt: Date;
 }
 
-export interface ExpenseQuery extends PageQuery {
-  readonly walletId?: string;
-  readonly fileId?: string;
-  readonly clientId?: string;
-  readonly categoryId?: string;
-  readonly status?: 'recorded' | 'voided';
-  /** Inclusive, on `spentOn` (`YYYY-MM-DD`). */
-  readonly from?: string;
-  readonly to?: string;
-}
+export type ExpenseQuery = ListExpensesQuery;
+/** The filters alone: what the list and its group totals share. */
+export type ExpenseFilter = Omit<ExpenseQuery, 'sort' | 'order' | 'page' | 'pageSize'>;
+export type ExpenseGroupQuery = ExpenseGroupTotalsQuery & { readonly officeCurrency: string };
 
 export interface DateRange {
   readonly from?: string | undefined;
@@ -133,4 +129,10 @@ export interface ExpenseRepositoryPort extends ExpenseTotalsPort {
     view: MoneyView,
     query: ExpenseQuery,
   ): Promise<Page<ExpenseRecord>>;
+  /** Totals per group of the same rows: voided ones are counted, not summed. */
+  expenseGroupTotals(
+    office: OfficeRef,
+    view: MoneyView,
+    query: ExpenseGroupQuery,
+  ): Promise<GroupTotalPage>;
 }

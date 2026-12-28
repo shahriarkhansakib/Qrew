@@ -18,8 +18,8 @@ import { customers } from '../../commerce/infrastructure/schema.js';
 import { opsFiles } from '../../files/infrastructure/schema.js';
 import { offices } from '../../tenancy/infrastructure/schema.js';
 
-/** The clients table, so repositories can join names without importing another module. */
-export { customers as clientRows };
+/** The clients and files tables, so repositories can join names without importing another module. */
+export { customers as clientRows, opsFiles as fileRows };
 
 /** A way of paying, per office. Archived, never deleted: old payments keep pointing at it. */
 export const paymentMethods = pgTable(

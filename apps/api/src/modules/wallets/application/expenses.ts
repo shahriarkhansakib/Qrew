@@ -1,6 +1,7 @@
 import type {
   CreateExpenseCategoryRequest,
   CreateExpenseRequest,
+  ExpenseGroupTotalsQuery,
   UpdateExpenseCategoryRequest,
 } from '@qrew/contracts';
 import type { AuditLogPort } from '../../../shared/audit.js';
@@ -16,7 +17,8 @@ import {
   type ExpenseRepositoryPort,
   expenseNotFound,
 } from '../domain/expenses.js';
-import type { WalletRepositoryPort } from '../domain/wallets.js';
+import type { OfficeCurrencyPort, WalletRepositoryPort } from '../domain/wallets.js';
+import { requireOfficeCurrency } from './currency.js';
 import type { ExpenseCategoryActor, OfficeDecision } from './decision.js';
 import { toExpenseDto } from './dto.js';
 import { type NumberDeps, takeNumber } from './numbers.js';
@@ -30,6 +32,7 @@ import type { WalletLedger } from './wallet-ledger.js';
 import { ensureOwnWallet } from './wallets.js';
 
 export interface ExpenseUseCaseDeps extends NumberDeps {
+  readonly currencies: OfficeCurrencyPort;
   readonly access: VisibilityDeps['access'];
   readonly expenses: ExpenseRepositoryPort;
   readonly wallets: WalletRepositoryPort;
@@ -281,6 +284,18 @@ export class ListExpensesUseCase {
   async execute(input: { decision: OfficeDecision; query: ExpenseQuery }) {
     const view = await moneyView(this.deps, input.decision, 'expense');
     return this.deps.expenses.listExpenses(input.decision.scope, view, input.query);
+  }
+}
+
+/** Totals per group over the rows `ListExpensesUseCase` shows this person. */
+export class GetExpenseGroupTotalsUseCase {
+  constructor(private readonly deps: ExpenseUseCaseDeps) {}
+
+  async execute(input: { decision: OfficeDecision; query: ExpenseGroupTotalsQuery }) {
+    const { scope } = input.decision;
+    const view = await moneyView(this.deps, input.decision, 'expense');
+    const officeCurrency = await requireOfficeCurrency(this.deps.currencies, scope);
+    return this.deps.expenses.expenseGroupTotals(scope, view, { ...input.query, officeCurrency });
   }
 }
 

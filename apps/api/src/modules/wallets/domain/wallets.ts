@@ -1,5 +1,13 @@
-import type { RequisitionStatus, SettlementKind, WalletTransactionKind } from '@qrew/contracts';
+import type {
+  ListRequisitionsQuery,
+  ListWalletsQuery,
+  RequisitionGroupTotalsQuery,
+  RequisitionStatus,
+  SettlementKind,
+  WalletTransactionKind,
+} from '@qrew/contracts';
 import { ConflictError, NotFoundError } from '../../../shared/errors.js';
+import type { GroupTotalPage } from '../../../shared/group-totals.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 import type { MoneyView } from './visibility.js';
 
@@ -80,10 +88,17 @@ export interface RequisitionRecord {
   readonly decisions: readonly RequisitionDecisionRecord[];
 }
 
-export interface RequisitionQuery extends PageQuery {
-  readonly walletId?: string;
-  readonly fileId?: string;
-  readonly status?: RequisitionStatus;
+export type WalletQuery = ListWalletsQuery;
+export type RequisitionQuery = ListRequisitionsQuery;
+/** The filters alone: what the list and its group totals share. */
+export type RequisitionFilter = Omit<RequisitionQuery, 'sort' | 'order' | 'page' | 'pageSize'>;
+export type RequisitionGroupQuery = RequisitionGroupTotalsQuery & {
+  readonly officeCurrency: string;
+};
+
+/** Wallets, expenses and requisitions are all in the office currency. */
+export interface OfficeCurrencyPort {
+  findCurrency(office: OfficeRef): Promise<string | null>;
 }
 
 export const walletNotFound = () => new NotFoundError('WALLET_NOT_FOUND', 'Wallet not found');
@@ -126,7 +141,7 @@ export interface WalletRepositoryPort {
   listWallets(
     office: OfficeRef,
     view: MoneyView,
-    query: PageQuery,
+    query: WalletQuery,
   ): Promise<Page<WalletWithBalance>>;
   getBalance(office: OfficeRef, walletId: string, tx?: TransactionContext): Promise<number>;
   insertTransaction(
@@ -170,6 +185,12 @@ export interface WalletRepositoryPort {
     view: MoneyView,
     query: RequisitionQuery,
   ): Promise<Page<RequisitionRecord>>;
+  /** Totals of the requested amounts per group of the same rows. */
+  requisitionGroupTotals(
+    office: OfficeRef,
+    view: MoneyView,
+    query: RequisitionGroupQuery,
+  ): Promise<GroupTotalPage>;
   recordDecision(
     office: OfficeRef,
     requisitionId: string,

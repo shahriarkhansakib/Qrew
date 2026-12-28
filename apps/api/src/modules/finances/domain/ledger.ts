@@ -1,10 +1,13 @@
 import type {
   BalanceFilter,
   LedgerEntryKind,
+  ListPaymentsQuery,
+  PaymentGroupTotalsQuery,
   PaymentMethodStatus,
   PaymentStatus,
 } from '@qrew/contracts';
 import { NotFoundError } from '../../../shared/errors.js';
+import type { GroupTotalPage } from '../../../shared/group-totals.js';
 import type { TransactionContext } from '../../../shared/unit-of-work.js';
 
 /** The office a record belongs to. Structural, so callers pass their own branded ids. */
@@ -149,17 +152,10 @@ export interface ClientBalanceRow {
   readonly lastPaymentOn: string | null;
 }
 
-export interface PaymentsQuery {
-  readonly page: number;
-  readonly pageSize: number;
-  readonly from?: string | undefined;
-  readonly to?: string | undefined;
-  readonly methodId?: string | undefined;
-  readonly clientId?: string | undefined;
-  readonly fileId?: string | undefined;
-  readonly status?: PaymentStatus | undefined;
-  readonly currency?: string | undefined;
-}
+export type PaymentsQuery = ListPaymentsQuery;
+/** The filters alone: what the list and its group totals share. */
+export type PaymentFilter = Omit<PaymentsQuery, 'sort' | 'order' | 'page' | 'pageSize'>;
+export type PaymentGroupQuery = PaymentGroupTotalsQuery & { readonly officeCurrency: string };
 
 export interface PaymentMethodRecord {
   readonly id: string;
@@ -227,7 +223,7 @@ export interface LedgerRepositoryPort {
     change: { readonly voidedBy: string | null; readonly reason: string },
     tx: TransactionContext,
   ): Promise<PaymentRecord>;
-  /** Newest first; `totals` sums the recorded payments of the whole filtered set. */
+  /** `totals` sums the recorded payments of the whole filtered set. */
   listPayments(
     office: FinanceOfficeRef,
     query: PaymentsQuery & { readonly officeCurrency: string },
@@ -236,6 +232,8 @@ export interface LedgerRepositoryPort {
     readonly totalItems: number;
     readonly totals: readonly { readonly currency: string; readonly totalMinor: number }[];
   }>;
+  /** Totals per group of the same rows: voided ones are counted, not summed. */
+  paymentGroupTotals(office: FinanceOfficeRef, query: PaymentGroupQuery): Promise<GroupTotalPage>;
 }
 
 export interface PaymentMethodRepositoryPort {
