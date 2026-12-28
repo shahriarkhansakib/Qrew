@@ -17,5 +17,8 @@
 - [ ] `pnpm build`
 - [ ] `pnpm test:e2e` (if UI/proxy/auth flows changed)
 
+## Living Docs
+<!-- Does this change make an AGENTS.md, an ADR status line, deployment.md, storefront-integration.md or domain-glossary.md untrue? Update it here, or write "none". -->
+
 ## Risks & Follow-Ups
 <!-- Known limitations, migration notes, or follow-up tasks. -->

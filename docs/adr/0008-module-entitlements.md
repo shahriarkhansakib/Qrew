@@ -1,7 +1,7 @@
 # ADR-0008: Atomic Module Entitlements with Tenant and Office Grants
 
 - **Date:** 2026-12-18
-- **Status:** proposed
+- **Status:** accepted; parts replaced by [ADR-0011](0011-access-ownership-modules-currency.md): the `office_config` dependencies, `custom_fields` as a module, tenants and offices switching modules themselves, and granting that also enables
 - **Deciders:** Project Owner
 
 > **Module-boundary approval (`AGENTS.md` §2):** Moving `office_modules` from `modules/commerce` into `modules/tenancy` changes module ownership and is explicitly approved by the project owner upon merging this ADR.
